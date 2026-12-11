@@ -30,17 +30,7 @@ import {
   type StoryAssetRequestPrincipal,
 } from "@/lib/story-asset-principal";
 import { canAccessGenerationResource } from "@/lib/generation-authorization";
-import { areProductionGenerationJobsEnabled } from "@/lib/generation-job-config";
-import {
-  deleteGenerationJobPayload,
-  putGenerationJobPayload,
-} from "@/lib/generation-job-payloads";
-import {
-  enqueueGenerationJob,
-  getGenerationJob,
-  getGenerationJobByIdempotencyKey,
-  type GenerationJob,
-} from "@/lib/generation-jobs";
+
 import {
   classifyGenerationError,
   logGenerationEvent,
@@ -52,22 +42,6 @@ export const maxDuration = 300;
 
 const DEFAULT_ILLUSTRATION_RATE_LIMIT_PER_STORY = 64;
 
-function matchesIllustrationGenerationJob(input: {
-  job: GenerationJob | null;
-  storyId: string;
-  page: number;
-  attemptId: string;
-  payloadRef: string;
-}) {
-  return Boolean(
-    input.job &&
-      input.job.kind === "illustration" &&
-      input.job.storyId === input.storyId &&
-      input.job.page === input.page &&
-      input.job.generationAttemptId === input.attemptId &&
-      input.job.payloadRef === input.payloadRef,
-  );
-}
 
 function getIllustrationRateLimitPerStory() {
   const configured = Number.parseInt(
@@ -97,15 +71,11 @@ function getPagePayload(story: GeneratedStory, pageNumber: number) {
   }
 
   return {
-    page: normalizeIllustrationPageForClient(
-      areProductionGenerationJobsEnabled()
-        ? page
-        : {
-            ...page,
-            imageDurableJob: undefined,
-            imageJobId: undefined,
-          },
-    ),
+    page: normalizeIllustrationPageForClient({
+      ...page,
+      imageDurableJob: undefined,
+      imageJobId: undefined,
+    }),
     allComplete: story.pages.every((item) => item.imageStatus === "complete"),
   };
 }
@@ -215,120 +185,11 @@ async function markPagePending(
     : null;
 }
 
-async function rollbackPagePending(input: {
-  storyId: string;
-  pageNumber: number;
-  attemptId: string;
-}) {
-  await mutateCachedStory(input.storyId, (latestStory) => {
-    const latestPage = latestStory.pages.find(
-      (page) => page.page === input.pageNumber,
-    );
-    if (
-      !latestPage ||
-      latestPage.imageStatus !== "pending" ||
-      latestPage.imageAttemptId !== input.attemptId
-    ) {
-      return null;
-    }
-    const pages = latestStory.pages.map((page) =>
-      page.page === input.pageNumber
-        ? {
-            ...latestPage,
-            imageStatus: "failed" as const,
-            imageError: "插图任务暂时无法创建，请稍后重试。",
-            imageAttemptId: undefined,
-            imageDurableJob: undefined,
-            imageJobId: undefined,
-            imageCompletedAt: new Date().toISOString(),
-          }
-        : page,
-    );
-    return {
-      nextStory: {
-        ...latestStory,
-        pages,
-        status: pages.some(
-          (page) => page.imageStatus === "pending" || page.imageStatus === "demo",
-        )
-          ? ("generating_images" as const)
-          : ("partially_failed" as const),
-        generationMode: "live" as const,
-      },
-      value: true,
-    };
-  });
-}
-
 type IllustrationJobState =
   | { state: "active"; story: GeneratedStory }
   | { state: "completed"; story: GeneratedStory }
   | { state: "retryable"; story: GeneratedStory }
   | { state: "unknown"; story: GeneratedStory };
-
-function isMatchingIllustrationPageJob(
-  job: GenerationJob | null,
-  story: GeneratedStory,
-  pageNumber: number,
-) {
-  const page = story.pages.find((item) => item.page === pageNumber);
-  return Boolean(
-    job &&
-      page &&
-      job.kind === "illustration" &&
-      job.storyId === story.id &&
-      job.page === pageNumber &&
-      job.generationAttemptId === page.imageAttemptId,
-  );
-}
-
-function isPastDurableRecoveryThreshold(
-  story: GeneratedStory,
-  pageNumber: number,
-) {
-  const page = story.pages.find((item) => item.page === pageNumber);
-  const startedAtMs = page ? getImageStartedAtMs(page) : null;
-  return (
-    startedAtMs !== null &&
-    Date.now() - startedAtMs > DURABLE_ILLUSTRATION_RECOVERY_THRESHOLD_MS
-  );
-}
-
-async function attachIllustrationJobToPage(input: {
-  storyId: string;
-  pageNumber: number;
-  attemptId: string;
-  jobId: string;
-}) {
-  return mutateCachedStory(input.storyId, (latestStory) => {
-    const page = latestStory.pages.find(
-      (item) => item.page === input.pageNumber,
-    );
-    if (
-      !page ||
-      page.imageStatus !== "pending" ||
-      page.imageAttemptId !== input.attemptId
-    ) {
-      return null;
-    }
-    if (page.imageDurableJob && page.imageJobId === input.jobId) {
-      return { value: true };
-    }
-    const pages = latestStory.pages.map((item) =>
-      item.page === input.pageNumber
-        ? {
-            ...item,
-            imageDurableJob: true,
-            imageJobId: input.jobId,
-          }
-        : item,
-    );
-    return {
-      nextStory: { ...latestStory, pages },
-      value: true,
-    };
-  });
-}
 
 async function reconcileInterruptedIllustration(
   story: GeneratedStory,
@@ -391,83 +252,6 @@ async function reconcileInterruptedIllustration(
   return refreshedPage?.imageStatus === "pending"
     ? { state: "unknown", story: refreshed }
     : { state: "completed", story: refreshed };
-}
-
-async function reconcileDurablePageJob(
-  story: GeneratedStory,
-  pageNumber: number,
-): Promise<IllustrationJobState | null> {
-  const page = story.pages.find((item) => item.page === pageNumber);
-  if (
-    !areProductionGenerationJobsEnabled() ||
-    !page ||
-    page.imageStatus !== "pending" ||
-    (!page.imageDurableJob && !page.imageJobId)
-  ) {
-    return null;
-  }
-
-  if (!page.imageJobId) {
-    return isPastDurableRecoveryThreshold(story, pageNumber)
-      ? reconcileInterruptedIllustration(story, page)
-      : { state: "unknown", story };
-  }
-
-  let job: GenerationJob | null;
-  try {
-    job = await getGenerationJob(page.imageJobId);
-  } catch (error) {
-    logGenerationEvent(
-      {
-        operation: "illustration.job_status",
-        story: story.id,
-        page: pageNumber,
-        status: "unknown",
-        errorClass: classifyGenerationError(error),
-      },
-      "warn",
-    );
-    return { state: "unknown", story };
-  }
-
-  if (!isMatchingIllustrationPageJob(job, story, pageNumber)) {
-    if (!isPastDurableRecoveryThreshold(story, pageNumber)) {
-      return { state: "unknown", story };
-    }
-    return reconcileInterruptedIllustration(story, page);
-  }
-
-  if (job!.status === "queued" || job!.status === "running") {
-    return { state: "active", story };
-  }
-
-  const latestStory = (await getCachedStory(story.id)) || story;
-  const latestPage = latestStory.pages.find((item) => item.page === pageNumber);
-  if (latestPage?.imageStatus !== "pending") {
-    return { state: "completed", story: latestStory };
-  }
-  if (
-    latestPage.imageAttemptId !== page.imageAttemptId ||
-    latestPage.imageJobId !== page.imageJobId
-  ) {
-    return { state: "unknown", story: latestStory };
-  }
-  if (job!.status === "succeeded") {
-    // The worker may have completed the queue record immediately before the
-    // Story read. Keep polling within the recovery window; after that, the
-    // absent publish is an explicit failed attempt rather than live work.
-    if (!isPastDurableRecoveryThreshold(latestStory, pageNumber)) {
-      return { state: "unknown", story: latestStory };
-    }
-  }
-  if (!isPastDurableRecoveryThreshold(latestStory, pageNumber)) {
-    // A terminal queue record can become visible just before its cleanup CAS
-    // reaches the Story. Preserve that bounded reconciliation window rather
-    // than racing cleanup with a replacement attempt.
-    return { state: "unknown", story: latestStory };
-  }
-
-  return reconcileInterruptedIllustration(latestStory, latestPage);
 }
 
 function illustrationAssetPrincipals(
@@ -555,13 +339,11 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const durableState = await reconcileDurablePageJob(story, parsed.data.page);
   const page = story.pages.find((item) => item.page === parsed.data.page);
   const jobState =
-    durableState ??
-    (page && isExpiredPendingIllustration(page)
+    page && isExpiredPendingIllustration(page)
       ? await reconcileInterruptedIllustration(story, page)
-      : null);
+      : null;
   const responseStory = jobState?.story || story;
   const payload = getPagePayload(responseStory, parsed.data.page);
   if (!payload) {
@@ -662,10 +444,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const durableState = await reconcileDurablePageJob(story, parsed.data.page);
-  const currentStory = durableState?.story || story;
+  const currentStory = story;
   const targetPage = currentStory.pages.find(
-    (page) => page.page === parsed.data.page,
+    (page: StoryPage) => page.page === parsed.data.page,
   );
   if (!targetPage) {
     return responseWithAssetSession(
@@ -674,26 +455,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (durableState?.state === "active" || durableState?.state === "unknown") {
-    const payload = getPagePayload(currentStory, parsed.data.page);
-    return responseWithAssetSession(
-      NextResponse.json(
-        {
-          status: "accepted",
-          page: payload?.page || targetPage,
-          allComplete: false,
-          reused: true,
-        },
-        { status: 202 },
-      ),
-      authorizationPrincipal,
-    );
-  }
   const regenerate = parsed.data.regenerationMode === "free-fallback";
-  if (
-    durableState?.state === "completed" ||
-    canReuseCompletedPage(targetPage, regenerate)
-  ) {
+  if (canReuseCompletedPage(targetPage, regenerate)) {
     const payload = getPagePayload(currentStory, parsed.data.page);
     return responseWithAssetSession(
       NextResponse.json(payload),
@@ -702,14 +465,11 @@ export async function POST(req: NextRequest) {
   }
 
   if (
-    isRecentPendingIllustration(
-      areProductionGenerationJobsEnabled()
-        ? targetPage
-        : {
-            ...targetPage,
-            imageDurableJob: undefined,
-            imageJobId: undefined,
-          },
+    isRecentPendingIllustration({
+      ...targetPage,
+      imageDurableJob: undefined,
+      imageJobId: undefined,
+    },
     )
   ) {
     const payload = getPagePayload(currentStory, parsed.data.page);
@@ -752,11 +512,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const productionJobsEnabled = areProductionGenerationJobsEnabled();
   const pending = await markPagePending(
     currentStory,
     parsed.data.page,
-    productionJobsEnabled,
+    false,
     regenerate,
   );
   if (!pending) {
@@ -768,7 +527,7 @@ export async function POST(req: NextRequest) {
       authorizationPrincipal,
     );
   }
-  let responseStory = pending.story;
+  const responseStory = pending.story;
 
   if (!pending.started || !pending.attemptId) {
     const payload = getPagePayload(responseStory, parsed.data.page);
@@ -792,129 +551,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (productionJobsEnabled) {
-    let payloadRef: string | null = null;
-    const idempotencyKey = `illustration:${pending.story.id}:${parsed.data.page}:${pending.attemptId}`;
-    try {
-      if (!authorizationPrincipal) {
-        throw new Error("Illustration job principal is unavailable.");
-      }
-      payloadRef = await putGenerationJobPayload({
-        kind: "illustration",
-        assetPrincipals: illustrationAssetPrincipals(authorizationPrincipal),
-        ...(parsed.data.regenerationMode === "free-fallback"
-          ? { fallbackMode: "free-fallback" as const }
-          : {}),
-      });
-      const enqueued = await enqueueGenerationJob({
-        kind: "illustration",
-        storyId: pending.story.id,
-        page: parsed.data.page,
-        generationAttemptId: pending.attemptId,
-        payloadRef,
-        idempotencyKey,
-      });
-      const attached = await attachIllustrationJobToPage({
-        storyId: pending.story.id,
-        pageNumber: parsed.data.page,
-        attemptId: pending.attemptId,
-        jobId: enqueued.job.jobId,
-      }).catch((error) => {
-        logGenerationEvent(
-          {
-            operation: "illustration.job_attach",
-            story: pending.story.id,
-            page: parsed.data.page,
-            status: "unknown",
-            errorClass: classifyGenerationError(error),
-          },
-          "warn",
-        );
-        return null;
-      });
-      if (attached) responseStory = attached.story;
-    } catch (error) {
-      let reconciledJob: GenerationJob | null = null;
-      let reconciliationUnknown = false;
-      if (payloadRef) {
-        try {
-          reconciledJob = await getGenerationJobByIdempotencyKey(idempotencyKey);
-        } catch (lookupError) {
-          reconciliationUnknown = true;
-          logGenerationEvent(
-            {
-              operation: "illustration.job_enqueue_reconcile",
-              story: pending.story.id,
-              page: parsed.data.page,
-              status: "unknown",
-              errorClass: classifyGenerationError(lookupError),
-            },
-            "warn",
-          );
-        }
-      }
-      if (
-        !payloadRef ||
-        (!reconciliationUnknown &&
-          !matchesIllustrationGenerationJob({
-            job: reconciledJob,
-            storyId: pending.story.id,
-            page: parsed.data.page,
-            attemptId: pending.attemptId,
-            payloadRef,
-          }))
-      ) {
-        if (payloadRef) {
-          await deleteGenerationJobPayload(payloadRef).catch(() => false);
-        }
-        await rollbackPagePending({
-          storyId: pending.story.id,
-          pageNumber: parsed.data.page,
-          attemptId: pending.attemptId,
-        }).catch(() => undefined);
-        return responseWithAssetSession(
-          NextResponse.json(
-            { error: "暂时无法创建可恢复的插图任务，请稍后重试。" },
-            { status: 503 },
-          ),
-          authorizationPrincipal,
-        );
-      }
-      if (reconciledJob) {
-        const attached = await attachIllustrationJobToPage({
-          storyId: pending.story.id,
-          pageNumber: parsed.data.page,
-          attemptId: pending.attemptId,
-          jobId: reconciledJob.jobId,
-        }).catch(() => null);
-        if (attached) responseStory = attached.story;
-      }
-      logGenerationEvent({
-        operation: "illustration.job_enqueue_reconcile",
-        story: pending.story.id,
-        page: parsed.data.page,
-        status: reconciliationUnknown ? "accepted_unknown" : "committed",
-        ...(reconciliationUnknown
-          ? { errorClass: classifyGenerationError(error) }
-          : {}),
-      });
-    }
-  } else {
-    after(async () => {
-      await executeIllustrationGeneration({
-        story: pending.story,
-        pageNumber: parsed.data.page,
-        attemptId: pending.attemptId!,
-        fallbackProviders:
-          parsed.data.regenerationMode === "free-fallback"
-            ? getFreeRegenerationFallbackProviders()
-            : undefined,
-        ...(authorizationPrincipal
-          ? { assetPrincipals: illustrationAssetPrincipals(authorizationPrincipal) }
-          : {}),
-      });
+  after(async () => {
+    await executeIllustrationGeneration({
+      story: pending.story,
+      pageNumber: parsed.data.page,
+      attemptId: pending.attemptId!,
+      fallbackProviders:
+        parsed.data.regenerationMode === "free-fallback"
+          ? getFreeRegenerationFallbackProviders()
+          : undefined,
+      ...(authorizationPrincipal
+        ? { assetPrincipals: illustrationAssetPrincipals(authorizationPrincipal) }
+        : {}),
     });
-  }
+  });
 
   return responseWithAssetSession(
     NextResponse.json(

@@ -2,7 +2,6 @@ import "server-only";
 
 import { regeneratePage } from "@/lib/image-generator";
 import { resolveStoryWardrobe } from "@/lib/story-wardrobe";
-import { areProductionGenerationJobsEnabled } from "@/lib/generation-job-config";
 import { SAFE_ILLUSTRATION_ERROR } from "@/lib/illustration-request-policy";
 import { getStorageCapabilities, mutateCachedStory } from "@/lib/storage";
 import {
@@ -62,9 +61,9 @@ export function getIllustrationAssetMode(): IllustrationAssetMode {
   if (getTemporaryStoryAssetCapabilities().configurationReady) {
     return { enabled: true, reason: null };
   }
-  return areProductionGenerationJobsEnabled() || getStorageCapabilities().shared
-    ? { enabled: false, reason: "storage_not_ready" }
-    : { enabled: false, reason: "flag_disabled" };
+  // Single-container SQLite is always the durable store, so an unready asset
+  // backend is a configuration error rather than a disabled feature.
+  return { enabled: false, reason: "storage_not_ready" };
 }
 
 function getStoryIllustrationStatus(pages: GeneratedStory["pages"]) {
