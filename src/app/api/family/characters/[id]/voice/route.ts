@@ -33,7 +33,7 @@ import {
 import {
   AuthenticationError,
   requireAuthenticatedUser,
-} from "@/lib/supabase/server-auth";
+} from "@/lib/auth/session";
 import { MimoFamilyVoiceError, readMimoVoiceSample } from "@/lib/mimo-family-voice-server";
 import { allowIpRequest } from "@/lib/request-rate-limit";
 import { readMediaObject, removeMediaObjects } from "@/lib/media/media-store";

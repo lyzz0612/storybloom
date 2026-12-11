@@ -3,66 +3,36 @@ import "server-only";
 import crypto from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import type { TemporaryStoryAssetPrincipal } from "@/lib/temporary-story-asset-store";
-import { getAuthenticatedUser } from "@/lib/supabase/server-auth";
+import { AuthenticationError, getAuthenticatedUser } from "@/lib/auth/session";
 
-export const STORY_ASSET_SESSION_COOKIE = "storybloom_asset_session";
-
+/**
+ * Generation and temporary-asset ownership.
+ *
+ * Generating requires a signed-in user, so the owner of every task, story and
+ * temporary asset is simply that user. The principal id is a stable opaque
+ * hash of the user id (no secret needed: it never leaves the server as a
+ * capability, and possession of it grants nothing without the session cookie).
+ *
+ * The anonymous browser cookie and the HMAC signing secret from the hosted
+ * version are gone; the exported names are kept so call sites stay unchanged.
+ */
 const PRINCIPAL_VERSION = "v1";
-const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 const PRINCIPAL_ID_PATTERN = /^v1_[a-f0-9]{64}$/;
-const MINIMUM_SECRET_LENGTH = 32;
-const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 export type StoryAssetRequestPrincipal = {
   principal: TemporaryStoryAssetPrincipal;
+  /** Same as `principal`; kept for callers written against the hosted version. */
   anonymousPrincipal: TemporaryStoryAssetPrincipal;
-  userPrincipal?: TemporaryStoryAssetPrincipal;
-  createdAnonymousSession: boolean;
-  anonymousSessionToken: string;
+  userPrincipal: TemporaryStoryAssetPrincipal;
+  createdAnonymousSession: false;
+  anonymousSessionToken: "";
 };
 
-export class StoryAssetPrincipalConfigurationError extends Error {
-  readonly code = "STORY_ASSET_PRINCIPAL_NOT_CONFIGURED";
-
-  constructor() {
-    super("Story asset principal signing is not configured.");
-    this.name = "StoryAssetPrincipalConfigurationError";
-  }
-}
-
-function configuredPrincipalSecret() {
-  const secret = process.env.STORYBLOOM_ASSET_PRINCIPAL_SECRET?.trim();
-  return secret && secret.length >= MINIMUM_SECRET_LENGTH ? secret : null;
-}
+/** Thrown when an ownership check is attempted without a signed-in user. */
+export class StoryAssetPrincipalConfigurationError extends AuthenticationError {}
 
 export function isStoryAssetPrincipalConfigured() {
-  return Boolean(configuredPrincipalSecret());
-}
-
-function requirePrincipalSecret() {
-  const secret = configuredPrincipalSecret();
-  if (!secret) throw new StoryAssetPrincipalConfigurationError();
-  return secret;
-}
-
-function derivePrincipalId(type: "anonymous" | "user", sourceId: string) {
-  if (!sourceId || sourceId.length > 512) {
-    throw new Error("Invalid story asset principal source.");
-  }
-  return `${PRINCIPAL_VERSION}_${crypto
-    .createHmac("sha256", requirePrincipalSecret())
-    .update(`${PRINCIPAL_VERSION}:${type}:${sourceId}`)
-    .digest("hex")}`;
-}
-
-export function createAnonymousStoryAssetPrincipal(sessionToken: string) {
-  if (!SESSION_TOKEN_PATTERN.test(sessionToken)) {
-    throw new Error("Invalid anonymous story asset session.");
-  }
-  return {
-    type: "anonymous" as const,
-    id: derivePrincipalId("anonymous", sessionToken),
-  } satisfies TemporaryStoryAssetPrincipal;
+  return true;
 }
 
 export function createUserStoryAssetPrincipal(userId: string) {
@@ -72,58 +42,34 @@ export function createUserStoryAssetPrincipal(userId: string) {
   }
   return {
     type: "user" as const,
-    id: derivePrincipalId("user", normalized),
+    id: `${PRINCIPAL_VERSION}_${crypto
+      .createHash("sha256")
+      .update(`${PRINCIPAL_VERSION}:user:${normalized}`)
+      .digest("hex")}`,
   } satisfies TemporaryStoryAssetPrincipal;
 }
 
-function readAnonymousSessionToken(request: NextRequest) {
-  const token = request.cookies.get(STORY_ASSET_SESSION_COOKIE)?.value || "";
-  return SESSION_TOKEN_PATTERN.test(token) ? token : null;
-}
-
 export async function resolveStoryAssetRequestPrincipal(
-  request: NextRequest,
+  request: NextRequest | Request,
 ): Promise<StoryAssetRequestPrincipal> {
-  let anonymousSessionToken = readAnonymousSessionToken(request);
-  const createdAnonymousSession = !anonymousSessionToken;
-  if (!anonymousSessionToken) {
-    anonymousSessionToken = crypto.randomBytes(24).toString("base64url");
-  }
-
-  const anonymousPrincipal = createAnonymousStoryAssetPrincipal(
-    anonymousSessionToken,
-  );
-  const user = await getAuthenticatedUser(request).catch(() => null);
-  const userPrincipal = user
-    ? createUserStoryAssetPrincipal(user.id)
-    : undefined;
-
+  const user = await getAuthenticatedUser(request);
+  if (!user) throw new StoryAssetPrincipalConfigurationError();
+  const principal = createUserStoryAssetPrincipal(user.id);
   return {
-    principal: userPrincipal || anonymousPrincipal,
-    anonymousPrincipal,
-    ...(userPrincipal ? { userPrincipal } : {}),
-    createdAnonymousSession,
-    anonymousSessionToken,
+    principal,
+    anonymousPrincipal: principal,
+    userPrincipal: principal,
+    createdAnonymousSession: false,
+    anonymousSessionToken: "",
   };
 }
 
+/** No anonymous cookie exists any more; the response is returned unchanged. */
 export function attachStoryAssetSessionCookie(
   response: NextResponse,
-  resolved: Pick<
-    StoryAssetRequestPrincipal,
-    "createdAnonymousSession" | "anonymousSessionToken"
-  >,
+  _resolved?: unknown,
 ) {
-  if (!resolved.createdAnonymousSession) return response;
-  response.cookies.set({
-    name: STORY_ASSET_SESSION_COOKIE,
-    value: resolved.anonymousSessionToken,
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: SESSION_MAX_AGE_SECONDS,
-  });
+  void _resolved;
   return response;
 }
 

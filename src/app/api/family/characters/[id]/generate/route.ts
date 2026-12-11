@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   AuthenticationError,
   requireAuthenticatedUser,
-} from "@/lib/supabase/server-auth";
+} from "@/lib/auth/session";
 import { generateReferenceImage } from "@/lib/image-generator";
 import {
   MAX_FAMILY_CHARACTER_GENERATIONS,

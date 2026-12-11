@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   createExport: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server-auth", () => ({
+vi.mock("@/lib/auth/session", () => ({
   AuthenticationError: class AuthenticationError extends Error {
     readonly status = 401;
   },

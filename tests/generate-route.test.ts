@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   getDailyFreeGenerationLimit: vi.fn(() => 3),
   mutateCachedStory: vi.fn(),
   reserve: vi.fn(),
+  reserveSync: vi.fn(),
   release: vi.fn(),
   generateStoryText: vi.fn(),
   putGenerationJobPayload: vi.fn(),
@@ -50,14 +51,21 @@ vi.mock("@/lib/storage", () => ({
   rateLimiter: { reserve: mocks.reserve },
 }));
 
+vi.mock("@/lib/auth/quota", () => ({
+  // The route reserves synchronously; reuse the existing reserve mock and
+  // unwrap the resolved value so existing expectations keep working.
+  reserveGeneration: (...args: unknown[]) => mocks.reserveSync(...args),
+}));
+
 vi.mock("@/lib/story-generator", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/story-generator")>()),
   generateStoryText: mocks.generateStoryText,
 }));
 
-vi.mock("@/lib/supabase/server-auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/supabase/server-auth")>()),
+vi.mock("@/lib/auth/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/auth/session")>()),
   requireAuthenticatedUser: mocks.requireAuthenticatedUser,
+  getAuthenticatedUser: async () => ({ id: "user-1", username: "u", displayName: null, dailyLimit: null }),
 }));
 
 vi.mock("@/lib/email/supabase-admin", () => ({
@@ -196,6 +204,11 @@ describe("generate route reliable task contract", () => {
       remaining: 2,
       release: mocks.release,
     });
+  mocks.reserveSync.mockImplementation(() => ({ limit: 3, ...{
+      success: true,
+      remaining: 2,
+      release: mocks.release,
+    } }));
     mocks.generateStoryText.mockResolvedValue({
       coverTitle: "童童的书包故事",
       pages: createPages(),

@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 const auth = vi.hoisted(() => ({ require: vi.fn() }));
-vi.mock("@/lib/supabase/server-auth", () => ({
+vi.mock("@/lib/auth/session", () => ({
   requireAuthenticatedUser: auth.require,
   AuthenticationError: class extends Error {},
 }));
@@ -26,7 +26,7 @@ vi.mock("@/lib/custom-book/service", () => ({
   confirmCustomOutline: storage.confirm,
   cancelCustomJob: storage.cancel,
 }));
-import { AuthenticationError } from "@/lib/supabase/server-auth";
+import { AuthenticationError } from "@/lib/auth/session";
 import { GET, POST } from "@/app/api/custom/jobs/route";
 import { POST as act, GET as getJob } from "@/app/api/custom/jobs/[id]/route";
 import { POST as redeem } from "@/app/api/custom/redeem/route";

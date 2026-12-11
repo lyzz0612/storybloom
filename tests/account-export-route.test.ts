@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   createAccountExport: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server-auth", () => ({
+vi.mock("@/lib/auth/session", () => ({
   AuthenticationError: class AuthenticationError extends Error {
     readonly status = 401;
   },
@@ -27,7 +27,7 @@ vi.mock("@/lib/account/account-export", () => ({
 }));
 
 import { GET } from "@/app/api/account/export/route";
-import { AuthenticationError } from "@/lib/supabase/server-auth";
+import { AuthenticationError } from "@/lib/auth/session";
 
 describe("GET /api/account/export", () => {
   beforeEach(() => {

@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   generateReferenceImage: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server-auth", () => ({
+vi.mock("@/lib/auth/session", () => ({
   AuthenticationError: class AuthenticationError extends Error {},
   requireAuthenticatedUser: mocks.requireAuthenticatedUser,
 }));

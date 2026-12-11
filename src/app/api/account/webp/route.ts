@@ -4,7 +4,7 @@ import { allowIpRequest } from "@/lib/request-rate-limit";
 import {
   AuthenticationError,
   requireAuthenticatedUser,
-} from "@/lib/supabase/server-auth";
+} from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -8,7 +8,7 @@ import {
   createUserStoryAssetPrincipal,
   resolveStoryAssetRequestPrincipal,
 } from "@/lib/story-asset-principal";
-import { getAuthenticatedUser } from "@/lib/supabase/server-auth";
+import { getAuthenticatedUser } from "@/lib/auth/session";
 import {
   classifyGenerationError,
   logGenerationEvent,

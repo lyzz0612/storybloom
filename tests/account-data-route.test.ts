@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   deleteAccountData: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server-auth", () => ({
+vi.mock("@/lib/auth/session", () => ({
   AuthenticationError: class AuthenticationError extends Error {
     readonly status = 401;
   },
@@ -25,7 +25,7 @@ vi.mock("@/lib/account/account-deletion", async () => {
 });
 
 import { DELETE } from "@/app/api/account/data/route";
-import { AuthenticationError } from "@/lib/supabase/server-auth";
+import { AuthenticationError } from "@/lib/auth/session";
 
 const USER_ID = "22222222-2222-4222-8222-222222222222";
 

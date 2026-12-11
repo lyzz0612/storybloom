@@ -26,7 +26,7 @@ export type AuthenticatedUser = {
 export class AuthenticationError extends Error {
   readonly status = 401;
 
-  constructor(message = "请先登录后再继续。") {
+  constructor(message = "登录状态已失效，请重新登录后再试。") {
     super(message);
     this.name = "AuthenticationError";
   }

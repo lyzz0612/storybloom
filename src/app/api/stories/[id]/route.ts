@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStory, removeStory, renameStory } from "@/lib/stories/story-store";
-import { requireAuthenticatedUser } from "@/lib/supabase/server-auth";
+import { requireAuthenticatedUser } from "@/lib/auth/session";
 import { NO_STORE_HEADERS, storyErrorResponse } from "@/lib/stories/story-route-helpers";
 
 export const runtime = "nodejs";

@@ -1,6 +1,16 @@
 import "server-only";
 
-import type { SupabaseClient, User } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** Identity fields the export reads; only id is guaranteed. */
+export type AccountIdentity = {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  last_sign_in_at?: string | null;
+};
 
 export const ACCOUNT_STORAGE_BUCKETS = [
   "family-photos",
@@ -55,7 +65,7 @@ export interface AccountStorageIssue {
 }
 
 export interface AccountDataSnapshot {
-  user: User;
+  user: AccountIdentity;
   familyProfile: AccountDataRow | null;
   accountSettings: AccountDataRow | null;
   children: AccountDataRow[];
@@ -614,7 +624,7 @@ async function listOptionalUserStorageObjects(
 
 export async function readAccountData(
   supabase: SupabaseClient<any>,
-  user: User,
+  user: AccountIdentity,
 ): Promise<AccountDataSnapshot> {
   const userId = user.id;
   const [familyProfile, accountSettings, children, characters, voices, stories, storyAssets, growthRecords, growthRecordPhotos] =

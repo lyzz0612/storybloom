@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rejectAnonymous } from "@/lib/auth/require-user-response";
 import { z } from "zod";
 import { checkAudioRateLimit } from "@/lib/audio-rate-limit";
 import {
@@ -19,7 +20,7 @@ import {
 import {
   AuthenticationError,
   requireAuthenticatedUser,
-} from "@/lib/supabase/server-auth";
+} from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -114,6 +115,8 @@ function createAudioStream(
 }
 
 export async function POST(req: NextRequest) {
+  const anonymous = await rejectAnonymous(req);
+  if (anonymous) return anonymous;
   const clientIdentifier =
     req.headers.get("cf-connecting-ip")?.trim() ||
     req.headers.get("x-real-ip")?.trim() ||

@@ -1,9 +1,8 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import crypto from "node:crypto";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { createDemoPages } from "@/lib/image-generator";
-import { getClientIp } from "@/lib/request-rate-limit";
+
 import {
   cacheStory,
   cacheTextGenerationTask,
@@ -13,7 +12,6 @@ import {
   getCachedTextGenerationTask,
   getDailyFreeGenerationLimit,
   mutateCachedStory,
-  rateLimiter,
 } from "@/lib/storage";
 import { normalizeCharacterName } from "@/lib/story-input";
 import { normalizeFamilyCharacterAppearance } from "@/lib/family-character-identity";
@@ -27,7 +25,12 @@ import {
   createPublicStoryInput,
 } from "@/lib/family-story-characters";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { AuthenticationError, requireAuthenticatedUser } from "@/lib/supabase/server-auth";
+import {
+  AuthenticationError,
+  getAuthenticatedUser,
+  requireAuthenticatedUser,
+} from "@/lib/auth/session";
+import { reserveGeneration } from "@/lib/auth/quota";
 import {
   classifyGenerationError,
   logGenerationEvent,
@@ -210,12 +213,6 @@ async function getSelectedFamilyCharacters(
       isProtagonist: row.id === protagonistFamilyCharacterId,
     };
   });
-}
-
-function createRateLimitIdentifier(ip: string, browserFingerprint?: string) {
-  const identifierSource = `ip:${ip}|browser:${browserFingerprint?.trim() || "none"}`;
-
-  return crypto.createHash("sha256").update(identifierSource).digest("hex");
 }
 
 function createGenerateResponse(input: {
@@ -565,6 +562,15 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  // Generation is a signed-in feature: reject before reading the body so an
+  // anonymous request never creates a task or touches the quota.
+  const sessionUser = await getAuthenticatedUser(req);
+  if (!sessionUser) {
+    return NextResponse.json(
+      { error: "请先登录后再生成绘本。" },
+      { status: 401 },
+    );
+  }
   const body = await req.json().catch(() => null);
   const parsed = generateSchema.safeParse(body);
   if (!parsed.success) {
@@ -574,16 +580,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ip = getClientIp(req);
   const {
     generationRequestMode,
     generationTaskId,
     reviewBeforeIllustrations = false,
-    browserFingerprint,
+    // Accepted for older clients; quota is per user now.
+    browserFingerprint: _browserFingerprint,
     familyCharacterIds,
     protagonistFamilyCharacterId,
     ...baseInput
   } = parsed.data;
+  void _browserFingerprint;
   const wantsAsyncResponse =
     generationRequestMode === "async" ||
     req.headers.get("prefer")?.toLowerCase().includes("respond-async");
@@ -739,15 +746,15 @@ export async function POST(req: NextRequest) {
       );
     }
   }
-  const dailyLimit = getDailyFreeGenerationLimit();
-  const rateLimitIdentifier = createRateLimitIdentifier(ip, browserFingerprint);
   const assetPrincipal = await resolveStoryAssetRequestPrincipal(req).catch(
     () => null,
   );
   const generationPrincipalIds = assetPrincipal
     ? getGenerationPrincipalIds(assetPrincipal)
     : undefined;
-  const rateLimitReservation = await rateLimiter.reserve(rateLimitIdentifier);
+  // Quota is per signed-in user (generations table), not per IP/browser.
+  const rateLimitReservation = reserveGeneration(sessionUser);
+  const dailyLimit = rateLimitReservation.limit;
   const success = rateLimitReservation.success;
   const remaining = rateLimitReservation.remaining;
 

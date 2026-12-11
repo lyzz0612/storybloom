@@ -6,7 +6,7 @@ import {
   resolveStoryAssetRequestPrincipal,
 } from "@/lib/story-asset-principal";
 import { StoryStoreError, type TemporaryAssetReader } from "@/lib/stories/story-store";
-import { AuthenticationError } from "@/lib/supabase/server-auth";
+import { AuthenticationError } from "@/lib/auth/session";
 import { readTemporaryStoryAsset } from "@/lib/temporary-story-asset-store";
 
 export const NO_STORE_HEADERS = {

@@ -65,6 +65,10 @@ vi.mock("@/lib/illustration-generation-executor", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/auth/require-user-response", () => ({
+  rejectAnonymous: async () => null,
+}));
+
 vi.mock("@/lib/story-asset-principal", () => ({
   resolveStoryAssetRequestPrincipal: mocks.resolveStoryAssetRequestPrincipal,
   attachStoryAssetSessionCookie: mocks.attachStoryAssetSessionCookie,

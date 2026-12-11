@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rejectAnonymous } from "@/lib/auth/require-user-response";
 import { allowIpRequest } from "@/lib/request-rate-limit";
 
 export const runtime = "nodejs";
@@ -119,6 +120,8 @@ async function fetchPollinationsImage(upstreamUrl: URL) {
 }
 
 export async function GET(req: NextRequest) {
+  const anonymous = await rejectAnonymous(req);
+  if (anonymous) return anonymous;
   const searchParams = req.nextUrl.searchParams;
   const prompt = searchParams.get("prompt")?.trim();
 

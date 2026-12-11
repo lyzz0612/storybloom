@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rejectAnonymous } from "@/lib/auth/require-user-response";
 import { z } from "zod";
 import { allowIpRequest } from "@/lib/request-rate-limit";
 import { cacheCharacterReference } from "@/lib/storage";
@@ -43,6 +44,8 @@ function getErrorMessage(locale: "zh" | "en", zh: string, en: string) {
 }
 
 export async function POST(request: Request) {
+  const anonymous = await rejectAnonymous(request);
+  if (anonymous) return anonymous;
   let locale: "zh" | "en" = "zh";
   try {
     const formData = await request.formData();

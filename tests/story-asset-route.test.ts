@@ -19,7 +19,7 @@ vi.mock("@/lib/story-asset-principal", () => ({
   createUserStoryAssetPrincipal: mocks.createUserStoryAssetPrincipal,
 }));
 
-vi.mock("@/lib/supabase/server-auth", () => ({
+vi.mock("@/lib/auth/session", () => ({
   getAuthenticatedUser: mocks.getAuthenticatedUser,
 }));
 

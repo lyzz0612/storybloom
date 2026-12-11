@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AuthenticationError } from "@/lib/supabase/server-auth";
+import { AuthenticationError } from "@/lib/auth/session";
 
 describe("server authentication errors", () => {
   it("uses a user-facing Chinese message by default", () => {

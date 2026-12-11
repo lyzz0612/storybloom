@@ -1,16 +1,16 @@
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AuthenticationError } from "@/lib/supabase/server-auth";
+import { AuthenticationError } from "@/lib/auth/session";
 
 const mocks = vi.hoisted(() => ({
   requireAuthenticatedUser: vi.fn(),
   allowIpRequest: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server-auth", async () => {
+vi.mock("@/lib/auth/session", async () => {
   const actual = await vi.importActual<
-    typeof import("@/lib/supabase/server-auth")
-  >("@/lib/supabase/server-auth");
+    typeof import("@/lib/auth/session")
+  >("@/lib/auth/session");
   return {
     ...actual,
     requireAuthenticatedUser: mocks.requireAuthenticatedUser,

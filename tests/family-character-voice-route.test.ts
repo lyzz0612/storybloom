@@ -10,9 +10,9 @@ const mocks = vi.hoisted(() => ({
   inspectFamilyVoiceSample: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase/server-auth", async (importOriginal) => {
+vi.mock("@/lib/auth/session", async (importOriginal) => {
   const actual = await importOriginal<
-    typeof import("@/lib/supabase/server-auth")
+    typeof import("@/lib/auth/session")
   >();
   return {
     ...actual,

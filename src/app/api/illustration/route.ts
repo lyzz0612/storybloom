@@ -1,4 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
+import { rejectAnonymous } from "@/lib/auth/require-user-response";
 import crypto from "node:crypto";
 import { z } from "zod";
 import {
@@ -282,6 +283,8 @@ function responseWithAssetSession(
 }
 
 export async function GET(req: NextRequest) {
+  const anonymous = await rejectAnonymous(req);
+  if (anonymous) return anonymous;
   const parsed = illustrationQuerySchema.safeParse({
     storyId: req.nextUrl.searchParams.get("storyId"),
     page: req.nextUrl.searchParams.get("page"),
@@ -370,6 +373,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const anonymous = await rejectAnonymous(req);
+  if (anonymous) return anonymous;
   const body = await req.json().catch(() => null);
   const parsed = illustrationSchema.safeParse(body);
   if (!parsed.success) {
