@@ -66,6 +66,17 @@ asset  (asset_id TEXT PRIMARY KEY, story_id, page, principal, rel_path, expires_
 
 `sqlite3 storybloom.sqlite "VACUUM INTO '/data/db/backup-YYYYMMDD.db'"` 得到一致性快照，不需要停服务。媒体目录用 `rsync` 或 `cp -a` 增量同步，两者必须成对备份。
 
+### D7 成长档案与阅读进度暂留浏览器（实施时调整）
+
+成长档案（`GrowthMoment` / `StorybookVersion` / 现场照片，约 1600 行 IndexedDB 逻辑）原本就是"本机优先"，托管版的云端副本只是可选镜像。本变更删除了云端镜像与同步引擎，但没有把成长档案迁到服务端：它的数据模型与界面耦合深，迁移需要重写时间轴、版本切换与照片去重，超出本变更"把已有云端数据收敛到 SQLite"的范围。代价：成长档案换浏览器不可见，需用 ZIP 导出备份；README 与账号页已如实写明。收藏与阅读进度同样只留本机。
+
+### D8 生成结果入库改为"整本完成后由前端提交一次"（实施时调整）
+
+原计划在 `after()` 内逐页写库（D5）。实际插图逐页在独立请求里完成，若每页都写会重复上传整本数据。改为所有页插图结束后，前端调用一次 `POST /api/stories`：服务端把临时插图（`/api/story-assets/<id>`）或 data URI 转成 webp 写入 `story-archive/<用户>/<书>/`，已完成的书不会被更不完整的版本覆盖。代价：生成中途刷新时，服务端书架还看不到这本书（浏览器本地记录仍在）。
+
+### D9 上传改为按资源的接口
+
+没有做通用 `/api/media` 写入接口：家庭照片、录音、绘本图片各自走所属资源的接口，便于在写入前校验归属、类型与大小。`/api/media` 只负责读取，按 `<userId>/…` 校验本人访问；`story-audio` 是按文本哈希的共享朗读缓存，登录用户均可读。
 ## Risks / Trade-offs
 
 - **数据只剩一份**：容器磁盘损坏即全部丢失。缓解：定时 `VACUUM INTO` + 媒体目录异地副本，写进运维任务。

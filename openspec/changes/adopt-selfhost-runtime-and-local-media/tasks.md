@@ -16,8 +16,8 @@
 - [x] 2.3 替换 `narration-audio-server.ts` 的音频缓存读、写与取址
 - [x] 2.4 替换 `mimo-family-voice-server.ts` 与 `image-generator.ts` 的样本/参考图读取
 - [x] 2.5 替换 `api/family/characters/[id]/{generate,voice}` 的存储调用
-- [ ] 2.6 替换 `account-deletion.ts`、`account-data.ts`、`account-export.ts`、`cloud-growth-archive.ts` 的存储清点、导出与删除（这些路径在变更 ③ 里被整体重写，随 ③ 完成）
-- [ ] 2.7 服务端检索确认无 `supabase.storage.from(` 残留；浏览器端模块（`cloud-story-repository`、`family-character-repository`、`family-character-voice-repository`、`cloud-growth-repository`、`growth-storage-capacity`）随变更 ③ 删除同步层时一并处理
+- [x] 2.6 账号清点、导出与删除在变更 ③ 中以 `account-store` 重写为 SQLite + 本地媒体；云成长档案随同步层删除
+- [x] 2.7 全库检索确认无 `supabase.storage.from(` 残留（src 中 `storage.from(` 0 处，`@supabase/` 0 处）
 
 ## 3. Temporary assets on single instance
 
@@ -49,10 +49,10 @@
 
 ## 7. Verify
 
-- [ ] 7.1 `docker compose up` 后 `GET /api/health` 返回 200
-- [ ] 7.2 生成一本绘本，确认 `./data/media/` 下出现页面图片
-- [ ] 7.3 `docker compose restart` 后该绘本图片仍可读
-- [ ] 7.4 删除该绘本，确认对应目录被清空
-- [ ] 7.5 构造包含 `../` 的媒体引用，确认被拒绝
-- [ ] 7.6 启动第二个实例，确认被单副本约束拒绝
-- [ ] 7.7 打 tag 后确认 Actions 产出镜像并可 `docker pull`
+- [ ] 7.1 `docker compose up` 后 `GET /api/health` 返回 200（本机无 Docker 未验证；同一入口 boot.cjs + next start 实测 200）
+- [x] 7.2 生成一本绘本，确认 `data/media/story-archive/<用户>/<书>/page-01.webp` 出现（本机 `next start` + boot.cjs 实测）
+- [ ] 7.3 `docker compose restart` 后该绘本图片仍可读（本机无 Docker 未验证；强杀进程后重启实测可读）
+- [x] 7.4 删除该绘本，确认对应目录被清空（本机实测）
+- [x] 7.5 构造包含 `../` 的媒体引用，确认返回 404（本机实测）
+- [x] 7.6 启动第二个实例，确认被单副本约束拒绝（本机 boot.cjs 实测）
+- [ ] 7.7 打 tag 后确认 Actions 产出镜像并可 `docker pull`（需推送到 GitHub，未执行）

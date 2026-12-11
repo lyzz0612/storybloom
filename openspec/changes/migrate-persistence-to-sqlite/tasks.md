@@ -21,37 +21,37 @@
 ## 3. Story persistence
 
 - [x] 3.1 新增绘本仓储 `src/lib/stories/story-store.ts`：`saveStory` / `listStories` / `getStory` / `renameStory` / `removeStory`，`user_id` 来自会话
-- [x] 3.2 所有页插图结束后由前端调用 `POST /api/stories` 写入 `stories` 与 `story_assets`；图片转 webp 落到 `story-archive/<userId>/<storyId>/`（改为"整本完成后存一次"，避免每页都上传整本数据）
+- [x] 3.2 所有页插图结束后由前端调用 `POST /api/stories` 写入 `stories` 与 `story_assets`；图片转 webp 落到 `story-archive/<userId>/<storyId>/`（见 design D8）
 - [x] 3.3 删除绘本时按"先删媒体目录、再删行"的顺序执行，失败可重试
 - [x] 3.4 新增 `GET/POST /api/stories` 与 `GET/PATCH/DELETE /api/stories/[id]`（书架界面改用这些接口在第 4 组完成）
-- [ ] 3.5 家庭角色、家庭声音、成长档案、阅读状态改为同一套仓储与本地媒体
+- [x] 3.5 家庭角色与家庭声音改为 SQLite + 本地媒体（`family-store` / `family-voice-store`）；成长档案与阅读进度保留在浏览器 IndexedDB，不入服务端（见 design D7）
 
 ## 3b. Browser media upload endpoint
 
-- [ ] 3b.1 新增 `/api/media` 上传接口：校验会话与资源归属后写入 `./data/media/<bucket>/<path>`，单文件大小上限与类型白名单
-- [ ] 3b.2 把 `cloud-story-repository`、`cloud-growth-repository`、`family-character-repository`、`family-character-voice-repository`、`growth-storage-capacity` 的浏览器直传改为调用该接口
-- [ ] 3b.3 全库检索确认无 `supabase.storage.from(` 残留
+- [x] 3b.1 上传改为按资源的接口而非通用 `/api/media` 写入：家庭照片 `POST /api/family/characters/[id]?name=source`、录音 `POST /api/family/characters/[id]/voice/sample`、绘本图片随 `POST /api/stories` 入库；均校验会话、归属、大小与类型；`/api/media` 读取按用户目录校验归属
+- [x] 3b.2 （改为删除这些模块：书架与家庭资料改走服务端接口）把 `cloud-story-repository`、`cloud-growth-repository`、`family-character-repository`、`family-character-voice-repository`、`growth-storage-capacity` 的浏览器直传改为调用该接口
+- [x] 3b.3 全库检索确认无 `supabase.storage.from(` 残留（src 中 `storage.from(` 0 处）
 
 ## 4. Remove sync layer
 
-- [ ] 4.1 删除 `src/lib/sync/`
-- [ ] 4.2 删除 `src/lib/repositories/` 中的云/本地双仓储与 `private-image-storage.ts` 的 Supabase 客户端路径
-- [ ] 4.3 删除 `src/lib/account/` 中云导出与云删号路径，保留本地导出
-- [ ] 4.4 改写 `AccountSyncProvider`、`DeviceCloudStoryLibrary`、`UnifiedStoryLibrary`，改为调用 `/api/stories`
-- [ ] 4.5 删除 `supabase/` 目录与 `@supabase/supabase-js` 依赖
-- [ ] 4.6 删除失效的同步相关迁移与 RPC 引用
+- [x] 4.1 删除 `src/lib/sync/` 中的同步引擎（保留 `account-ownership`、`account-cache` 类型与 `open-account-story` 打开阅读器用的小工具）
+- [x] 4.2 删除 `src/lib/repositories/` 中的云端仓储与 `private-image-storage.ts`；本机仓储保留给阅读器缓存与成长档案
+- [x] 4.3 删除 `src/lib/account/` 中云导出与云删号路径；新增 `account-store`（服务端 ZIP 导出、删除自己的内容）
+- [x] 4.4 `AccountSyncProvider`、`UnifiedStoryLibrary` 改为调用 `/api/stories`；`DeviceCloudStoryLibrary` 无引用，已删除
+- [x] 4.5 删除 `supabase/` 目录与 `@supabase/supabase-js` 依赖
+- [x] 4.6 删除失效的同步相关迁移与 RPC 引用（随 `supabase/` 目录一并删除）
 
 ## 5. Backup and ops
 
-- [ ] 5.1 文档写明备份方式：`VACUUM INTO` 快照 + 媒体目录同步，两者成对
-- [ ] 5.2 提供一条备份命令示例（含时间戳命名）
-- [ ] 5.3 `.gitignore` 忽略 `./data/`
+- [x] 5.1 文档写明备份方式：`VACUUM INTO` 快照 + 媒体目录同步，两者成对（`docs/self-host-deploy.md`）
+- [x] 5.2 提供一条备份命令示例（含时间戳命名）；在服务运行中实测 `VACUUM INTO` 产出副本 integrity_check=ok
+- [x] 5.3 `.gitignore` 忽略 `./data/`
 
 ## 6. Verify
 
-- [ ] 6.1 生成一本绘本后直接查库，确认 `stories` 与 `story_assets` 有对应行
-- [ ] 6.2 换浏览器登录，确认该书仍在且图片可读
-- [ ] 6.3 清空所有外部服务相关环境变量后重启，确认生成与阅读仍可用
-- [ ] 6.4 强杀进程后重启，确认数据库可打开且已完成绘本可读
-- [ ] 6.5 删除一本绘本，确认数据库行与媒体文件同时消失
-- [ ] 6.6 全库检索确认无 `getSupabaseAdmin(`、`@upstash/`、`storage.from(` 残留
+- [x] 6.1 生成并保存后经 `/api/stories` 读回，`tests/story-store.test.ts` 直接断言 `stories`/`story_assets` 行
+- [x] 6.2 用另一个会话（新 cookie）登录同一账号，`/api/stories` 读到同一本书且图片可读；跨用户读取为 404
+- [x] 6.3 清空 Supabase/Upstash/模型相关环境变量后启动，生成（mock 文本）、保存、读图均可用
+- [x] 6.4 强杀进程后重启：健康检查 200，残留锁被接管，绘本与 webp 页面图可读
+- [x] 6.5 删除一本绘本，确认接口返回 404 且该书媒体目录被清空
+- [x] 6.6 全库检索确认无 `getSupabaseAdmin(`、`@upstash/`、`storage.from(`、`@supabase/` 残留（src 均 0 处）
