@@ -161,6 +161,12 @@ export async function listMediaObjects(bucket: string, prefix = "") {
   return entries;
 }
 
+/** Removes a whole directory under a bucket, e.g. every file of one story. */
+export async function removeMediaDirectory(bucket: string, prefix: string) {
+  const { absolutePath } = resolveMediaPath(bucket, prefix);
+  await fs.rm(absolutePath, { recursive: true, force: true });
+}
+
 /** Browser-facing URL for a stored object; served by the authenticated media route. */
 export function buildMediaUrl(bucket: string, storagePath: string) {
   const safeBucket = assertMediaBucket(bucket);

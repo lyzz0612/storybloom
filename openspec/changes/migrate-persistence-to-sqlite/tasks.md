@@ -20,10 +20,10 @@
 
 ## 3. Story persistence
 
-- [ ] 3.1 新增绘本仓储：`save` / `list` / `get` / `update` / `remove`，`user_id` 来自会话
-- [ ] 3.2 生成完成时写入 `stories` 与 `story_assets`，每页完成即更新该页状态
-- [ ] 3.3 删除绘本时按"先删媒体文件、再删行"的顺序执行，失败可重试
-- [ ] 3.4 `/api/stories` 系列接口替换原有云仓储读写
+- [x] 3.1 新增绘本仓储 `src/lib/stories/story-store.ts`：`saveStory` / `listStories` / `getStory` / `renameStory` / `removeStory`，`user_id` 来自会话
+- [x] 3.2 所有页插图结束后由前端调用 `POST /api/stories` 写入 `stories` 与 `story_assets`；图片转 webp 落到 `story-archive/<userId>/<storyId>/`（改为"整本完成后存一次"，避免每页都上传整本数据）
+- [x] 3.3 删除绘本时按"先删媒体目录、再删行"的顺序执行，失败可重试
+- [x] 3.4 新增 `GET/POST /api/stories` 与 `GET/PATCH/DELETE /api/stories/[id]`（书架界面改用这些接口在第 4 组完成）
 - [ ] 3.5 家庭角色、家庭声音、成长档案、阅读状态改为同一套仓储与本地媒体
 
 ## 3b. Browser media upload endpoint
