@@ -36,7 +36,6 @@ export default function Gifts() {
       <main className={styles.page}>
         <nav className={styles.nav} aria-label="精品绘本导航">
           <Link href="/" className={styles.brand}>STORYBLOOM <span>精品绘本</span></Link>
-          <Link href="/custom">绘本定制 ↗</Link>
         </nav>
         <header className={styles.header}>
           <p>STORIES WORTH KEEPING</p>
@@ -68,7 +67,6 @@ export default function Gifts() {
         </section>
         <section className={styles.custom} aria-labelledby="gift-custom-title">
           <div><h2 id="gift-custom-title">定制属于你的绘本</h2><p>把名字、共同经历和祝福，写进下一本值得珍藏的故事。</p></div>
-          <Link href="/custom">了解绘本定制 ↗</Link>
         </section>
         <footer className={styles.footer}><span>STORYBLOOM · 让心意，有一本书的模样。</span><Link href="/privacy">隐私与数据</Link></footer>
       </main>

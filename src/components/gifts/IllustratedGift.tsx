@@ -59,7 +59,7 @@ export default function IllustratedGift({ book }: { book: IllustratedGiftBook })
       </div>
     </section> : <section className={styles.reading}><header><div><p className={styles.eyebrow}>A GIFT TO KEEP</p><h1>{book.title}</h1></div><button ref={closeRef} onClick={() => { setOpen(false); requestAnimationFrame(() => coverRef.current?.focus({ preventScroll: true })); }}>合上绘本</button></header><GiftReader title={book.title} pages={pages} /><p className={styles.readingGift}>{book.dedication}</p></section>}
     <p role="status" className={styles.message}>{message}</p>
-    <section className={styles.commission}><div><p className={styles.eyebrow}>MADE FOR YOUR STORY</p><h2>下一本，写你们的故事。</h2><p>{book.commission}</p></div><div className={styles.actions}><Link href="/custom">了解绘本定制 ↗</Link><a href={`/gift-books/${book.slug}/${book.slug}-artwork.zip`} download>下载样书原图 ↓</a><small>本册为虚构人物公开样书 · 封面 + {pages.length} 页正文</small></div></section>
+    <section className={styles.commission}><div><p className={styles.eyebrow}>MADE FOR YOUR STORY</p><h2>下一本，写你们的故事。</h2><p>{book.commission}</p></div><div className={styles.actions}><a href={`/gift-books/${book.slug}/${book.slug}-artwork.zip`} download>下载样书原图 ↓</a><small>本册为虚构人物公开样书 · 封面 + {pages.length} 页正文</small></div></section>
     <footer className={styles.footer}><span>STORYBLOOM · 让心意，有一本书的模样。</span><Link href="/privacy">隐私与数据</Link></footer>
   </main>;
 }

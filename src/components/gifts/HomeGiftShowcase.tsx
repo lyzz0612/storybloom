@@ -12,7 +12,6 @@ export default function HomeGiftShowcase({ locale }: { locale: "zh" | "en" }) {
         <p className={styles.description}>{zh ? "毕业纪念、成长收藏，翻开一份可以珍藏的礼物。" : "A keepsake story for graduation, birthdays and growing up."}</p>
         <div className={styles.actions}>
           <Link className={styles.primary} href="/gifts">{zh ? "去看看" : "Explore"} <span aria-hidden="true">→</span></Link>
-          <Link className={styles.secondary} href="/custom">{zh ? "了解定制" : "Custom books"} <span aria-hidden="true">↗</span></Link>
         </div>
       </div>
       <div className={styles.books}>
