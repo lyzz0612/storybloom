@@ -36,8 +36,3 @@ export function buildLoginPath(returnTo: string) {
   return `/login?${params.toString()}`;
 }
 
-export function buildAuthCallbackUrl(origin: string, returnTo: string) {
-  const callbackUrl = new URL("/auth/callback", origin);
-  callbackUrl.searchParams.set("next", sanitizeReturnTo(returnTo));
-  return callbackUrl.toString();
-}

@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import AuthGate from "@/components/auth/AuthGate";
 
-// Supabase auth reads NEXT_PUBLIC_* configuration and browser storage.
+// The family page reads the signed-in session in the browser.
 // Keep the family library entirely client-side so Next.js does not construct
 // its browser client while prerendering this route during deployment.
 const FamilyLibrary = dynamic(

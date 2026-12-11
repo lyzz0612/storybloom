@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   Trash,
 } from "@phosphor-icons/react";
-import { useAuth } from "@/hooks/useAuth";
 import {
   createLocalGrowthRetentionPreview,
   isLocalGrowthRetentionPolicy,
@@ -21,7 +20,6 @@ import { createLocalGrowthArchiveZip } from "@/lib/growth-archive-export";
 import type { GrowthMomentBundle } from "@/lib/growth-moments";
 import { getGrowthStorageErrorCode } from "@/lib/growth-storage-capacity";
 import { localGrowthRepository } from "@/lib/repositories/local-growth-repository";
-import { createIndexedDbSyncMetaStore } from "@/lib/sync/sync-meta";
 import styles from "./GrowthArchive.module.css";
 
 type ConfirmAction = "expired" | "all";
@@ -61,7 +59,6 @@ export default function GrowthArchiveControls({
 }: {
   onArchiveChanged?: () => void | Promise<void>;
 }) {
-  const { session } = useAuth();
   const [bundles, setBundles] = useState<GrowthMomentBundle[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -156,17 +153,6 @@ export default function GrowthArchiveControls({
     setBusyAction("");
   }
 
-  async function removeSyncMetadata(targets: readonly GrowthMomentBundle[]) {
-    const userId = session?.user.id;
-    if (!userId || targets.length === 0) return 0;
-    const syncMeta = createIndexedDbSyncMetaStore(userId);
-    const results = await Promise.allSettled(
-      targets.map((bundle) =>
-        syncMeta.remove("growth-record", bundle.moment.clientMomentId),
-      ),
-    );
-    return results.filter((result) => result.status === "rejected").length;
-  }
 
   async function handleConfirmedDelete() {
     const action = confirmAction;
@@ -192,17 +178,14 @@ export default function GrowthArchiveControls({
           targets.map((bundle) => bundle.moment.momentId),
         );
       }
-      const syncFailures = await removeSyncMetadata(targets);
       setConfirmAction(undefined);
       await loadBundles();
       await Promise.resolve(onArchiveChanged?.()).catch(() => undefined);
       setNotice({
-        tone: syncFailures ? "status" : "success",
-        message: syncFailures
-          ? "本机成长档案已删除，但个别账户导入状态未能清理；私有云副本没有被删除。"
-          : action === "all"
-            ? "当前浏览器中的全部成长档案已删除；书架、家庭角色和私有云副本仍保留。"
-            : `已删除 ${targets.length} 个到期成长时刻；其他本机内容和私有云副本仍保留。`,
+        tone: "success",
+        message: action === "all"
+          ? "当前浏览器中的全部成长档案已删除；账号中的绘本和家庭角色仍保留。"
+          : `已删除 ${targets.length} 个到期成长时刻；其他内容仍保留。`,
       });
     } catch (error) {
       setNotice({

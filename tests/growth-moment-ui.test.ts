@@ -9,10 +9,7 @@ const localRepositorySource = readFileSync(
   new URL("../src/lib/repositories/local-growth-repository.ts", import.meta.url),
   "utf8",
 );
-const cloudRepositorySource = readFileSync(
-  new URL("../src/lib/repositories/cloud-growth-repository.ts", import.meta.url),
-  "utf8",
-);
+
 const entrySource = readFileSync(
   new URL("../src/components/book/MinimalStoryEntry.tsx", import.meta.url),
   "utf8",
@@ -34,9 +31,6 @@ describe("growth moment local UI contract", () => {
   it("keeps advanced Moment editing local while explicit cloud imports mirror the foundation", () => {
     expect(localRepositorySource).toContain("moments: {");
     expect(localRepositorySource).toContain("selectVersion: selectLocalStorybookVersion");
-    expect(cloudRepositorySource).not.toContain("moments:");
-    expect(cloudRepositorySource).toContain("mirrorLegacyGrowthRecordToMoment");
-    expect(cloudRepositorySource).toContain("removeMirroredGrowthMoment");
   });
 
   it("shows local capacity, deduplicates compressed photos, and refreshes after deletion", () => {
@@ -52,7 +46,6 @@ describe("growth moment local UI contract", () => {
     expect(controlsSource).toContain("不会自动删除");
     expect(controlsSource).toContain("确认仅删除本机档案");
     expect(controlsSource).toContain("clearAll");
-    expect(cloudRepositorySource).not.toContain("clearAll");
   });
 
 

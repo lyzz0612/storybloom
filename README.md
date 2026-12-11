@@ -24,7 +24,7 @@ StoryBloom 是一个开源的中英双语儿童绘本站点：
 - [使用入口与实现边界](#使用入口与实现边界) · [模型调用说明](#模型调用说明) · [快速启动](#快速启动)
 - [自托管部署](docs/self-host-deploy.md) · [核心生成流程](#核心生成流程)
 - [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [路线图](ROADMAP.md)
-- [账号同步](docs/account-sync.md) · [手机 Web App](docs/webapp.md)
+- [自托管部署](docs/self-host-deploy.md) · [手机 Web App](docs/webapp.md)
 
 ## 产品愿景
 
@@ -77,12 +77,12 @@ StoryBloom 正从“一句话生成一本绘本”，逐步走向一个由孩子
 - 页面：`src/app/gifts/*`
 - 素材：`public/gift-books/<slug>/`
 
-两者都不依赖 Supabase、Redis 或模型服务；未配置任何环境变量时也能正常阅读。
+两者都不依赖模型服务，游客无需登录即可阅读。
 
 ## 更多能力
 
 - 提供家庭角色库与最近作品。
-- 提供本机成长时刻与绘本版本管理，以及登录后的账号记录同步；含现场照片的记录需当前账号的监护人授权。
+- 提供成长时刻与绘本版本管理；成长记录与现场照片保存在当前浏览器。
 - 提供手机 Web App 安装入口，以及精品绘本与立体翻页体验样板。
 
 ## 使用入口与实现边界
@@ -95,8 +95,10 @@ StoryBloom 正从“一句话生成一本绘本”，逐步走向一个由孩子
 | `/en` | 英文版首页；创建流程与中文版一致 |
 | `/gifts` | 3 本礼物绘本展示与阅读入口 |
 | `/gifts/summer-pocket`、`/gifts/joy-day`、`/gifts/birthday-star` | 礼物绘本阅读页 |
-| `/family` | 登录后的家庭角色库；需要 Supabase，真人声音默认关闭 |
-| `/me/books`、`/me/growth` | 账号绘本与成长记录；同步条件及多版本限制见 [账号同步](docs/account-sync.md) |
+| `/family` | 登录后的家庭角色库；真人声音默认关闭 |
+| `/me/books`、`/me/growth` | 账号书架（存服务器，任何设备可见）与本浏览器的成长记录 |
+| `/login` | 用户名 + 密码登录；账号由管理员在 `/admin` 创建，没有自助注册 |
+| `/admin` | 管理后台：建号、重置密码、停用、删除用户，模型接口与密钥配置 |
 | `/install` | 手机添加到主屏幕指引；Service Worker 仅生产模式注册，完整离线阅读尚未实现，见 [Web App 说明](docs/webapp.md) |
 
 ## 工程亮点
@@ -105,12 +107,12 @@ StoryBloom 正从“一句话生成一本绘本”，逐步走向一个由孩子
 - **角色一致性贯穿文本与图片**：家庭角色先生成统一绘本形象；每页只传入实际出场人物的私有参考图，并锁定脸型、发型、年龄、服装主色和视觉风格。
 - **图片生成与文本生成解耦**：`/api/generate` 支持创建异步文本任务并轮询恢复；需要大纲审阅的流程在确认后才逐页启动 `/api/illustration`。单页失败可独立重试，不会丢失整本书。
 - **音频按需请求**：示例绘本使用仓库中的静态 MP3；带旁白视频在用户点击后逐页请求 `/api/audio`，优先使用 Token Plan 百炼 TTS；普通生成预览使用浏览器 `SpeechSynthesis`。
-- **隐私默认收敛**：上传照片先在浏览器重编码并移除 EXIF；家庭照片进入私有 Storage。
+- **隐私默认收敛**：上传照片先在浏览器重编码并移除 EXIF；家庭照片存在服务器本地私有目录，只对本人可读。
 - **无 Key 也能本地体验**：文本、本地图像占位和浏览器朗读都有安全兜底，部署者可以按需接入自己的模型与基础设施。
 
 ## 开源说明
 
-StoryBloom 以 MIT 许可证开放应用代码。仓库只保留公开的 AI 生成样例，不应提交真实儿童照片、家庭声音录音、客户绘本、私聊二维码或生产密钥。部署者需要使用自己的域名、API 端点、Supabase 和图片服务凭据。
+StoryBloom 以 MIT 许可证开放应用代码。仓库只保留公开的 AI 生成样例，不应提交真实儿童照片、家庭声音录音、客户绘本、私聊二维码或生产密钥。部署者需要使用自己的域名、API 端点和图片服务凭据。
 
 线上演示站的免费额度是当前托管服务策略，不代表第三方模型、存储、邮件或带宽永久免费；自托管者需要自行承担所启用服务的费用。
 
@@ -183,12 +185,11 @@ storybloom/
 │   │   ├── render-story-video.tsx           # 浏览器视频渲染与编码回退
 │   │   └── reader/                          # 翻页、连播与音频状态机
 │   └── types/index.ts
-├── docs/                                     # 部署、同步、Web App 与内容说明
+├── docs/                                     # 部署、Web App 与内容说明
 ├── public/characters/                        # 6 张角色画风锚点
 ├── public/sample-books/                      # 3 本示例：插图、音频、占位图
 ├── public/gift-books/                        # 3 本礼物绘本素材
 ├── scripts/                                  # 生产检查、示例音频、兑换码
-├── supabase/migrations/                      # 家庭角色、音频与成长数据层
 ├── tests/
 ├── ROADMAP.md
 ├── .env.example
@@ -209,7 +210,7 @@ pnpm dev
 
 本地不配置 API key 也能跑通基础流程：首页 3 本示例与 3 本礼物绘本可以直接阅读；生成的文本会使用与主题相关的本地 fallback，插图在没有可用提供商时使用 demo SVG，朗读使用当前设备的系统语音。要看真实文本或图片，需要配置相应 provider key。带旁白视频使用独立的 `BAILIAN_TOKEN_KEY`；家庭角色旁白使用独立的服务端 `MIMO_API_KEY`。
 
-无 Key 不等于完全离线：本地图像和 Edge TTS 等仍可能需要网络，真实 AI 插图需要可用的图片服务。Supabase 登录与私有云同步需分别配置对应服务。完整变量说明见 [.env.example](.env.example)，仅在本机 `.env.local` 中填写凭据。
+无 Key 不等于完全离线：本地图像和 Edge TTS 等仍可能需要网络，真实 AI 插图需要可用的图片服务。本地开发需要先在 `/admin` 建一个账号（`ADMIN_PASSWORD` 等见 `.env.example`），登录后才能生成；不配文本模型时可设 `STORY_TEXT_PROVIDER=mock` 使用离线示例故事。完整变量说明见 [.env.example](.env.example)，仅在本机 `.env.local` 中填写凭据。
 
 ### 常用开发命令
 
@@ -239,21 +240,15 @@ curl -fsS localhost:3000/api/health
 
 示例绘本直接使用仓库中的静态中文 MP3，不请求 TTS。新生成的绘本也不会自动请求云端 TTS：普通生成预览中的中文、英文或双语朗读继续调用当前浏览器/操作系统提供的语音；全屏翻页阅读会预取下一页音频、高亮当前文字并在读完后自动翻页。
 
-带旁白视频需要可解码的真实音频文件，因此仍会逐页调用 `/api/audio`；选择“无旁白”不会调用 TTS。接口只允许已配置的模型与音色，并按客户端 IP 限制请求频率。
+带旁白视频需要可解码的真实音频文件，因此仍会逐页调用 `/api/audio`；选择“无旁白”不会调用 TTS。接口要求登录，只允许已配置的模型与音色，并按客户端 IP 限制请求频率。
 
 配置 `BAILIAN_TOKEN_KEY` 时，视频旁白首先使用 Token Plan 的 `qwen-audio-3.0-tts-plus`：中文默认音色 `longanlingxin`，英文默认音色 `longanlufeng`，输出为 24 kHz MP3。未配置、空字符串或设置 `TOKEN_PLAN_TTS_ENABLED=0` 时会完全跳过；普通 Token Plan 请求失败时直接回退 Edge。可通过 `TOKEN_PLAN_TTS_VOICE_ZH`、`TOKEN_PLAN_TTS_VOICE_EN` 和 `TOKEN_PLAN_TTS_TIMEOUT_MS` 调整行为。服务端只接受可信的北京 OSS 音频地址，下载并验证 MP3 后再写入私有缓存，不会向前端暴露临时签名 URL。
 
-家庭声音开关为 `NEXT_PUBLIC_FAMILY_VOICE_CLONING_ENABLED=1` 时，视频逐页提交家庭角色 ID、授权版本、登录令牌与本页文字。服务器验证角色归属和当前绑定，从私有 Storage 读取已授权的录音，核对指纹后交给 `mimo-v2.5-tts-voiceclone`。旁白以 24 kHz MP3 返回并跳过长期缓存。录音撤回、版本变化或 MiMo 失败会中止这次导出。
+家庭声音开关为 `NEXT_PUBLIC_FAMILY_VOICE_CLONING_ENABLED=1` 时，视频逐页提交家庭角色 ID、授权版本与本页文字。服务器验证角色归属和当前绑定，从服务器私有目录读取已授权的录音，核对指纹后交给 `mimo-v2.5-tts-voiceclone`。旁白以 24 kHz MP3 返回并跳过长期缓存。录音撤回、版本变化或 MiMo 失败会中止这次导出。
 
 配置 `GEMINI_API_KEY` 时，后续回退默认先使用价格更低的 `gemini-2.5-flash-preview-tts`，失败后尝试 `gemini-3.1-flash-tts-preview`：中文默认音色 `Leda`，英文默认音色 `Aoede`，Google 返回的 24 kHz、16-bit 单声道 PCM 会在服务端封装为 WAV。`GEMINI_API_KEY` 支持用英文逗号配置多个 key，例如 `key-1,key-2,key-3`；系统会去掉空格和重复项，并在每个 Gemini 模型内从左到右依次尝试全部 key。两个 Gemini 模型的全部 key 均失败时，系统自动回退到 `edge-tts`（中文 `zh-CN-XiaoxiaoNeural`、英文 `en-US-AnaNeural`、24 kHz MP3）。
 
-首次启用持久化音频缓存时，在 Supabase 执行：
-
-```text
-supabase/migrations/202607190001_story_audio.sql
-```
-
-迁移会创建私有 `story-audio` bucket。迁移尚未执行或 Storage 临时不可用时，接口会自动回退为内联音频，不阻断视频旁白生成。
+生成的旁白缓存在 `data/media/story-audio/`，按文本哈希复用；缓存写入失败时接口回退为内联音频，不阻断视频旁白生成。
 
 首页 3 本示例绘本使用一次生成、长期复用的静态中文 MP3：
 
@@ -267,62 +262,20 @@ npm run audio:generate-featured -- --force
 
 ## 家庭角色库
 
-已登录用户可在 `/family` 建立可复用的家庭角色。参考照片保存在 Supabase 私有 Storage，CPA Nano Banana 会先将照片转换为统一绘本形象。声音复刻默认关闭。启用后可录制 10–60 秒的单声道 16 位 WAV。确认小米 MiMo 授权后，录音上传到私有 `family-voice-samples`，服务端校验容器、采样率、时长及 Base64 大小并保存样本指纹。绑定后，该角色作为主角的绘本视频会逐页使用此录音。兼容的旧 WAV 或 MP3 可在家庭角色页重新授权，其他旧格式可重新录制。
+已登录用户可在 `/family` 建立可复用的家庭角色。参考照片保存在服务器的 `data/media/family-photos/<用户>/<角色>/`，只对本人可读；CPA Nano Banana 会先将照片转换为统一绘本形象（每个角色最多 5 次）。上传前必须明确勾选本人或监护人授权，浏览器会缩放、转成 WebP 并移除 EXIF。
 
-1. 在同一个 Supabase 项目依次执行：
-
-```text
-supabase/migrations/202607120002_family_profiles.sql
-supabase/migrations/202608090003_family_character_voices.sql
-supabase/migrations/202608090004_family_character_voice_lifecycle.sql
-supabase/migrations/202611250001_mimo_family_voices.sql
-```
-
-前三个迁移建立角色、私有声音表、存储策略和撤销队列。`202611250001` 支持 MiMo 的样本指纹与独立授权，保留旧百炼绑定。重新录制时，校验成功才原子替换旧绑定。用户可以撤回声音，删除角色或账户时也会清理私有样本和既有百炼音色。
-
-百炼没有承诺 `delete_voice` 幂等，也没有为当前接口定义“已不存在”的稳定错误码。因此新加入撤销队列的音色不会在同一次请求里仅凭短时 `list_voice` 缺席就视为已删除；失败状态会保留为可重试 tombstone，经过至少 15 分钟的第二观察窗后，后续请求才允许用完整列表缺席完成对账。这样既避免刚创建的音色因最终一致性成为孤儿，也让确实没有产生远端副作用的超时请求最终可以完成声音、角色或账户删除。
-
-2. 从 Supabase Project Settings → API 获取公开的 anon key（新项目也可能显示为 publishable key），配置其中一个：
-
-```bash
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-# 或 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
-```
-
-3. 在服务端配置 MiMo 旁白和录音入口。已有百炼音色的查询和撤销仍使用标准 DashScope 凭据。
+声音复刻默认关闭。开启后可录制 10–60 秒的单声道 16 位 WAV，确认小米 MiMo 授权后录音存到 `data/media/family-voice-samples/`，服务端校验容器、采样率、时长并保存样本指纹；该角色作为主角的绘本视频会逐页使用此录音。删除声音或角色会同时删除录音文件。
 
 ```bash
 NEXT_PUBLIC_FAMILY_VOICE_CLONING_ENABLED=1
-MIMO_API_KEY=...
-# 旧百炼音色的状态查询和撤销
-DASHSCOPE_API_KEY=...
-# 可选：与图片等 DashScope 调用分开配置
-BAILIAN_VOICE_CLONING_API_KEY=...
-BAILIAN_VOICE_CLONING_ENDPOINT=https://dashscope.aliyuncs.com/api/v1/services/audio/tts/customization
-BAILIAN_VOICE_CLONING_TIMEOUT_MS=30000
+MIMO_API_KEY=...        # 也可在 /admin 的「模型配置」里填写
 FAMILY_VOICE_ENROLLMENT_RATE_LIMIT_PER_HOUR=12
 ```
-
-4. 在 Supabase Authentication → URL Configuration 配置：
-
-```text
-Site URL: https://你的正式域名
-Redirect URLs:
-http://localhost:3000/family
-https://你的正式域名/family
-http://localhost:3000/auth/callback
-https://你的正式域名/auth/callback
-```
-
-Vercel 的 `NEXT_PUBLIC_APP_URL` 也必须设置为正式域名（不要保留 `http://localhost:3000`）。如果线上 Magic Link 的 `redirect_to` 仍然是 localhost，说明 Supabase 没有匹配到允许的线上 Redirect URL，并回退到了 Site URL；保存 URL Configuration 后需要重新发送一封登录邮件，旧邮件中的地址不会更新。
-
-新的 Magic Link 会先回到 `/auth/callback` 恢复登录会话，再通过只允许本站相对路径的 `next` 参数返回发起登录的页面；直接回到 `/family` 的地址仅为旧链接兼容保留。本地开发时也需要允许 `http://localhost:3000/auth/callback`。儿童照片建议使用清晰、单人正面照；上传前必须明确勾选本人或监护人授权，浏览器随后会缩放、转成 WebP 并移除 EXIF，服务端与 Storage 仍按私密儿童资料处理。
-
 ## 本地成长时刻与绘本版本
 
 本地成长档案已将家长确认的真实时刻、备注和现场照片保存为 `GrowthMoment`，把每次 AI 绘本结果保存为独立 `StorybookVersion`。同一个时刻可以从时间轴再次发起创作，复用只读事实与现场照片，并为新版本单独选择阅读阶段、故事处理方式、插画风格和角色引用；生成任务恢复后仍会幂等归属原 Moment。同一个时刻的版本可分别切换或删除，也可单独清除现场照片；删除最后一个版本不会删除真实时刻。现场照片在浏览器重编码为 WebP 后记录 MIME、压缩后字节数和 SHA-256，同一 Moment 内按实际内容去重；界面使用当前站点的 `navigator.storage.estimate()` 显示容量快照和预警，不申请 persistent storage 权限。成长书架提供浏览器端 ZIP 导出、保存字段与用途说明、保留期限偏好及到期预览；保留期限不会自动删除内容，删除到期时刻或全部本机档案都需要家长再次确认。
 
-私有云成长档案提供独立治理代码路径：登录后可读取摘要、生成成长档案专用 ZIP、保存不自动执行的保留期限偏好，并在二次确认后只删除私有云成长档案。家长主动导入时保存兼容 `growth_records`，同时镜像到 `growth_moments`、`growth_moment_assets` 与 `storybook_versions`。当前账号同步会在登录后及联网、窗口恢复等时机同步符合条件的本机绘本与成长记录；含现场照片的记录须先获得当前账号的监护人授权。删除成长档案不会删除书架中的独立副本、家庭角色或真实声音。数据边界、部署顺序和验收记录见 [docs/growth-moments-v1.md](docs/growth-moments-v1.md) 与 [部署验收清单](docs/cloud-growth-archive-deployment-checklist.md)。
+成长档案目前保存在当前浏览器（IndexedDB），不上传到服务器；换浏览器或清理站点数据会丢失，请用成长书架的 ZIP 导出备份。数据边界见 [docs/growth-moments-v1.md](docs/growth-moments-v1.md)。
 
 ## 核心生成流程
 
@@ -332,7 +285,7 @@ Vercel 的 `NEXT_PUBLIC_APP_URL` 也必须设置为正式域名（不要保留 `
      ▼
 POST /api/generate
      │
-     ├─ 校验参数与每日免费额度
+     ├─ 校验登录、参数与当前用户的每日额度
      ├─ 异步模式返回 taskId / storyId，前端轮询文本任务并支持刷新恢复
      ├─ 文本模型或本地 fallback → 生成并缓存 8 页故事 JSON
      └─ 需要大纲审阅时，等待用户确认后进入插图阶段
@@ -342,13 +295,12 @@ BookPreview 逐页启动插图
           │
           ├─ POST /api/illustration → 202 Accepted
           │        └─ 默认由 Next.js after() 后台调用图片 Provider
-          └─ GET /api/illustration → 轮询单页状态并更新最近作品
+          └─ GET /api/illustration → 轮询单页状态；全部完成后 POST /api/stories 存入账号书架
                    │
                    ▼
              完整阅读与导出
                    ├─ 浏览器 SpeechSynthesis → 普通生成预览朗读
                    ├─ Canvas / ZIP → 分享长图与逐页图片
-                   ├─ POST /api/share → Supabase 公开阅读快照
                    └─ POST /api/audio + Remotion Web Renderer
                         → 带旁白或无旁白的竖屏视频
 ```

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  ACCOUNT_PASSWORD_PATH,
-  buildAuthCallbackUrl,
-  buildLoginPath,
-  sanitizeReturnTo,
-} from "@/lib/auth/return-to";
+import { buildLoginPath, sanitizeReturnTo } from "@/lib/auth/return-to";
 
 describe("auth return paths", () => {
   it("keeps same-site relative paths including query and hash", () => {
@@ -30,18 +25,9 @@ describe("auth return paths", () => {
     expect(sanitizeReturnTo("//evil.example", "https://evil.example")).toBe("/");
   });
 
-  it("encodes the safe return path in login and callback URLs", () => {
+  it("encodes the safe return path in the login URL", () => {
     expect(buildLoginPath("/family?view=all")).toBe(
       "/login?next=%2Ffamily%3Fview%3Dall",
     );
-    expect(buildAuthCallbackUrl("https://storybloom.example", "/family")).toBe(
-      "https://storybloom.example/auth/callback?next=%2Ffamily",
-    );
-  });
-
-  it("returns recovery emails to password settings on the requesting site", () => {
-    const url = new URL(buildAuthCallbackUrl("https://storybloom.example", ACCOUNT_PASSWORD_PATH));
-    expect(url.pathname).toBe("/auth/callback");
-    expect(sanitizeReturnTo(url.searchParams.get("next"))).toBe("/me/settings#account-password");
   });
 });

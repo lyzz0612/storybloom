@@ -1,5 +1,4 @@
 import type { StoryHistoryStatus } from "@/lib/client-history";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { GenerateResponse } from "@/types";
 
 export type ServerStory = {
@@ -13,14 +12,6 @@ export type ServerStory = {
   updatedAt: string;
 };
 
-async function currentAccessToken() {
-  try {
-    const { data } = await getSupabaseBrowserClient().auth.getSession();
-    return data.session?.access_token || null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Saves a generated book to the signed-in user's server shelf.
@@ -30,14 +21,10 @@ export async function saveStoryToServer(
   result: GenerateResponse,
   fetcher: typeof fetch = fetch,
 ): Promise<ServerStory | null> {
-  const token = await currentAccessToken();
-  if (!token) return null;
+  // The session is the httpOnly sb_session cookie; a 401 means nobody is signed in.
   const response = await fetcher("/api/stories", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
+    headers: { "Content-Type": "application/json" },
     credentials: "same-origin",
     body: JSON.stringify({ result }),
   });

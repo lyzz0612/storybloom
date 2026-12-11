@@ -152,7 +152,7 @@ export interface NarrationAudioResult {
   familyCharacterId?: string;
   textSource: "story" | "text";
   cached: boolean;
-  storage: "supabase" | "inline";
+  storage: "local" | "inline";
 }
 
 export type NarrationProgressStage =
@@ -561,7 +561,7 @@ async function prepareNarrationAudioUncached(
         ...stored,
         ...resultMetadata(request),
         cached: true,
-        storage: "supabase",
+        storage: "local",
       };
     }
   }
@@ -608,7 +608,7 @@ async function prepareNarrationAudioUncached(
         requestId: generated.requestId,
         usage: generated.usage,
         cached: false,
-        storage: "supabase",
+        storage: "local",
       };
     }
   }

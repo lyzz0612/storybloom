@@ -62,7 +62,6 @@ import {
   requestStoryGenerationTask,
 } from "@/lib/client-story-generation";
 import { summarizeIllustrationProgress } from "@/lib/illustration-request-policy";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { saveStoryToServer } from "@/lib/client-server-stories";
 import { getGrowthStorageErrorCode } from "@/lib/growth-storage-capacity";
 import type { ClientTextGenerationTaskResponse } from "@/lib/text-generation-task";
@@ -1081,12 +1080,7 @@ export default function HomeExperience({ initialLocale, children }: {
           reviewBeforeIllustrations: shouldReviewOutline,
         },
         accessToken: supabaseAccessToken,
-        refreshAccessToken: async () => {
-          const { data, error: refreshError } =
-            await getSupabaseBrowserClient().auth.refreshSession();
-          if (refreshError) return null;
-          return data.session?.access_token || null;
-        },
+
       });
 
       const data = (await response.json()) as
