@@ -1,0 +1,51 @@
+# Tasks
+
+## 1. SQLite foundation
+
+- [ ] 1.1 新增数据库模块：打开 `STORYBLOOM_DB_PATH`，设置 WAL、`synchronous=NORMAL`、`busy_timeout`、`foreign_keys=ON`
+- [ ] 1.2 编写幂等建表：`stories`、`story_assets`、`child_profiles`、`family_characters`、家庭声音 3 张、成长档案 5 张、`favorites`、`reading_progress`、`account_settings`、`kv`、`asset`
+- [ ] 1.3 所有 `user_id` 外键指向本地 `users` 表；`story_assets` 外键指向 `stories` 并带 `ON DELETE CASCADE`
+- [ ] 1.4 应用层写 `updated_at`，不建触发器
+- [ ] 1.5 启动时执行建表，失败则拒绝启动并打印原因
+
+## 2. Redis replacement
+
+- [ ] 2.1 新增键值适配器：`get` / `set` / `del` / `incr` / `decr` / `expire`，过期清理惰性执行 + 定时清理
+- [ ] 2.2 替换 `storage.ts` 的客户端与故事快照读写
+- [ ] 2.3 替换 `request-rate-limit.ts`、`audio-rate-limit.ts`、`email/subscription-rate-limit.ts`（后者随邮件功能一并删）
+- [ ] 2.4 替换 `generation-quota-reservations.ts` 的计数逻辑
+- [ ] 2.5 替换 `temporary-story-asset-store.ts` 的元数据读写
+- [ ] 2.6 把两处 Lua 原子租约改成 `BEGIN IMMEDIATE` 事务
+- [ ] 2.7 删除 `@upstash/redis`、`@upstash/ratelimit` 依赖与 `UPSTASH_*`、`KV_REST_API_*` 环境变量
+
+## 3. Story persistence
+
+- [ ] 3.1 新增绘本仓储：`save` / `list` / `get` / `update` / `remove`，`user_id` 来自会话
+- [ ] 3.2 生成完成时写入 `stories` 与 `story_assets`，每页完成即更新该页状态
+- [ ] 3.3 删除绘本时按"先删媒体文件、再删行"的顺序执行，失败可重试
+- [ ] 3.4 `/api/stories` 系列接口替换原有云仓储读写
+- [ ] 3.5 家庭角色、家庭声音、成长档案、阅读状态改为同一套仓储与本地媒体
+
+## 4. Remove sync layer
+
+- [ ] 4.1 删除 `src/lib/sync/`
+- [ ] 4.2 删除 `src/lib/repositories/` 中的云/本地双仓储与 `private-image-storage.ts` 的 Supabase 客户端路径
+- [ ] 4.3 删除 `src/lib/account/` 中云导出与云删号路径，保留本地导出
+- [ ] 4.4 改写 `AccountSyncProvider`、`DeviceCloudStoryLibrary`、`UnifiedStoryLibrary`，改为调用 `/api/stories`
+- [ ] 4.5 删除 `supabase/` 目录与 `@supabase/supabase-js` 依赖
+- [ ] 4.6 删除失效的同步相关迁移与 RPC 引用
+
+## 5. Backup and ops
+
+- [ ] 5.1 文档写明备份方式：`VACUUM INTO` 快照 + 媒体目录同步，两者成对
+- [ ] 5.2 提供一条备份命令示例（含时间戳命名）
+- [ ] 5.3 `.gitignore` 忽略 `./data/`
+
+## 6. Verify
+
+- [ ] 6.1 生成一本绘本后直接查库，确认 `stories` 与 `story_assets` 有对应行
+- [ ] 6.2 换浏览器登录，确认该书仍在且图片可读
+- [ ] 6.3 清空所有外部服务相关环境变量后重启，确认生成与阅读仍可用
+- [ ] 6.4 强杀进程后重启，确认数据库可打开且已完成绘本可读
+- [ ] 6.5 删除一本绘本，确认数据库行与媒体文件同时消失
+- [ ] 6.6 全库检索确认无 `getSupabaseAdmin(`、`@upstash/`、`storage.from(` 残留
