@@ -17,14 +17,3 @@ public/gift-books/**/*.zip
 .storybloom-cache/
 .private/
 output/
-
-# Miniprogram local caches and export output (core sources & manifests are kept for web imports)
-miniprogram/dist/
-miniprogram/preview/
-miniprogram/release/
-miniprogram/audio-cache/
-miniprogram/audio-preview/
-miniprogram/api-audio-preview/
-miniprogram/full-library/
-miniprogram/book-audio-cache/
-miniprogram/web-media-preview/
