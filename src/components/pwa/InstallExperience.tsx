@@ -34,9 +34,9 @@ export default function InstallPage() {
     finally { setPrompt(null); setBusy(false); }
   }
   return <main className="webapp-install">
-    <Link href="/library">← 返回绘本馆</Link>
+    <Link href="/">← 返回首页</Link>
     <img src="/icons/icon-192.png" width="88" height="88" alt="StoryBloom 应用图标" />
-    <h1>把绘本馆放到主屏幕</h1>
+    <h1>把 StoryBloom 放到主屏幕</h1>
     <p>轻点图标，像打开 App 一样开始亲子共读。</p>
     {installed ? <p role="status">已在独立应用窗口中打开，或已完成安装。</p> : <>
       {prompt && <button onClick={() => void install().catch(() => {})} disabled={busy}>{busy ? "正在打开安装窗口…" : "安装 StoryBloom"}</button>}

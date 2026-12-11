@@ -2,19 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Books, CalendarDots, House, MagicWand } from "@phosphor-icons/react";
+import { CalendarDots, House, MagicWand } from "@phosphor-icons/react";
 
 function isReaderDetail(pathname: string) {
-  const parts = pathname.split("/").filter(Boolean);
-  if (parts[0] === "en") parts.shift();
-  return parts[0] === "library" && parts.length >= 3 && parts[1] !== "topics";
+  return pathname.startsWith("/s/");
 }
 
 export default function FamilyPlatformNav() {
   const pathname = usePathname();
   if (
     isReaderDetail(pathname) ||
-    pathname.startsWith("/s/") ||
     pathname.startsWith("/auth/") ||
     pathname === "/login"
   ) {
@@ -22,7 +19,6 @@ export default function FamilyPlatformNav() {
   }
 
   const items = [
-    { href: "/library", label: "绘本馆", icon: Books, active: pathname.startsWith("/library") },
     { href: "/#story-creation", label: "创作", icon: MagicWand, active: pathname === "/" },
     { href: "/me", label: "成长", icon: CalendarDots, active: pathname === "/me" || pathname.startsWith("/me/growth") },
     { href: "/me/books", label: "书架", icon: House, active: pathname.startsWith("/me/books") },
@@ -30,7 +26,6 @@ export default function FamilyPlatformNav() {
 
   const english = pathname === "/en" || pathname.startsWith("/en/");
   const navigation = english ? [
-    { href: "/en/library", label: "Library", icon: Books, active: pathname.startsWith("/en/library") },
     { href: "/en#story-creation", label: "Create", icon: MagicWand, active: pathname === "/en" },
     { href: "/me", label: "Moments", icon: CalendarDots, active: false },
     { href: "/me/books", label: "My books", icon: House, active: false },

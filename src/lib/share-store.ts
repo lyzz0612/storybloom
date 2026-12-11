@@ -81,7 +81,7 @@ const EXTENSION_BY_TYPE: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
 };
-const SAFE_SITE_IMAGE_PREFIXES = ["/sample-books/", "/library/", "/characters/"];
+const SAFE_SITE_IMAGE_PREFIXES = ["/sample-books/", "/characters/"];
 
 export function isAllowedShareImageUrl(imageUrl: string) {
   if (imageUrl.startsWith("data:")) {

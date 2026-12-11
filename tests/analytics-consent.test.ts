@@ -55,8 +55,6 @@ describe("analytics consent boundary", () => {
 
   it("allows only public content routes and rejects every family-sensitive path", () => {
     for (const path of [
-      "/library",
-      "/library/xiyouji/shi-hou-chu-shi",
       "/inspiration",
       "/privacy",
       "/child-family-data",
@@ -78,7 +76,7 @@ describe("analytics consent boundary", () => {
     }
     expect(
       isPublicAnalyticsUrl(
-        "https://storybloom.valleylmh.vip/library/xiyouji/shi-hou-chu-shi",
+        "https://storybloom.valleylmh.vip/inspiration",
       ),
     ).toBe(true);
     expect(
@@ -88,7 +86,7 @@ describe("analytics consent boundary", () => {
     ).toBe(false);
     expect(
       isPublicAnalyticsUrl(
-        "https://example.com/library/xiyouji/shi-hou-chu-shi",
+        "https://example.com/inspiration",
         "https://storybloom.valleylmh.vip",
       ),
     ).toBe(false);

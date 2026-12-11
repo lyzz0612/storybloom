@@ -80,6 +80,5 @@ export default function UnifiedStoryLibrary() {
       </article>;
     })}</section>
     {!session && <details className={styles.sync}><summary>本机保存与跨设备同步</summary><AccountSyncStatus /></details>}
-    <p className={styles.readingLink}>想继续读绘本馆的故事？<Link href="/library/reading">查看阅读记录与收藏 →</Link></p>
   </main>;
 }

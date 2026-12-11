@@ -48,7 +48,7 @@ describe("Web App caching boundaries", () => {
     expect(w.cache.put).not.toHaveBeenCalled();
   });
   it("provides standalone launch and real PNG icons", () => {
-    expect(manifest()).toMatchObject({ display: "standalone", start_url: "/library", scope: "/" });
+    expect(manifest()).toMatchObject({ display: "standalone", start_url: "/", scope: "/" });
     for (const icon of manifest().icons!) expect(readFileSync(`public${icon.src}`).subarray(1, 4).toString()).toBe("PNG");
   });
 });

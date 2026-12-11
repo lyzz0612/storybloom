@@ -738,12 +738,12 @@ describe("MP3 concatenation and next-book local blob preloading", () => {
     vi.restoreAllMocks();
   });
 
-  it("strips ID3/Xing frames and concatenates compatible library MP3 streams with exact duration", () => {
+  it("strips ID3/Xing frames and concatenates compatible MP3 streams with exact duration", () => {
     const first = readFileSync(
-      "public/library/chengyu/ba-xian-guo-hai/zh-2e066046e3a4cc40.mp3",
+      "public/sample-books/audio/brave-cloud/zh.mp3",
     );
     const second = readFileSync(
-      "public/library/chengyu/ban-tu-er-fei/zh-8fc1cd2589e8c0c3.mp3",
+      "public/sample-books/audio/moon-lamp/zh.mp3",
     );
     const parsedFirst = parseMp3Stream(first);
     const parsedSecond = parseMp3Stream(second);
@@ -765,14 +765,14 @@ describe("MP3 concatenation and next-book local blob preloading", () => {
 
   it("preloads announcement + next book MP3 into a single local blob URL bundle", async () => {
     const sampleMp3 = readFileSync(
-      "public/library/chengyu/ba-xian-guo-hai/zh-2e066046e3a4cc40.mp3",
+      "public/sample-books/audio/brave-cloud/zh.mp3",
     );
     const smallSlice = sampleMp3.subarray(0, 6_000);
-    const book = createBook("chengyu/ba-xian-guo-hai", "八仙过海", "/library/chengyu/ba-xian-guo-hai/zh.mp3");
+    const book = createBook("sample-brave-cloud", "小云朵勇敢飞", "/s/sample-brave-cloud");
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/library/chengyu/ba-xian-guo-hai/zh.mp3") {
+      if (url === "/s/sample-brave-cloud") {
         return new Response(sampleMp3, { status: 200, headers: { "Content-Type": "audio/mpeg" } });
       }
       return new Response(smallSlice, { status: 200, headers: { "Content-Type": "audio/mpeg" } });

@@ -63,7 +63,6 @@ import {
 } from "@/lib/text-generation-executor";
 import { normalizeIllustrationPageForClient } from "@/lib/illustration-request-policy";
 import { rebuildStoryPagesFromOutline } from "@/lib/story-outline-server";
-import { getLibraryStorySpecByContentId } from "@/lib/library/personalization";
 import {
   createPendingTextGenerationTask,
   createTextGenerationTaskResponse,
@@ -141,10 +140,6 @@ const generateSchema = z.object({
   customCharacterReferenceToken: z.string().regex(/^[A-Za-z0-9_-]{32,96}$/).optional(),
   characterDescription: z.string().max(1200).optional(),
   dedication: z.string().max(100).optional(),
-  sourceLibraryBookId: z
-    .string()
-    .regex(/^[a-z0-9-]+\/[a-z0-9-]+$/)
-    .optional(),
   personalizationDraftId: z.string().uuid().optional(),
   personalizationAnchor: personalizationAnchorSchema.optional(),
   familyCharacterIds: z.array(z.string().uuid()).max(8).optional(),
@@ -704,24 +699,6 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-  const sourceStorySpec = baseInput.sourceLibraryBookId
-    ? getLibraryStorySpecByContentId(baseInput.sourceLibraryBookId)
-    : null;
-  if (baseInput.sourceLibraryBookId && !sourceStorySpec) {
-    return NextResponse.json(
-      { error: "来源绘本不存在或暂不支持家庭专属改编。" },
-      { status: 400 },
-    );
-  }
-  if (
-    sourceStorySpec &&
-    (!baseInput.personalizationDraftId || !baseInput.personalizationAnchor)
-  ) {
-    return NextResponse.json(
-      { error: "请先确认家庭角色形象，再生成专属绘本。" },
-      { status: 400 },
-    );
-  }
   if (
     baseInput.personalizationAnchor &&
     baseInput.personalizationAnchor.characterId !==
@@ -795,12 +772,6 @@ export async function POST(req: NextRequest) {
         appearance: baseInput.personalizationAnchor.appearance,
       }),
     } : undefined,
-    ...(sourceStorySpec
-      ? {
-          ageGroup: sourceStorySpec.ageGroup,
-          theme: "custom" as const,
-        }
-      : {}),
     protagonistFamilyCharacterId,
     customCharacterReferenceToken:
       baseInput.characterReferenceId === "custom-upload"

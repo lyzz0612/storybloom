@@ -11,7 +11,6 @@ import Link from "next/link";
 import Image from "next/image";
 import {
   ArrowRight,
-  BookOpenText,
   CalendarDots,
   GithubLogo,
   Gift,
@@ -20,13 +19,12 @@ import {
 import HomeGiftShowcase from "@/components/gifts/HomeGiftShowcase";
 import BookPreview from "@/components/book/BookPreview";
 import MinimalStoryEntry from "@/components/book/MinimalStoryEntry";
-import WaitingLibraryShelf from "@/components/library/WaitingLibraryShelf";
 import StoryForm from "@/components/book/StoryForm";
+import AccountEntryButton from "@/components/auth/AccountEntryButton";
 import {
   shouldMountBookPreview,
   type ReliableGenerationStage,
 } from "@/components/book/story-outline-controller";
-import AccountEntryButton from "@/components/auth/AccountEntryButton";
 import HomeGrowthRecords from "@/components/growth/HomeGrowthRecords";
 import HomeStoryShelf from "@/components/account/HomeStoryShelf";
 import type { StoryHistoryRecord } from "@/lib/client-history";
@@ -48,7 +46,6 @@ import { appendGeneratedStorybookVersion } from "@/lib/growth-version-result";
 import { localStoryRepository } from "@/lib/repositories/local-story-repository";
 import { getGrowthTimelineHref } from "@/lib/growth-timeline-route";
 import { SAMPLE_BOOKS } from "@/lib/sample-books";
-import type { HomeFeaturedCard } from "@/lib/library/home-featured";
 import {
   clearActiveGenerationTask,
   getGenerationTaskIdFromSearch,
@@ -428,9 +425,8 @@ function pushStoryUrl(storyId: string) {
   }
 }
 
-export default function HomeExperience({ initialLocale, featuredBooks, children }: {
+export default function HomeExperience({ initialLocale, children }: {
   initialLocale: AppLocale;
-  featuredBooks: HomeFeaturedCard[];
   children: ReactNode;
 }) {
   const locale = initialLocale;
@@ -439,8 +435,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
   const [creationEntryKey, setCreationEntryKey] = useState("");
   const [step, setStep] = useState<AppStep>("form");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-  const [readingIdea, setReadingIdea] = useState("");
-  const [readingSeries, setReadingSeries] = useState("");
   const [generationStartedAtMs, setGenerationStartedAtMs] = useState<number | null>(
     null,
   );
@@ -712,8 +706,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
   function recoverGenerationTask(
     recovery: GenerationTaskRecoveryCandidate,
   ) {
-    setReadingIdea(recovery.readingIdea || recovery.growthRecordDraft?.idea || "");
-    setReadingSeries("");
     setCurrentTaskId(recovery.taskId);
     setActiveGrowthDraft(recovery.growthRecordDraft || null);
     setActiveTargetMomentId(recovery.targetMomentId || null);
@@ -1061,8 +1053,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
       : undefined;
     const submittedIdea = (typeof generationData.customTheme === "string" && generationData.customTheme.trim())
       || normalizedGrowthDraft?.idea || "";
-    setReadingIdea(submittedIdea);
-    setReadingSeries("");
     // A one-sentence creation should flow directly from story text to
     // illustration. A growth record must not introduce a separate review
     // gate; older in-flight review tasks are confirmed automatically below.
@@ -1197,8 +1187,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
 
   function showHistoryRecord(record: StoryHistoryRecord) {
     setCurrentTaskId(null);
-    setReadingIdea(record.result.input.customTheme || "");
-    setReadingSeries("");
     historyPreviewOpenRef.current = true;
     setResult(record.result);
     setSampleResult(null);
@@ -1274,13 +1262,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
   const remainingFreeGenerations = Math.max(
     0,
     FREE_GENERATION_DAILY_LIMIT - localFreeUsage
-  );
-  const waitingLibrary = (
-    <WaitingLibraryShelf
-      locale={locale} idea={result?.input.customTheme || readingIdea}
-      featuredBooks={featuredBooks} selectedSeries={readingSeries} onSelectSeries={setReadingSeries}
-      onOpenSample={openSampleBook}
-    />
   );
   const historyPanel = (
     <div className="home-record-sections">
@@ -1359,10 +1340,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
               </button>
             </div>
             <nav className="home-primary-nav" aria-label="家庭故事平台">
-              <Link href={localizedPath("/library", locale)}>
-                <BookOpenText aria-hidden="true" />
-                <span>{locale === "zh" ? "绘本馆" : "Library"}</span>
-              </Link>
               <Link href="/gifts" className="home-gifts-nav">
                 <Gift aria-hidden="true" />
                 <span>{locale === "zh" ? "精品绘本" : "Keepsakes"}</span>
@@ -1457,7 +1434,7 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
                     <aside className="home-library-spotlight" aria-labelledby="home-library-title">
                       <p className="home-library-kicker">
                         <Plant aria-hidden="true" weight="fill" />
-                        <span>{locale === "zh" ? "今晚读一本" : "Read tonight"}</span>
+                        <span>{locale === "zh" ? "先看一本" : "Try a sample"}</span>
                         <Plant
                           aria-hidden="true"
                           className="home-library-kicker-leaf-reverse"
@@ -1466,41 +1443,46 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
                       </p>
                       <h2 id="home-library-title">
                         {locale === "zh"
-                          ? "打开绘本馆，选一本就能听"
-                          : "Choose a book and start listening"}
+                          ? "三本示例绘本，翻开就能听"
+                          : "Three sample books, ready to read"}
                       </h2>
                       <p className="home-library-summary">
                         {locale === "zh"
-                          ? "绘本馆三大系列 · 有声阅读 · 无需登录"
-                          : "Three library series · Narration · No sign-in"}
+                          ? "完整八页 · 中英双语 · 无需登录"
+                          : "Eight pages · Bilingual · No sign-in"}
                       </p>
-                      <div className="home-library-covers" aria-label={locale === "zh" ? "绘本馆系列推荐" : "Library series books"}>
-                        {featuredBooks.map((book, index) => (
-                          <Link
-                            key={book.href}
-                            href={book.href}
+                      <div className="home-library-covers" aria-label={locale === "zh" ? "示例绘本" : "Sample books"}>
+                        {SAMPLE_BOOKS.map((book, index) => (
+                          <button
+                            key={book.storyId}
+                            type="button"
                             className={`home-library-cover home-library-cover-${index + 1}`}
-                            aria-label={locale === "zh" ? `打开《${book.title}》` : `Open ${book.title}`}
+                            onClick={() => openSampleBook(book, "preview")}
+                            aria-label={
+                              locale === "zh"
+                                ? `打开示例绘本《${book.coverTitle}》`
+                                : `Open sample book ${book.sampleMeta.enTitle}`
+                            }
                           >
                             <span className="home-library-cover-art">
                               <Image
                                 className="home-library-cover-image"
-                                src={book.coverImage}
-                                alt={locale === "zh" ? `${book.seriesTitle}《${book.title}》封面` : `Cover of ${book.title}`}
+                                src={book.pages[0].imageUrl ?? (book.pages[0].sampleImage?.placeholder as string)}
+                                alt={locale === "zh" ? `${book.coverTitle}封面` : `Cover of ${book.sampleMeta.enTitle}`}
                                 fill
                                 loading="eager"
                                 sizes={locale === "zh" ? "(max-width: 680px) 38vw, 220px" : "(max-width: 680px) 30vw, 180px"}
                               />
                             </span>
                             <span className="home-library-cover-caption">
-                              <small style={{ color: book.accent }}>{book.seriesTitle}</small>
-                              <strong>{book.title}</strong>
+                              <small style={{ color: book.sampleMeta.accent }}>{book.sampleMeta.themeLabel}</small>
+                              <strong>{locale === "zh" ? book.coverTitle : book.sampleMeta.enTitle}</strong>
                             </span>
-                          </Link>
+                          </button>
                         ))}
                       </div>
-                      <Link href={localizedPath("/library", locale)} className="home-library-link">
-                        {locale === "zh" ? "去绘本馆" : "Open library"}
+                      <Link href="/gifts" className="home-library-link">
+                        {locale === "zh" ? "看看礼物绘本" : "Gift books"}
                         <ArrowRight aria-hidden="true" />
                       </Link>
                     </aside>
@@ -1596,7 +1578,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
                 {error}
               </div>
             ) : null}
-            {waitingLibrary}
           </div>
         ) : null}
 
@@ -1662,7 +1643,6 @@ export default function HomeExperience({ initialLocale, featuredBooks, children 
             <BookPreview
               result={result}
               variant="own"
-              waitingLibrary={waitingLibrary}
               onResultUpdate={handleResultUpdate}
               sampleBooks={SAMPLE_BOOKS}
               onOpenSample={(sample) => openSampleBook(sample, "preview")}

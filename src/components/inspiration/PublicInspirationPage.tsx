@@ -35,7 +35,7 @@ export default async function PublicInspirationPage({ locale = "zh", inspiration
     ] }} />
     <nav className={styles.topbar} aria-label={en ? "Page navigation" : "页面导航"}>
       <Link href={local("/")} className={styles.brand}>StoryBloom</Link>
-      <div className={styles.links}><Link href={local("/library")}>{en ? "Library" : "绘本馆"}</Link><Link href={localizedPath(path, en ? "zh" : "en")} hrefLang={en ? "zh-CN" : "en"}>{en ? "中文" : "English"}</Link></div>
+      <div className={styles.links}><Link href={localizedPath(path, en ? "zh" : "en")} hrefLang={en ? "zh-CN" : "en"}>{en ? "中文" : "English"}</Link></div>
     </nav>
     <header className={styles.hero}>
       <p className={styles.kicker}>{archived ? `STORY IDEA · ${archived.issueDate}` : "DAILY STORY IDEA"}</p>
