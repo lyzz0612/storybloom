@@ -2,12 +2,12 @@
 
 ## 1. Container runtime
 
-- [ ] 1.1 在 `next.config.js` 增加 `output: "standalone"`，并把 `better-sqlite3` 加入 `serverExternalPackages`
-- [ ] 1.2 编写 `Dockerfile`：`node:22-bookworm-slim` 多阶段构建，运行期以非 root 用户启动
-- [ ] 1.3 编写 `docker-compose.yaml`：单副本、`./data:/data` 绑定挂载、`STORYBLOOM_DB_PATH` 与 `STORYBLOOM_MEDIA_DIR` 指向 `/data` 子目录
-- [ ] 1.4 启动时创建并持有数据目录锁文件，冲突时打印单副本约束并以非 0 退出
-- [ ] 1.5 新增 `GET /api/health`：检查数据目录可写、数据库可打开、媒体目录可列举
-- [ ] 1.6 移除 `next.config.js` 中针对 `storybloom-gamma.vercel.app` 的重定向
+- [x] 1.1 在 `next.config.js` 把 `better-sqlite3` 加入 `serverExternalPackages`（实测 pnpm 符号链接与 `output: "standalone"` 不兼容，改用 `next start`，见 design D1）
+- [x] 1.2 编写 `Dockerfile`：`node:22-bookworm-slim` 多阶段构建，运行期以非 root 用户启动
+- [x] 1.3 编写 `docker-compose.yaml`：单副本、`./data:/data` 绑定挂载、`STORYBLOOM_DB_PATH` 与 `STORYBLOOM_MEDIA_DIR` 指向 `/data` 子目录
+- [x] 1.4 启动时创建并持有数据目录锁文件，冲突时打印单副本约束并以非 0 退出
+- [x] 1.5 新增 `GET /api/health`：检查数据目录可写、数据库可打开、媒体目录可列举
+- [x] 1.6 移除 `next.config.js` 中针对 `storybloom-gamma.vercel.app` 的重定向
 
 ## 2. Media storage adapter
 

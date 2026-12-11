@@ -1,24 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  async redirects() {
-    // Keep search engines on the one canonical domain. /api stays reachable on
-    // the Vercel domain because scheduled jobs call the deployment directly.
-    return [{
-      source: "/:path((?!api/).*)",
-      has: [{ type: "host", value: "storybloom-gamma.vercel.app" }],
-      destination: "https://storybloom.valleylmh.vip/:path",
-      permanent: true,
-    }];
-  },
   async headers() {
     return [{ source: "/sw.js", headers: [
       { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
       { key: "Service-Worker-Allowed", value: "/" },
     ] }];
   },
-  serverExternalPackages: ["puppeteer", "ws"],
+  serverExternalPackages: ["puppeteer", "ws", "better-sqlite3"],
   images: {
-    // Serve source images directly so Vercel's transformation quota cannot break them.
+    // Serve source images directly; media bytes come from the local media route.
     unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "**.r2.dev" },

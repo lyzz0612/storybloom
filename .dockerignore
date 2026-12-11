@@ -1,0 +1,16 @@
+node_modules
+.next
+.git
+data
+.storybloom-cache
+.private
+output
+docs
+openspec
+tests
+supabase
+coverage
+*.log
+.env
+.env.*
+!.env.example

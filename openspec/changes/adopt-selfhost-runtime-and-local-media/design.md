@@ -23,6 +23,12 @@
 
 ## Decisions
 
+### D0 不用 `output: "standalone"`，容器内以 `next start` 启动
+
+实测：pnpm 默认的 isolated 链接布局下，Next 的 standalone 产物把 `node_modules` 里的符号链接原样拷进 `.next/standalone/node_modules`，指向镜像里不存在的 pnpm store 路径；本地启动直接 `EPERM stat .../styled-jsx`。改用 `node-linker=hoisted` 需要整体更换仓库的安装布局，影响面过大。
+
+因此容器里保留完整生产依赖，用 `docker/boot.cjs` 先取数据目录锁、再 `spawn(next start)`。代价是镜像比 standalone 大，换来的是与 pnpm 解耦的可复现启动。
+
 ### D1 基础镜像用 `node:22-bookworm-slim`，不用 alpine
 
 `better-sqlite3` 与 `sharp` 都是原生模块，musl 下要么重新编译、要么运行期出现难以复现的崩溃。镜像大 100 MB 换确定性，值得。

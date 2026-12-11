@@ -1,0 +1,23 @@
+# Single-replica deployment.
+#
+# The data directory is a plain bind mount under the compose directory (no named
+# volume) so SQLite and media files stay inspectable, copyable and restorable.
+# The container runs as uid 1001, so prepare the host directory once with:
+#   mkdir -p data && sudo chown -R 1001:1001 data
+services:
+  storybloom:
+    build: .
+    image: storybloom:local
+    restart: unless-stopped
+    # Only one writer may hold the data directory; see src/lib/runtime/instance-lock.ts.
+    deploy:
+      replicas: 1
+    ports:
+      - "3000:3000"
+    environment:
+      STORYBLOOM_DATA_DIR: /data
+      STORYBLOOM_DB_PATH: /data/db/storybloom.sqlite
+      STORYBLOOM_MEDIA_DIR: /data/media
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+    volumes:
+      - ./data:/data
