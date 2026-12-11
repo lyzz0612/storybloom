@@ -24,21 +24,16 @@ async function checkDataDirectoryWritable(directory: string): Promise<CheckResul
   }
 }
 
-async function checkDatabaseOpenable(databasePath: string): Promise<CheckResult> {
+async function checkDatabaseOpenable(): Promise<CheckResult> {
   try {
-    const Database = (await import("better-sqlite3")).default;
-    const db = new Database(databasePath);
-    try {
-      db.pragma("journal_mode = WAL");
-      db.prepare("select 1 as ok").get();
-    } finally {
-      db.close();
-    }
+    const { getDatabase } = await import("@/lib/db/sqlite");
+    const db = getDatabase();
+    db.prepare("select 1 as ok").get();
     return { ok: true };
   } catch (error) {
     return {
       ok: false,
-      detail: `database is not openable: ${databasePath} (${(error as Error).message})`,
+      detail: `database is not openable: ${(error as Error).message}`,
     };
   }
 }
@@ -61,7 +56,7 @@ export async function GET() {
   const layout = getDataDirectoryLayout();
   const [dataDirectory, database, media] = await Promise.all([
     checkDataDirectoryWritable(layout.databaseDirectory),
-    checkDatabaseOpenable(layout.databasePath),
+    checkDatabaseOpenable(),
     checkMediaDirectoryListable(layout.mediaRoot),
   ]);
 

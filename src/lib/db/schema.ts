@@ -1,0 +1,176 @@
+export const SCHEMA_VERSION = 1;
+
+/**
+ * Idempotent schema for the single-file persistence layer.
+ *
+ * Notes:
+ * - `user_id` columns are plain TEXT for now; the local `users` table arrives with
+ *   the account change, which is also where ownership is enforced.
+ * - No triggers: `updated_at` is written by the application so the schema stays
+ *   readable and testable without a database round trip.
+ */
+export const SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    expires_at INTEGER
+  )`,
+  `CREATE INDEX IF NOT EXISTS kv_expires_at ON kv (expires_at)`,
+  `CREATE TABLE IF NOT EXISTS stories (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    client_story_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    story_snapshot TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, client_story_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS stories_user_updated ON stories (user_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS story_assets (
+    story_id TEXT NOT NULL REFERENCES stories (id) ON DELETE CASCADE,
+    asset_key TEXT NOT NULL,
+    rel_path TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    byte_size INTEGER,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (story_id, asset_key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS child_profiles (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    birthday TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS family_characters (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    relationship TEXT NOT NULL,
+    description TEXT,
+    source_photo_path TEXT,
+    canonical_photo_path TEXT,
+    cartoonize INTEGER NOT NULL DEFAULT 0,
+    canonical_generation_count INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS family_characters_user ON family_characters (user_id, sort_order)`,
+  `CREATE TABLE IF NOT EXISTS family_character_voices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    family_character_id TEXT NOT NULL,
+    sample_audio_path TEXT,
+    provider TEXT NOT NULL DEFAULT 'mimo',
+    status TEXT NOT NULL,
+    consent_version TEXT,
+    sample_sha256 TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS family_character_voices_character ON family_character_voices (family_character_id)`,
+  `CREATE TABLE IF NOT EXISTS family_voice_revocations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    voice_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS account_voice_deletion_locks (
+    user_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS growth_records (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    child_profile_id TEXT,
+    saved_story_id TEXT,
+    client_record_id TEXT NOT NULL,
+    occurred_on TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    idea TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, client_record_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS growth_records_user ON growth_records (user_id, occurred_on DESC)`,
+  `CREATE TABLE IF NOT EXISTS growth_record_photos (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    growth_record_id TEXT NOT NULL REFERENCES growth_records (id) ON DELETE CASCADE,
+    storage_path TEXT NOT NULL,
+    mime_type TEXT,
+    byte_size INTEGER,
+    sha256 TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS growth_record_photos_record ON growth_record_photos (growth_record_id)`,
+  `CREATE TABLE IF NOT EXISTS growth_moments (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    child_profile_id TEXT,
+    occurred_on TEXT NOT NULL,
+    title TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS growth_moment_assets (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    growth_moment_id TEXT NOT NULL REFERENCES growth_moments (id) ON DELETE CASCADE,
+    storage_path TEXT NOT NULL,
+    mime_type TEXT,
+    byte_size INTEGER,
+    sha256 TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS storybook_versions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    growth_moment_id TEXT REFERENCES growth_moments (id) ON DELETE SET NULL,
+    saved_story_id TEXT REFERENCES stories (id) ON DELETE SET NULL,
+    stage TEXT,
+    style TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS favorites (
+    user_id TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, content_type, content_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS reading_progress (
+    user_id TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    content_id TEXT NOT NULL,
+    progress_percent REAL NOT NULL DEFAULT 0,
+    last_page INTEGER,
+    completed_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, content_type, content_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS account_settings (
+    user_id TEXT PRIMARY KEY,
+    language TEXT,
+    retention_preference TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+];

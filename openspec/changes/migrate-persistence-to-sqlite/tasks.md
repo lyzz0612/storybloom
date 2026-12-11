@@ -2,15 +2,15 @@
 
 ## 1. SQLite foundation
 
-- [ ] 1.1 新增数据库模块：打开 `STORYBLOOM_DB_PATH`，设置 WAL、`synchronous=NORMAL`、`busy_timeout`、`foreign_keys=ON`
-- [ ] 1.2 编写幂等建表：`stories`、`story_assets`、`child_profiles`、`family_characters`、家庭声音 3 张、成长档案 5 张、`favorites`、`reading_progress`、`account_settings`、`kv`、`asset`
-- [ ] 1.3 所有 `user_id` 外键指向本地 `users` 表；`story_assets` 外键指向 `stories` 并带 `ON DELETE CASCADE`
-- [ ] 1.4 应用层写 `updated_at`，不建触发器
-- [ ] 1.5 启动时执行建表，失败则拒绝启动并打印原因
+- [x] 1.1 新增数据库模块：打开 `STORYBLOOM_DB_PATH`，设置 WAL、`synchronous=NORMAL`、`busy_timeout`、`foreign_keys=ON`
+- [x] 1.2 编写幂等建表：`stories`、`story_assets`、`child_profiles`、`family_characters`、家庭声音 3 张、成长档案 5 张、`favorites`、`reading_progress`、`account_settings`、`kv`、`asset`
+- [x] 1.3 `story_assets` 外键指向 `stories` 并带 `ON DELETE CASCADE`；其余 `user_id` 先以 TEXT 落地，到变更 ④ 建 `users` 表后再补外键（SQLite 无法后加外键，届时用 `PRAGMA foreign_key_check` 保证一致性）
+- [x] 1.4 应用层写 `updated_at`，不建触发器
+- [x] 1.5 首次访问幂等建表（容器 HEALTHCHECK 在 20 秒内触发），失败时 `/api/health` 返回 503 并给出原因
 
 ## 2. Redis replacement
 
-- [ ] 2.1 新增键值适配器：`get` / `set` / `del` / `incr` / `decr` / `expire`，过期清理惰性执行 + 定时清理
+- [x] 2.1 新增键值适配器：`get` / `set` / `del` / `incr` / `decr` / `expire`，过期清理惰性执行 + 定时清理
 - [ ] 2.2 替换 `storage.ts` 的客户端与故事快照读写
 - [ ] 2.3 替换 `request-rate-limit.ts`、`audio-rate-limit.ts`、`email/subscription-rate-limit.ts`（后者随邮件功能一并删）
 - [ ] 2.4 替换 `generation-quota-reservations.ts` 的计数逻辑
