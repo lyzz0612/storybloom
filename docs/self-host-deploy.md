@@ -36,6 +36,9 @@ services:
       STORYBLOOM_DB_PATH: /data/db/storybloom.sqlite
       STORYBLOOM_MEDIA_DIR: /data/media
       NEXT_PUBLIC_APP_URL: https://books.example.com   # 必改
+      ADMIN_PASSWORD: change-me-admin            # 必改
+      ADMIN_COOKIE_SECRET: change-me-16-plus-chars # 必改
+      STORYBLOOM_MASTER_KEY: change-me-32-bytes    # 必改，另行备份
     volumes:
       - /opt/storybloom/data:/data
 ```
@@ -56,9 +59,23 @@ docker compose up -d --build
 | 变量 | 说明 |
 |---|---|
 | `NEXT_PUBLIC_APP_URL` | 正式域名，影响 canonical、sitemap 与登录回跳 |
+| `ADMIN_PASSWORD` | 后台口令，至少 8 位 |
+| `ADMIN_COOKIE_SECRET` | 至少 16 位随机字符，用于签名后台 cookie |
+| `STORYBLOOM_MASTER_KEY` | 加密后台保存的模型密钥；**与 `./data` 分开备份**，丢失后已保存的密钥无法解密 |
 | `./data` 属主 | 必须是 `1001:1001`，否则启动即报目录不可写 |
 
-模型 provider 的密钥仍按 `.env.example` 配置（当前阶段通过环境变量注入；后续变更会迁到后台配置）。最小可用集合：`CPA_BASE_URL`、`CPA_API_KEY`、`STORY_TEXT_MODEL`，以及 `IMAGE_PROVIDER_ORDER` 里至少一个可用 provider 的 key。
+生成随机值：`openssl rand -base64 32`。仓库自带的 `docker-compose.yaml` 会在这三个变量缺失时拒绝启动，写在 compose 同目录的 `.env` 里即可。
+
+### 4. 开通账号
+
+没有自助注册，账号只能由管理员创建：
+
+1. 打开 `https://<域名>/admin`，输入 `ADMIN_PASSWORD`
+2. 「模型配置」填文本接口地址、文本 key、模型名与图片 provider（保存即生效，无需重启）
+3. 「新建用户」填用户名与初始密码，把账号发给家人
+4. 家人在 `/login` 用用户名和密码登录后即可生成绘本；忘记密码由管理员在后台重置
+
+模型配置也可以继续用环境变量（见 `.env.example`）：后台保存的值优先，清空后回退到环境变量。最小可用集合：`CPA_BASE_URL`、`CPA_API_KEY`、`STORY_TEXT_MODEL`，以及 `IMAGE_PROVIDER_ORDER` 里至少一个可用 provider 的 key。
 
 ## 单副本约束
 
@@ -93,6 +110,8 @@ GET /api/health
 ## 备份
 
 数据库与媒体必须**成对**备份，缺一个都不可用。
+
+STORYBLOOM_MASTER_KEY 不在 ./data 里，要单独保存（例如密码管理器）；只有数据库没有主密钥时，后台保存的模型密钥无法还原，需要重新填写。
 
 ```bash
 # 1) 一致性快照，无需停服务

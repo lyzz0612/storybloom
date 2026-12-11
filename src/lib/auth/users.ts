@@ -3,6 +3,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import { hashPassword } from "@/lib/auth/password";
+import { removeMediaDirectory } from "@/lib/media/media-store";
 
 export type UserRow = {
   id: string;
@@ -141,6 +142,58 @@ export function setUserDailyLimit(id: string, dailyLimit: number | null) {
       .prepare("UPDATE users SET daily_limit = ? WHERE id = ?")
       .run(value, id).changes > 0
   );
+}
+
+/** Buckets whose objects are stored under `<userId>/…`. */
+const USER_MEDIA_BUCKETS = [
+  "story-archive",
+  "growth-record-photos",
+  "family-photos",
+  "family-voice-samples",
+] as const;
+
+/** Tables that carry a `user_id` column without a cascading foreign key. */
+const USER_SCOPED_TABLES = [
+  "story_assets_via_stories",
+  "stories",
+  "child_profiles",
+  "family_characters",
+  "family_character_voices",
+  "family_voice_revocations",
+  "account_voice_deletion_locks",
+  "growth_record_photos",
+  "growth_records",
+  "growth_moment_assets",
+  "storybook_versions",
+  "growth_moments",
+  "favorites",
+  "reading_progress",
+  "account_settings",
+] as const;
+
+/**
+ * Deletes a user and everything they own: media directories first (a failure
+ * there leaves the database untouched so the call can be retried), then rows.
+ */
+export async function deleteUser(id: string) {
+  if (!findUserById(id)) return false;
+  for (const bucket of USER_MEDIA_BUCKETS) {
+    await removeMediaDirectory(bucket, id);
+  }
+  withTransaction((db) => {
+    for (const table of USER_SCOPED_TABLES) {
+      if (table === "story_assets_via_stories") {
+        db.prepare(
+          "DELETE FROM story_assets WHERE story_id IN (SELECT id FROM stories WHERE user_id = ?)",
+        ).run(id);
+        continue;
+      }
+      db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
+    }
+    // sessions and generations cascade from users.
+    db.prepare("DELETE FROM users WHERE id = ?").run(id);
+  });
+  return true;
 }
 
 export function countUserStories(id: string) {

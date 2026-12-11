@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { findUserByUsername, type UserRow } from "@/lib/auth/users";
+import { applyStoredSettings } from "@/lib/admin/app-settings";
 
 /**
  * Server-side sessions. The cookie holds a random token; the database stores
@@ -111,6 +112,9 @@ export async function getAuthenticatedUser(
   request: Request,
 ): Promise<AuthenticatedUser | null> {
   if (requestCache.has(request)) return requestCache.get(request)!;
+  // Every provider-spending route authenticates first, so this is the point
+  // where admin-edited model settings are guaranteed to be in process.env.
+  applyStoredSettings();
   const token = getSessionToken(request);
   const user = token ? resolveSessionToken(token) : null;
   requestCache.set(request, user);

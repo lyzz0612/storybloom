@@ -9,7 +9,7 @@ services:
     build: .
     image: storybloom:local
     restart: unless-stopped
-    # Only one writer may hold the data directory; see src/lib/runtime/instance-lock.ts.
+    # Only one writer may hold the data directory; see docker/boot.cjs.
     deploy:
       replicas: 1
     ports:
@@ -19,5 +19,9 @@ services:
       STORYBLOOM_DB_PATH: /data/db/storybloom.sqlite
       STORYBLOOM_MEDIA_DIR: /data/media
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      # Admin console at /admin; set all three in a .env next to this file.
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+      ADMIN_COOKIE_SECRET: ${ADMIN_COOKIE_SECRET:?set ADMIN_COOKIE_SECRET}
+      STORYBLOOM_MASTER_KEY: ${STORYBLOOM_MASTER_KEY:?set STORYBLOOM_MASTER_KEY}
     volumes:
       - ./data:/data
