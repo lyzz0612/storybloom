@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { requirePageSession } from "@/lib/auth/require-page-session";
+
+export const dynamic = "force-dynamic";
 
 // The page itself is a client component, so its metadata lives here.
 export const metadata: Metadata = {
@@ -7,6 +10,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-export default function FamilyLayout({ children }: { children: ReactNode }) {
+export default async function FamilyLayout({ children }: { children: ReactNode }) {
+  await requirePageSession("/family");
   return children;
 }
