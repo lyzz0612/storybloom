@@ -414,8 +414,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
         if (uploadsPersonPhoto) {
           await recordGuardianConsent(supabase, session.user.id);
         }
-        source = `${session.user.id}/${id}/source.webp`;
-        await uploadFamilyPhoto(supabase, source, blob);
+        source = await uploadFamilyPhoto(supabase, `${session.user.id}/${id}/source.webp`, blob);
       }
 
       const canonical = form.file ? null : current?.canonical_photo_path || null;

@@ -1,4 +1,3 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   removeFamilyVoiceSamples,
   type FamilyCharacterVoiceSafeRow,
@@ -97,7 +96,7 @@ export function forgetPendingFamilyVoiceUpload(
 }
 
 export async function reconcilePendingFamilyVoiceUploads(
-  supabase: SupabaseClient,
+  supabase: unknown,
   storage: Storage,
   userId: string,
   voices: FamilyCharacterVoiceSafeRow[],

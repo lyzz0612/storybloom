@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import {
+  claimCanonicalGeneration,
+  finishCanonicalGeneration,
+  getFamilyCharacter,
+} from "@/lib/family/family-store";
 import {
   AuthenticationError,
   requireAuthenticatedUser,
@@ -21,18 +25,6 @@ export const maxDuration = 300;
 const idSchema = z.string().uuid();
 const FAMILY_BUCKET = "family-photos";
 
-type FamilyCharacter = {
-  id: string;
-  user_id: string;
-  display_name: string;
-  relationship: string;
-  kind: "person" | "pet";
-  description: string;
-  source_photo_path: string | null;
-  cartoonize: boolean;
-  canonical_generation_count: number;
-  status: string;
-};
 
 async function generateCanonicalCharacter(input: {
   imageDataUri: string;
@@ -82,17 +74,8 @@ export async function POST(
     const user = await requireAuthenticatedUser(request);
     userId = user.id;
     characterId = idSchema.parse((await context.params).id);
-    const supabase = getSupabaseAdmin();
-    const { data: character, error } = await supabase
-      .from("family_characters")
-      .select(
-        "id,user_id,display_name,relationship,kind,description,source_photo_path,cartoonize,canonical_generation_count,status"
-      )
-      .eq("id", characterId)
-      .eq("user_id", user.id)
-      .maybeSingle<FamilyCharacter>();
+    const character = getFamilyCharacter(user.id, characterId);
 
-    if (error) throw error;
     if (!character) {
       return NextResponse.json({ error: "没有找到这个家庭角色。" }, { status: 404 });
     }
@@ -125,31 +108,20 @@ export async function POST(
       );
     }
 
-    const { data: claimedCharacter, error: claimError } = await supabase
-      .from("family_characters")
-      .update({
-        status: "processing",
-        error_message: null,
-        canonical_generation_count: currentGenerationCount + 1,
-      })
-      .eq("id", character.id)
-      .eq("user_id", user.id)
-      .eq("canonical_generation_count", currentGenerationCount)
-      .neq("status", "processing")
-      .lt("canonical_generation_count", MAX_FAMILY_CHARACTER_GENERATIONS)
-      .select("canonical_generation_count")
-      .maybeSingle<{ canonical_generation_count: number }>();
-    if (claimError) throw claimError;
-    if (!claimedCharacter) {
+    const claimed = claimCanonicalGeneration(
+      user.id,
+      character.id,
+      currentGenerationCount,
+      MAX_FAMILY_CHARACTER_GENERATIONS,
+    );
+    if (claimed === null) {
       return NextResponse.json(
         { error: "生成状态已经变化，请刷新后再试。" },
         { status: 409 },
       );
     }
     generationClaimed = true;
-    claimedGenerationCount = normalizeFamilyCharacterGenerationCount(
-      claimedCharacter.canonical_generation_count,
-    );
+    claimedGenerationCount = normalizeFamilyCharacterGenerationCount(claimed);
 
     const sourceBlob = await readMediaObject(FAMILY_BUCKET, character.source_photo_path);
     if (!sourceBlob) {
@@ -157,9 +129,8 @@ export async function POST(
     }
 
     const sourceType = sourceBlob.contentType || "image/webp";
-    const sourceBytes = sourceBlob.data;
     const generated = await generateCanonicalCharacter({
-      imageDataUri: `data:${sourceType};base64,${sourceBytes.toString("base64")}`,
+      imageDataUri: `data:${sourceType};base64,${sourceBlob.data.toString("base64")}`,
       displayName: character.display_name,
       relationship: character.relationship,
       kind: character.kind,
@@ -173,18 +144,11 @@ export async function POST(
       data: generated.bytes,
       contentType: generated.contentType,
     });
-
-    const { error: updateError } = await supabase
-      .from("family_characters")
-      .update({
-        canonical_photo_path: canonicalPath,
-        canonical_crop: DEFAULT_FAMILY_IMAGE_CROP,
-        status: "ready",
-        error_message: null,
-      })
-      .eq("id", character.id)
-      .eq("user_id", user.id);
-    if (updateError) throw updateError;
+    finishCanonicalGeneration(user.id, character.id, {
+      ok: true,
+      canonicalPath,
+      crop: DEFAULT_FAMILY_IMAGE_CROP,
+    });
 
     return NextResponse.json({
       ok: true,
@@ -202,18 +166,12 @@ export async function POST(
     const message = error instanceof Error ? error.message : "角色形象生成失败。";
     if (generationClaimed && characterId && userId) {
       try {
-        await getSupabaseAdmin()
-          .from("family_characters")
-          .update({
-            status: "failed",
-            error_message: message,
-            canonical_generation_count: Math.max(
-              0,
-              claimedGenerationCount - 1,
-            ),
-          })
-          .eq("id", characterId)
-          .eq("user_id", userId);
+        // A failed attempt does not count against the 5-generation allowance.
+        finishCanonicalGeneration(userId, characterId, {
+          ok: false,
+          message,
+          generationCount: Math.max(0, claimedGenerationCount - 1),
+        });
       } catch {
         // Preserve the original generation error if status persistence also fails.
       }

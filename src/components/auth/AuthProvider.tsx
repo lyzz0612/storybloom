@@ -33,9 +33,17 @@ export type AuthSession = {
 
 export type AuthQuota = { limit: number; used: number; remaining: number };
 
+/**
+ * Stand-in for the hosted Supabase client. Components still pass `supabase` to
+ * repository functions and guard on it being present; the local repositories
+ * ignore it and talk to the same-origin API with the session cookie.
+ */
+export const LOCAL_DATA_CLIENT = Object.freeze({ kind: "local" as const });
+export type LocalDataClient = typeof LOCAL_DATA_CLIENT;
+
 export type AuthContextValue = {
-  /** Always null: the hosted Supabase client no longer exists. */
-  supabase: null;
+  /** Present while signed in; see LOCAL_DATA_CLIENT. */
+  supabase: LocalDataClient | null;
   session: AuthSession | null;
   user: AuthUser | null;
   quota: AuthQuota | null;
@@ -120,7 +128,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      supabase: null,
+      supabase: session ? LOCAL_DATA_CLIENT : null,
       session,
       user: session?.user || null,
       quota,

@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { NextResponse } from "next/server";
 
+import { getAuthenticatedUser } from "@/lib/auth/session";
 import { guessContentType, resolveMediaPath } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
@@ -12,11 +13,11 @@ export const dynamic = "force-dynamic";
  * never from a static directory: the directory is a bind mount outside the image
  * and holds private material (children's photos, family voice samples).
  *
- * Access model at this stage: object paths are capability-style
- * (`<userId>/<storyId>/page-01.webp`), so they are only reachable with a leaked
- * URL. Session-gated ownership checks land with the account change, which
- * replaces this comment with an explicit session assertion.
+ * Access: per-user buckets store objects under `<userId>/…` and are served only
+ * to that signed-in user. `story-audio` is a shared narration cache keyed by a
+ * hash of the text, so any signed-in user may read it.
  */
+const SHARED_BUCKETS = new Set(["story-audio"]);
 const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 
 const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
@@ -26,6 +27,12 @@ export async function GET(
   context: { params: Promise<{ bucket: string; path: string[] }> },
 ) {
   const { bucket, path: segments } = await context.params;
+  const user = await getAuthenticatedUser(_request);
+  if (!user) return new NextResponse(null, { status: 404 });
+  if (!SHARED_BUCKETS.has(bucket) && segments[0] !== user.id) {
+    // Same response as "missing" so other users' paths cannot be probed.
+    return new NextResponse(null, { status: 404 });
+  }
 
   let resolved: { absolutePath: string; relativePath: string };
   try {

@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAuth } from "@/hooks/useAuth";
-import { upsertCloudFavoriteRecords } from "@/lib/cloud-reading-state";
 import {
   createFavoriteKey,
   FAVORITES_CHANGED_EVENT,
@@ -12,10 +10,8 @@ import {
   type FavoriteRecord,
 } from "@/lib/favorites";
 import type { StoryContentType } from "@/lib/reading-progress";
-import { isReadingSyncEnabled } from "@/lib/reading-sync-preference";
 
 export function useFavorites() {
-  const { supabase, user } = useAuth();
   const [records, setRecords] = useState<FavoriteRecord[]>([]);
 
   useEffect(() => {
@@ -46,14 +42,10 @@ export function useFavorites() {
         contentId,
         !isFavorite(contentType, contentId),
       );
-      if (isReadingSyncEnabled() && supabase && user) {
-        void upsertCloudFavoriteRecords(supabase, user.id, [record]).catch(
-          () => undefined,
-        );
-      }
+
       return !record.deletedAt;
     },
-    [supabase, user],
+    [],
   );
 
   return { records, keys, toggle };

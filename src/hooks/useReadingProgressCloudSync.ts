@@ -1,46 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "@/hooks/useAuth";
-import { upsertCloudReadingProgress } from "@/lib/cloud-reading-state";
+import { useCallback } from "react";
 import type { ReadingProgressRecord } from "@/lib/reading-progress";
-import {
-  isReadingSyncEnabled,
-  READING_SYNC_CHANGED_EVENT,
-} from "@/lib/reading-sync-preference";
 
-const CLOUD_POSITION_SYNC_INTERVAL_MS = 15_000;
-
+/**
+ * Reading position is kept in this browser. The hosted version optionally
+ * mirrored it to Supabase; that store is gone, so this is a no-op callback
+ * kept for the reader's call site.
+ */
 export function useReadingProgressCloudSync() {
-  const { supabase, user } = useAuth();
-  const [enabled, setEnabled] = useState(false);
-  const lastSyncAtRef = useRef(0);
-
-  useEffect(() => {
-    const refresh = () => setEnabled(isReadingSyncEnabled());
-    refresh();
-    window.addEventListener(READING_SYNC_CHANGED_EVENT, refresh);
-    return () =>
-      window.removeEventListener(READING_SYNC_CHANGED_EVENT, refresh);
+  return useCallback((_record: ReadingProgressRecord, _status?: string) => {
+    void _record;
+    void _status;
   }, []);
-
-  return useCallback(
-    (record: ReadingProgressRecord, status?: string) => {
-      if (!enabled || !supabase || !user) return;
-      const now = Date.now();
-      const terminal =
-        status === "paused" ||
-        status === "ended" ||
-        status === "error" ||
-        status === "idle";
-      if (!terminal && now - lastSyncAtRef.current < CLOUD_POSITION_SYNC_INTERVAL_MS) {
-        return;
-      }
-      lastSyncAtRef.current = now;
-      void upsertCloudReadingProgress(supabase, user.id, [record]).catch(
-        () => undefined,
-      );
-    },
-    [enabled, supabase, user],
-  );
 }

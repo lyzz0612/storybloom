@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   CaretDown,
   DeviceMobile,
@@ -177,7 +176,7 @@ function getFamilyChoicePhotoPath(choice: FamilyChoice) {
 }
 
 async function fetchFamilyChoices(
-  client: SupabaseClient,
+  client: unknown,
   userId: string,
 ) {
   const choices = dedupeFamilyCharacters(
@@ -771,8 +770,7 @@ export default function MinimalStoryEntry({
       if (uploadsPersonPhoto) {
         await recordGuardianConsent(client, familyUserId);
       }
-      sourcePath = `${familyUserId}/${id}/source.webp`;
-      await uploadFamilyPhoto(client, sourcePath, photo);
+      sourcePath = await uploadFamilyPhoto(client, `${familyUserId}/${id}/source.webp`, photo);
     }
     const canonicalPath = uploadsPhoto
       ? null

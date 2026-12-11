@@ -24,7 +24,7 @@ import { buildStoryVisualBible } from "@/lib/story-visual-bible";
 import {
   createPublicStoryInput,
 } from "@/lib/family-story-characters";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { listFamilyCharacters } from "@/lib/family/family-store";
 import {
   AuthenticationError,
   getAuthenticatedUser,
@@ -35,7 +35,6 @@ import {
   classifyGenerationError,
   logGenerationEvent,
 } from "@/lib/generation-observability";
-import { GenerationProviderError } from "@/lib/generation-error";
 
 import {
   attachStoryAssetSessionCookie,
@@ -158,24 +157,11 @@ async function getSelectedFamilyCharacters(
   }
 
   const user = await requireAuthenticatedUser(req);
-  let query = getSupabaseAdmin()
-    .from("family_characters")
-    .select(
-      "id, display_name, relationship, description, canonical_photo_path, source_photo_path, cartoonize"
-    )
-    .eq("user_id", user.id);
   // With a confirmed family protagonist, other saved relatives are available when the story needs them.
-  if (!protagonistFamilyCharacterId) query = query.in("id", uniqueIds);
-  const { data, error } = await query.order("sort_order");
-
-  if (error) {
-    throw new GenerationProviderError(
-      "storage_unavailable",
-      "Unable to load family characters.",
-    );
-  }
-
-  const rows = (data ?? []) as FamilyCharacterRow[];
+  const allRows = listFamilyCharacters(user.id) as FamilyCharacterRow[];
+  const rows = protagonistFamilyCharacterId
+    ? allRows
+    : allRows.filter((row) => uniqueIds.includes(row.id));
   const rowsById = new Map(rows.map((row) => [row.id, row]));
   if (uniqueIds.some((id) => !rowsById.has(id))) {
     throw new Error("部分家庭角色不可用，请刷新页面后重新选择。");

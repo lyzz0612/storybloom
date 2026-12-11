@@ -1,135 +1,142 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+/**
+ * Browser-side family character access over `/api/family/characters`.
+ *
+ * Function names and arguments match the hosted (Supabase) version so the
+ * family UI did not need restructuring; the first `client` argument is unused
+ * and kept only for call-site compatibility. Auth is the `sb_session` cookie.
+ */
+type UnusedClient = unknown;
+
+type FamilyListResponse = {
+  profileId: string;
+  characters: unknown[];
+  voices: unknown[];
+  urls: Record<string, string>;
+};
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
+  if (response.status === 204) return undefined as T;
+  const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!response.ok) throw new Error(body?.error || "家庭资料请求失败，请稍后再试。");
+  return body as T;
+}
+
+let cache: Promise<FamilyListResponse> | null = null;
+
+/** One request serves the list, voices and photo URLs; cleared after writes. */
+export function loadFamilyData(force = false) {
+  if (force || !cache) {
+    cache = request<FamilyListResponse>("/api/family/characters").catch((error) => {
+      cache = null;
+      throw error;
+    });
+  }
+  return cache;
+}
+
+function invalidate() {
+  cache = null;
+}
 
 export async function ensureFamilyProfile(
-  supabase: SupabaseClient,
-  userId: string,
-  options: { displayName?: string; locale?: string } = {},
+  _client: UnusedClient,
+  _userId: string,
+  _options: { displayName?: string; locale?: string } = {},
 ) {
-  const existing = await supabase
-    .from("family_profiles")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (existing.error) throw existing.error;
-  if (existing.data?.id) return existing.data.id as string;
-
-  const created = await supabase
-    .from("family_profiles")
-    .upsert(
-      {
-        user_id: userId,
-        display_name: options.displayName || "我的家庭",
-        locale: options.locale || "zh-CN",
-      },
-      { onConflict: "user_id" },
-    )
-    .select("id")
-    .single();
-  if (created.error) throw created.error;
-  return created.data.id as string;
+  void _client;
+  void _userId;
+  void _options;
+  return (await loadFamilyData()).profileId;
 }
 
 export async function listFamilyCharacters<T>(
-  supabase: SupabaseClient,
-  filter: { userId?: string; profileId?: string },
+  _client: UnusedClient,
+  _filter: { userId?: string; profileId?: string },
 ) {
-  let query = supabase.from("family_characters").select("*").order("sort_order");
-  if (filter.userId) query = query.eq("user_id", filter.userId);
-  if (filter.profileId) query = query.eq("profile_id", filter.profileId);
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data || []) as T[];
+  void _client;
+  void _filter;
+  return (await loadFamilyData(true)).characters as T[];
 }
 
-export async function countFamilyCharacters(
-  supabase: SupabaseClient,
-  userId: string,
-) {
-  const profile = await supabase
-    .from("family_profiles")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (profile.error) throw profile.error;
-  if (!profile.data) return 0;
-  const result = await supabase
-    .from("family_characters")
-    .select("id", { count: "exact", head: true })
-    .eq("profile_id", profile.data.id);
-  if (result.error) throw result.error;
-  return result.count || 0;
+export async function countFamilyCharacters(_client: UnusedClient, _userId: string) {
+  void _client;
+  void _userId;
+  return (await loadFamilyData()).characters.length;
 }
 
 export async function upsertFamilyCharacter(
-  supabase: SupabaseClient,
+  _client: UnusedClient,
   payload: Record<string, unknown>,
 ) {
-  const { error } = await supabase.from("family_characters").upsert(payload);
-  if (error) throw error;
+  void _client;
+  await request("/api/family/characters", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  invalidate();
 }
 
 export async function updateFamilyCharacter(
-  supabase: SupabaseClient,
-  userId: string,
+  _client: UnusedClient,
+  _userId: string,
   id: string,
   patch: Record<string, unknown>,
 ) {
-  const { error } = await supabase
-    .from("family_characters")
-    .update(patch)
-    .eq("id", id)
-    .eq("user_id", userId);
-  if (error) throw error;
+  void _client;
+  void _userId;
+  await request(`/api/family/characters/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  invalidate();
 }
 
 export async function deleteFamilyCharacter(
-  supabase: SupabaseClient,
-  userId: string,
+  _client: UnusedClient,
+  _userId: string,
   id: string,
 ) {
-  const { error } = await supabase
-    .from("family_characters")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", userId);
-  if (error) throw error;
+  void _client;
+  void _userId;
+  await request(`/api/family/characters/${encodeURIComponent(id)}`, { method: "DELETE" });
+  invalidate();
 }
 
+/**
+ * `path` is `<userId>/<characterId>/source.<ext>`; the server picks the final
+ * extension from the blob type and returns the stored path.
+ */
 export async function uploadFamilyPhoto(
-  supabase: SupabaseClient,
+  _client: UnusedClient,
   path: string,
   blob: Blob,
 ) {
+  void _client;
+  const characterId = path.split("/")[1];
+  if (!characterId) throw new Error("照片路径无效。");
   const contentType =
     blob.type && ["image/webp", "image/jpeg", "image/png"].includes(blob.type)
       ? blob.type
       : "image/webp";
-  const { error } = await supabase.storage
-    .from("family-photos")
-    .upload(path, blob, { contentType, upsert: true });
-  if (error) throw error;
+  const body = await request<{ path: string }>(
+    `/api/family/characters/${encodeURIComponent(characterId)}?name=source`,
+    { method: "POST", headers: { "Content-Type": contentType }, body: blob },
+  );
+  invalidate();
+  return body.path;
 }
 
-export async function removeFamilyPhotos(
-  supabase: SupabaseClient,
-  paths: string[],
-) {
-  if (paths.length === 0) return;
-  await supabase.storage.from("family-photos").remove(paths);
+/** Old photo files are replaced or removed by the server; nothing to do here. */
+export async function removeFamilyPhotos(_client: UnusedClient, _paths: string[]) {
+  void _client;
+  void _paths;
 }
 
-export async function createFamilyPhotoUrls(
-  supabase: SupabaseClient,
-  paths: string[],
-) {
-  const urls: Record<string, string> = {};
-  if (paths.length === 0) return urls;
-  const { data, error } = await supabase.storage
-    .from("family-photos")
-    .createSignedUrls(paths, 3600);
-  if (error) return urls;
-  data?.forEach((item, index) => {
-    if (item.signedUrl) urls[paths[index]] = item.signedUrl;
-  });
-  return urls;
+export async function createFamilyPhotoUrls(_client: UnusedClient, paths: string[]) {
+  void _client;
+  const urls = (await loadFamilyData()).urls;
+  return Object.fromEntries(paths.filter((path) => urls[path]).map((path) => [path, urls[path]]));
 }

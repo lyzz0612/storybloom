@@ -4,14 +4,13 @@ import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccountSync } from "@/components/sync/AccountSyncProvider";
 import AccountSyncStatus from "@/components/sync/AccountSyncStatus";
-import { createCloudStoryRepository } from "@/lib/repositories/cloud-story-repository";
 import { localStoryRepository } from "@/lib/repositories/local-story-repository";
 import { openAccountStory } from "@/lib/sync/open-account-story";
 import type { SavedStory } from "@/lib/repositories/story-repository";
 import styles from "./StoryCollection.module.css";
 
 export default function UnifiedStoryLibrary() {
-  const { supabase, session, loading: authLoading } = useAuth();
+  const { session, loading: authLoading } = useAuth();
   const sync = useAccountSync();
   const [local, setLocal] = useState<SavedStory[]>([]);
   const [localLoading, setLocalLoading] = useState(true);
@@ -35,7 +34,7 @@ export default function UnifiedStoryLibrary() {
   async function act(story: SavedStory, action: "open" | "rename" | "delete") {
     if (busy) return;
     if (action === "rename" && !title.trim()) return;
-    if (action === "delete" && !window.confirm(`删除《${story.result.coverTitle}》？${session ? "其他设备同步后也会移除，" : ""}相关分享将撤销。`)) return;
+    if (action === "delete" && !window.confirm(`删除《${story.result.coverTitle}》？${session ? "所有设备上都会移除，" : ""}相关分享将撤销。`)) return;
     setBusy(story.clientStoryId); setError("");
     try {
       if (action === "open") {
@@ -47,14 +46,19 @@ export default function UnifiedStoryLibrary() {
         return;
       }
       const operation = async () => {
-        const repository = supabase && session ? createCloudStoryRepository(supabase, session.user.id) : null;
-        const remote = repository ? (await repository.list()).find(row => row.clientStoryId === story.clientStoryId) : undefined;
-        if (action === "rename") {
-          if (remote && repository) await repository.update(remote.id, { title: title.trim() });
-          else await localStoryRepository.update(story.clientStoryId, { title: title.trim() });
+        if (session) {
+          // Server shelf: rename/delete by the server row id.
+          const response = await fetch(`/api/stories/${encodeURIComponent(story.id)}`, action === "rename"
+            ? { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim() }) }
+            : { method: "DELETE", credentials: "same-origin" });
+          if (!response.ok && response.status !== 404) throw new Error("server-story-update-failed");
+          if (action === "delete") await localStoryRepository.remove(story.clientStoryId).catch(() => undefined);
           return;
         }
-        if (remote && repository) await repository.remove(remote.id);
+        if (action === "rename") {
+          await localStoryRepository.update(story.clientStoryId, { title: title.trim() });
+          return;
+        }
         await localStoryRepository.remove(story.clientStoryId);
       };
       if (session) await sync.mutate(operation);

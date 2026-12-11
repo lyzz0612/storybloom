@@ -64,6 +64,8 @@ describe("pending family voice upload reconciliation", () => {
   it("deletes an old unreferenced upload after a lost network request", async () => {
     const storage = createStorage();
     const setup = createSupabase();
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
     rememberPendingFamilyVoiceUpload(storage, USER_ID, SAMPLE_PATH, 100);
 
     await reconcilePendingFamilyVoiceUploads(
@@ -74,8 +76,12 @@ describe("pending family voice upload reconciliation", () => {
       100 + FAMILY_VOICE_PENDING_UPLOAD_RECONCILE_MS,
     );
 
-    expect(setup.remove).toHaveBeenCalledWith([SAMPLE_PATH]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/family/characters/${CHARACTER_ID}/voice/sample?file=sample.wav`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
     expect(readPendingFamilyVoiceUploads(storage, USER_ID)).toEqual([]);
+    vi.unstubAllGlobals();
   });
 
   it("never deletes a sample that became referenced by a voice row", async () => {
