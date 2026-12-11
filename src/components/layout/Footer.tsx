@@ -6,8 +6,6 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { zh: "礼物绘本", en: "Gift books", href: "/gifts" },
   { zh: "创作", en: "Create", href: "/#story-creation", enHref: "/en#story-creation" },
-  { zh: "每日灵感", en: "Daily ideas", href: "/inspiration", enHref: "/en/inspiration" },
-  { zh: "绘本定制工作台", en: "Custom book studio", href: "/custom" },
   { zh: "添加到主屏幕", en: "Add to Home Screen", href: "/install" },
   { zh: "关于 StoryBloom", en: "About StoryBloom", href: "/about", enHref: "/en/about" },
   { zh: "联系我们", en: "Contact us", href: "/about#contact", enHref: "/en/about#contact" },

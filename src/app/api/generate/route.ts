@@ -26,7 +26,7 @@ import { buildStoryVisualBible } from "@/lib/story-visual-bible";
 import {
   createPublicStoryInput,
 } from "@/lib/family-story-characters";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { AuthenticationError, requireAuthenticatedUser } from "@/lib/supabase/server-auth";
 import {
   classifyGenerationError,
@@ -144,7 +144,6 @@ const generateSchema = z.object({
   personalizationAnchor: personalizationAnchorSchema.optional(),
   familyCharacterIds: z.array(z.string().uuid()).max(8).optional(),
   browserFingerprint: z.string().min(8).max(256).optional(),
-  turnstileToken: z.string().max(2048).optional(),
 });
 
 const generationTaskQuerySchema = z.object({
@@ -247,53 +246,6 @@ function createRateLimitIdentifier(ip: string, browserFingerprint?: string) {
   const identifierSource = `ip:${ip}|browser:${browserFingerprint?.trim() || "none"}`;
 
   return crypto.createHash("sha256").update(identifierSource).digest("hex");
-}
-
-type TurnstileVerificationResult = {
-  ok: boolean;
-  configurationError?: boolean;
-};
-
-async function verifyTurnstile(
-  token: string | undefined,
-  remoteIp: string
-): Promise<TurnstileVerificationResult> {
-  const secret = process.env.TURNSTILE_SECRET_KEY;
-  const required = process.env.NODE_ENV === "production" || Boolean(secret);
-
-  if (!required) {
-    return { ok: true };
-  }
-
-  if (!secret) {
-    return { ok: false, configurationError: true };
-  }
-
-  if (!token) {
-    return { ok: false };
-  }
-
-  const formData = new FormData();
-  formData.append("secret", secret);
-  formData.append("response", token);
-  if (remoteIp && remoteIp !== "anonymous") {
-    formData.append("remoteip", remoteIp);
-  }
-
-  const response = await fetch(
-    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-    {
-      method: "POST",
-      body: formData,
-    }
-  );
-
-  if (!response.ok) {
-    return { ok: false };
-  }
-
-  const result = (await response.json()) as { success?: boolean };
-  return { ok: result.success === true };
 }
 
 function createGenerateResponse(input: {
@@ -658,7 +610,6 @@ export async function POST(req: NextRequest) {
     generationTaskId,
     reviewBeforeIllustrations = false,
     browserFingerprint,
-    turnstileToken,
     familyCharacterIds,
     protagonistFamilyCharacterId,
     ...baseInput
@@ -818,19 +769,6 @@ export async function POST(req: NextRequest) {
       );
     }
   }
-  const turnstile = await verifyTurnstile(turnstileToken, ip);
-
-  if (!turnstile.ok) {
-    return NextResponse.json(
-      {
-        error: turnstile.configurationError
-          ? "人机验证未配置，请联系站点管理员。"
-          : "人机验证失败，请刷新后重试。",
-      },
-      { status: turnstile.configurationError ? 500 : 403 }
-    );
-  }
-
   const dailyLimit = getDailyFreeGenerationLimit();
   const rateLimitIdentifier = createRateLimitIdentifier(ip, browserFingerprint);
   const useDurableJobs = wantsAsyncResponse && areProductionGenerationJobsEnabled();

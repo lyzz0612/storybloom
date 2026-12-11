@@ -12,7 +12,6 @@ export interface AnalyticsConsentRecord {
 }
 
 const PUBLIC_ANALYTICS_ROUTES = [
-  "/inspiration",
   "/privacy",
   "/child-family-data",
 ] as const;

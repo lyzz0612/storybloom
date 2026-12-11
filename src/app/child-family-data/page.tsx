@@ -5,7 +5,7 @@ import styles from "../privacy/TrustDocument.module.css";
 export const metadata = pageMetadata({
   path: "/child-family-data",
   title: "儿童与家庭数据说明 | StoryBloom",
-  description: "面向家长与监护人说明 StoryBloom 中儿童故事、成长照片、家庭角色、声音、云端档案和公开分享的边界。",
+  description: "面向家长与监护人说明 StoryBloom 中儿童故事、成长照片、家庭角色、声音和云端档案的边界。",
   image: "/gift-books/summer-pocket/cover.webp",
 });
 
@@ -57,7 +57,6 @@ export default function ChildFamilyDataPage() {
           <a href="#photos">照片</a>
           <a href="#voice">声音</a>
           <a href="#cloud">私有云</a>
-          <a href="#sharing">公开分享</a>
           <a href="#limits">明确不做</a>
           <a href="#checklist">家长检查清单</a>
         </nav>
@@ -72,7 +71,7 @@ export default function ChildFamilyDataPage() {
             <div className={styles.callout}>
               <strong>账号同步与照片授权</strong>
               <p>
-                登录后，绘本和无现场照片的成长记录会同步到同一账号。含现场照片的记录会在原设备等待监护人授权。家庭声音和邮件订阅各自单独确认。
+                登录后，绘本和无现场照片的成长记录会同步到同一账号。含现场照片的记录会在原设备等待监护人授权。家庭声音单独确认。
               </p>
             </div>
           </section>
@@ -151,26 +150,12 @@ export default function ChildFamilyDataPage() {
             </div>
           </section>
 
-          <section className={styles.section} id="sharing">
-            <h2>公开分享需要再次判断</h2>
-            <p>
-              私有云和公开分享不是一回事。只有家长主动创建分享链接，绘本快照才会进入公开分享存储；
-              分享页虽然禁止搜索引擎收录，但任何拿到链接的人都能打开和转发。
-            </p>
-            <ul>
-              <li>分享内容包括标题、孩子名字或昵称、绘本文字和页面图片。</li>
-              <li>当前链接没有自动过期，也不要求查看者登录。</li>
-              <li>匿名分享依赖创建浏览器保存的删除凭据；清理浏览器可能丢失凭据，但不会自动撤销链接。</li>
-              <li>撤销链接不能删除别人已经保存、截图或再次发布的副本。</li>
-            </ul>
-            <p>分享前请改用昵称，逐页检查文字和图片，并删除学校、住址、行程、健康情况等不必要信息。</p>
-          </section>
 
           <section className={styles.section} id="limits">
             <h2>StoryBloom 明确不应做什么</h2>
             <ul>
               <li>不根据故事、成长记录或照片给孩子建立心理、能力、性格或风险评分。</li>
-              <li>不把登录、阅读、创作或订阅视为照片和真实声音的处理同意。</li>
+              <li>不把登录、阅读或创作视为照片和真实声音的处理同意。</li>
               <li>不在家长未选择的情况下，把本机成长记录静默合并到云端。</li>
               <li>不让 AI 自动判定真实家庭事实；家长输入和确认应当优先。</li>
               <li>不把隐私控制、导出和删除作为付费权益。</li>
@@ -189,8 +174,7 @@ export default function ChildFamilyDataPage() {
               <li>确认照片和声音中的每个人都已授权，尤其是其他儿童。</li>
               <li>成长记录保存在本机时，定期检查浏览器空间，并从成长书架下载 ZIP 作为自己的备份。</li>
               <li>启用私有云前，确认当前部署已经完成迁移、权限，并了解其跨设备验收状态。</li>
-              <li>把分享链接视为可转发的公开链接，发布前逐页检查。</li>
-              <li>不再需要时，分别检查本机、私有云、公开分享和家庭声音资源是否都已处理。</li>
+              <li>不再需要时，分别检查本机、私有云和家庭声音资源是否都已处理。</li>
             </ol>
             <div className={styles.actions}>
               <Link className={styles.primaryAction} href="/me/settings">

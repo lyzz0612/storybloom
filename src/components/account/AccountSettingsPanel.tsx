@@ -5,13 +5,12 @@ import {
   CloudArrowUp,
   DeviceMobile,
   DownloadSimple,
-  EnvelopeSimple,
   SignOut,
   Trash,
   UserCircle,
   WarningCircle,
 } from "@phosphor-icons/react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAccountSync } from "@/components/sync/AccountSyncProvider";
 import { useAuth } from "@/hooks/useAuth";
 import AccountPasswordSettings from "@/components/auth/AccountPasswordSettings";
@@ -33,14 +32,6 @@ interface LocalCounts {
 }
 
 type Notice = { tone: "status" | "error" | "success"; message: string };
-
-type RememberedShare = {
-  shareId: string;
-  deleteToken: string;
-  url?: string;
-};
-
-const SHARE_STORAGE_KEY = "storybloom.shareLinks.v1";
 
 function countLabel(value: number | undefined, suffix: string) {
   return typeof value === "number" ? `${value} ${suffix}` : "—";
@@ -104,62 +95,6 @@ function getDownloadFileName(response: Response) {
   return /filename="?([^";]+)"?/i.exec(disposition)?.[1] || "storybloom-export.zip";
 }
 
-function readRememberedShares() {
-  try {
-    const raw = window.localStorage.getItem(SHARE_STORAGE_KEY);
-    if (!raw) return {} as Record<string, RememberedShare>;
-    const parsed = JSON.parse(raw) as Record<string, Partial<RememberedShare>>;
-    return Object.fromEntries(
-      Object.entries(parsed).flatMap(([storyId, value]) =>
-        value &&
-        typeof value.shareId === "string" &&
-        typeof value.deleteToken === "string"
-          ? [[storyId, value as RememberedShare]]
-          : [],
-      ),
-    );
-  } catch {
-    return {} as Record<string, RememberedShare>;
-  }
-}
-
-async function deleteRememberedShares() {
-  const shares = readRememberedShares();
-  const remaining = { ...shares };
-  let deleted = 0;
-  let failed = 0;
-
-  for (const [storyId, share] of Object.entries(shares)) {
-    try {
-      const response = await fetch("/api/share", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          shareId: share.shareId,
-          deleteToken: share.deleteToken,
-        }),
-      });
-      if (!response.ok && response.status !== 404) throw new Error("share-delete-failed");
-      delete remaining[storyId];
-      deleted += 1;
-    } catch {
-      failed += 1;
-    }
-  }
-
-  try {
-    if (Object.keys(remaining).length > 0) {
-      window.localStorage.setItem(SHARE_STORAGE_KEY, JSON.stringify(remaining));
-    } else {
-      window.localStorage.removeItem(SHARE_STORAGE_KEY);
-    }
-  } catch {
-    // Deletion already happened server-side; a stale local token is harmless.
-  }
-
-  return { deleted, failed };
-}
-
 export default function AccountSettingsPanel() {
   const { supabase, session, loading, signOut } = useAuth();
   const sync = useAccountSync();
@@ -176,10 +111,6 @@ export default function AccountSettingsPanel() {
   const [deleteAuthUser, setDeleteAuthUser] = useState(false);
   const [confirmLocalClear, setConfirmLocalClear] = useState(false);
   const [notice, setNotice] = useState<Notice>();
-  const [newsletterEmail, setNewsletterEmail] = useState("");
-  const [newsletterTouched, setNewsletterTouched] = useState(false);
-  const [newsletterBusy, setNewsletterBusy] = useState(false);
-  const [newsletterNotice, setNewsletterNotice] = useState<Notice>();
 
   const refreshLocal = useCallback(async () => {
     const [stories, growthRecords] = await Promise.all([
@@ -228,48 +159,6 @@ export default function AccountSettingsPanel() {
   useEffect(() => {
     void refreshCloud();
   }, [refreshCloud]);
-
-  useEffect(() => {
-    if (!newsletterTouched && session?.user.email) {
-      setNewsletterEmail(session.user.email);
-    }
-  }, [newsletterTouched, session?.user.email]);
-
-  async function handleNewsletterSubscribe(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const email = newsletterEmail.trim();
-    if (!email) return;
-
-    setNewsletterBusy(true);
-    setNewsletterNotice(undefined);
-    try {
-      const response = await fetch("/api/newsletter/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          locale: "zh-CN",
-          source: "account-settings",
-          marketingConsent: true,
-        }),
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(getResponseError(body, "暂时无法订阅，请稍后再试。"));
-      }
-      setNewsletterNotice({
-        tone: "success",
-        message: "确认邮件已发送。只有完成邮箱确认后，才会收到每日灵感。",
-      });
-    } catch (cause) {
-      setNewsletterNotice({
-        tone: "error",
-        message: cause instanceof Error ? cause.message : "暂时无法订阅。",
-      });
-    } finally {
-      setNewsletterBusy(false);
-    }
-  }
 
   async function handleExport() {
     if (!session) return;
@@ -352,12 +241,6 @@ export default function AccountSettingsPanel() {
     setDeletionBusy(true);
     setNotice(undefined);
     try {
-      const rememberedShares = await deleteRememberedShares();
-      if (deleteAuthUser && rememberedShares.failed > 0) {
-        throw new Error(
-          `有 ${rememberedShares.failed} 个早期匿名分享链接未能删除。为避免丢失删除凭据，登录账户暂未删除，请稍后重试。`,
-        );
-      }
       const { warnings } = await requestDeletion({
         scope: "cloud",
         deleteAuthUser,
@@ -376,12 +259,12 @@ export default function AccountSettingsPanel() {
         return;
       }
       await refreshCloud();
-      const warningCount = warnings.length + rememberedShares.failed;
+      const warningCount = warnings.length;
       setNotice({
         tone: warningCount ? "status" : "success",
         message: warningCount
-          ? `账户绑定的云端档案已删除，但仍有 ${warningCount} 项 Storage 或早期分享链接需要稍后重试。账户仍保留。`
-          : "全部可识别的云端档案与分享链接已删除，登录账户和邮件订阅授权保持不变。",
+          ? `账户绑定的云端档案已删除，但仍有 ${warningCount} 项 Storage 需要稍后重试。账户仍保留。`
+          : "全部可识别的云端档案已删除，登录账户保持不变。",
       });
     } catch (cause) {
       setNotice({
@@ -440,7 +323,7 @@ export default function AccountSettingsPanel() {
         <p className={styles.eyebrow}>DATA & PRIVACY</p>
         <h2>知道资料保存在哪里，也能随时带走或删除</h2>
         <p className={styles.lead}>
-          登录后绘本和成长记录自动同步到账号；本地清理用于移除设备缓存。每日灵感邮件仍需单独订阅。
+          登录后绘本和成长记录自动同步到账号；本地清理用于移除设备缓存。
         </p>
         <div className={styles.identityRow}>
           <span>
@@ -475,7 +358,7 @@ export default function AccountSettingsPanel() {
           <div className={styles.stat}><span>成长照片</span><strong>{countLabel(localCounts?.photos, "张")}</strong></div>
         </div>
         <p className={styles.hint}>
-          本地清理不会退出登录，也不会重置语言偏好、设备标识或免费生成次数。已公开的分享链接不会因此下线，但本机保存的删除凭据会被移除。
+          本地清理不会退出登录，也不会重置语言偏好、设备标识或免费生成次数。云端副本和登录状态都不受影响。
         </p>
         {!confirmLocalClear ? (
           <div className={styles.actionRow}>
@@ -498,33 +381,6 @@ export default function AccountSettingsPanel() {
         )}
       </section>
 
-      <section className={styles.card}>
-        <p className={styles.eyebrow}>DAILY INSPIRATION EMAIL</p>
-        <h2>每日灵感邮件</h2>
-        <p className={styles.lead}>
-          登录邮箱只用于预填。点击订阅并完成确认邮件之前，我们不会把它加入每日灵感邮件。
-        </p>
-        <form className={styles.subscribeForm} onSubmit={handleNewsletterSubscribe}>
-          <input
-            aria-label="每日灵感订阅邮箱"
-            autoComplete="email"
-            onChange={(event) => {
-              setNewsletterTouched(true);
-              setNewsletterEmail(event.target.value);
-            }}
-            placeholder="你的邮箱"
-            required
-            type="email"
-            value={newsletterEmail}
-          />
-          <button className={styles.button} disabled={newsletterBusy} type="submit">
-            <EnvelopeSimple /> {newsletterBusy ? "发送中" : "主动订阅并发送确认邮件"}
-          </button>
-        </form>
-        {newsletterNotice ? (
-          <p className={styles[newsletterNotice.tone]}>{newsletterNotice.message}</p>
-        ) : null}
-      </section>
 
       <section className={styles.card}>
         <p className={styles.eyebrow}>CLOUD ARCHIVE</p>
@@ -592,7 +448,7 @@ export default function AccountSettingsPanel() {
           会显式清理私有绘本图片、成长照片、记录、绘本、孩子档案、家庭角色照片与账户设置。数据库级联不会被当作 Storage 清理的替代。
         </p>
         <p className={styles.smallNote}>
-          当前设备记住的早期匿名分享链接也会先按删除凭据清理；账户绑定的分享链接由服务器一并删除。
+          删除会移除账户绑定的云端档案与私有存储对象，登录账户本身保留，直到勾选「同时删除登录账户」。
         </p>
         {!session ? (
           <p className={styles.empty}>需要登录后才能删除云端档案。</p>
@@ -604,7 +460,7 @@ export default function AccountSettingsPanel() {
           </div>
         ) : (
           <div className={styles.confirmBox}>
-            <p>此操作不可恢复。邮件订阅授权与登录身份分开管理，不会因为保留账户而自动新增或取消订阅。</p>
+            <p>此操作不可恢复。删除云端档案不会改变登录身份本身。</p>
             <label className={styles.checkboxRow}>
               <input checked={deleteAuthUser} onChange={(event) => setDeleteAuthUser(event.target.checked)} type="checkbox" />
               <span>同时永久删除 StoryBloom 登录账户。勾选后完成删除会退出登录。</span>
@@ -622,7 +478,7 @@ export default function AccountSettingsPanel() {
       <section className={styles.card}>
         <p className={styles.eyebrow}>SESSION</p>
         <h2>退出登录</h2>
-        <p className={styles.lead}>退出不会删除当前设备或云端资料，也不会改变每日灵感邮件授权。</p>
+        <p className={styles.lead}>退出不会删除当前设备或云端资料。</p>
         <div className={styles.actionRow}>
           {session ? (
             <button className={styles.buttonSecondary} disabled={signOutBusy} onClick={() => void handleSignOut()} type="button">

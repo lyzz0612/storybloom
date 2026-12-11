@@ -89,7 +89,7 @@ export default function LocalStoryLibrary({
         loading: "正在读取当前浏览器里的绘本",
         deleteTitle: "删除这本绘本？",
         deleteHint: (coverTitle: string) =>
-          `只会删除当前浏览器里的《${coverTitle}》，不会影响云端副本或已经公开的分享链接。`,
+          `只会删除当前浏览器里的《${coverTitle}》，不会影响云端副本。`,
         deleteCancel: "取消",
         deleteConfirm: "确认删除",
         deleteError: "删除没有完成，请稍后重试。",

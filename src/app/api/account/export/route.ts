@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAccountExport } from "@/lib/account/account-export";
 import { readAccountData } from "@/lib/account/account-data";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   AuthenticationError,
   requireAuthenticatedUser,

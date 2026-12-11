@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { FAMILY_VOICE_CONSENT_VERSION, FAMILY_VOICE_TARGET_MODEL, isFamilyVoiceCloningEnabled, parseOwnedFamilyVoiceSamplePath } from "@/lib/family-voice";
 import type { TrustedFamilyVoice } from "@/lib/narration-audio-server";
 

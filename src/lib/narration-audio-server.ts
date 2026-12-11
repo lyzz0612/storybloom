@@ -15,7 +15,7 @@ import {
   synthesizeTokenPlanTtsAudio,
   TokenPlanTtsError,
 } from "@/lib/token-plan-tts-server";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { FAMILY_VOICE_TARGET_MODEL } from "@/lib/family-voice";
 import { MimoFamilyVoiceError, synthesizeMimoFamilyVoice } from "@/lib/mimo-family-voice-server";
 import { getCachedStory } from "@/lib/storage";

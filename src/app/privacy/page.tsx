@@ -6,7 +6,7 @@ import styles from "./TrustDocument.module.css";
 export const metadata = pageMetadata({
   path: "/privacy",
   title: "隐私与数据说明 | StoryBloom",
-  description: "了解 StoryBloom 如何处理本机资料、可选私有云、AI 生成、分析工具与公开分享。",
+  description: "了解 StoryBloom 如何处理本机资料、可选私有云、AI 生成与分析工具。",
   image: "/gift-books/summer-pocket/cover.webp",
 });
 
@@ -42,23 +42,21 @@ const DATA_ROWS = [
     location: "服务器会再组合散列后用于限流；不用于建立孩子画像",
   },
   {
-    data: "邮件与客服内容",
-    examples: "你主动订阅的邮箱、确认状态，以及主动发给在线客服的消息",
-    use: "发送已确认订阅的邮件，或回复支持请求",
-    location: "邮件服务和客服服务；登录本身不会触发订阅或打开客服",
+    data: "客服内容",
+    examples: "你主动发给在线客服的消息",
+    use: "回复支持请求",
+    location: "客服服务；登录本身不会打开客服",
   },
 ] as const;
 
 const PROCESSORS = [
-  ["Supabase", "登录、数据库、私有文件存储和公开分享存储；是否启用取决于部署配置。"],
+  ["Supabase", "登录、数据库与私有文件存储；是否启用取决于部署配置。"],
   ["已配置的 AI 服务", "处理故事、插图或朗读请求。文本和图片供应商会随部署配置及故障切换策略变化。"],
   ["小米 MiMo", "经单独授权，为每页视频旁白处理该角色的参考录音和本页文字。"],
   ["阿里云百炼", "处理既有百炼音色的状态查询和撤销，以及已配置的普通旁白。"],
   ["Vercel Analytics", "默认关闭；当前设备明确允许后，只统计公开内容页面的基础访问。"],
   ["Microsoft Clarity", "当前暂停接入，不加载会话回放脚本；页面保留全局遮罩标记作为未来重新评估时的安全默认。"],
   ["Tawk.to", "只有用户主动打开在线客服后才加载，处理用户在客服窗口中提交的内容。"],
-  ["Resend", "处理主动提交并完成确认的每日灵感邮件订阅与投递。"],
-  ["Upstash / Cloudflare Turnstile", "在启用时用于请求限流、验证码与防滥用校验。"],
 ] as const;
 
 export default function PrivacyPage() {
@@ -98,7 +96,7 @@ export default function PrivacyPage() {
         <article className={styles.principle}>
           <span>3</span>
           <h2>控制不收费</h2>
-          <p>本机清理、云端导出与删除入口不与订阅或生成额度绑定。</p>
+          <p>本机清理、云端导出与删除入口不产生费用，也不占用生成额度。</p>
         </article>
       </div>
 
@@ -110,7 +108,6 @@ export default function PrivacyPage() {
           <a href="#storage">本机与云端</a>
           <a href="#ai">AI 处理</a>
           <a href="#analytics">分析与客服</a>
-          <a href="#sharing">公开分享</a>
           <a href="#providers">服务处理方</a>
           <a href="#controls">导出与删除</a>
         </nav>
@@ -134,7 +131,7 @@ export default function PrivacyPage() {
           <section className={styles.section} id="data">
             <h2>会处理哪些资料</h2>
             <p>
-              实际处理内容取决于你使用的功能。普通创作、成长记录、家庭角色、家庭声音、邮件订阅和公开分享是彼此独立的操作。
+              实际处理内容取决于你使用的功能。普通创作、成长记录、家庭角色和家庭声音是彼此独立的操作。
             </p>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
@@ -199,8 +196,8 @@ export default function PrivacyPage() {
             <h2>分析、防滥用与客服</h2>
             <h3>访问分析</h3>
             <p>
-              访问分析默认关闭。只有当前设备明确允许后，Vercel Analytics 才会记录每日灵感、隐私说明等公开内容页的基础访问；
-              首页创作、成长记录、家庭角色、账户、登录和公开分享页均通过路由白名单与事件 URL 过滤器阻止记录和发送。
+              访问分析默认关闭。只有当前设备明确允许后，Vercel Analytics 才会记录隐私说明等公开内容页的基础访问；
+              首页创作、成长记录、家庭角色、账户和登录页均通过路由白名单与事件 URL 过滤器阻止记录和发送。
               如果已在公开页加载分析脚本后通过站内链接进入敏感页面，脚本文件可能暂时保留到刷新页面，但自动追踪已关闭，敏感页面事件仍会被过滤。
               Microsoft Clarity 会话回放目前暂停接入，不会因为环境变量存在而加载。
             </p>
@@ -211,7 +208,7 @@ export default function PrivacyPage() {
             </div>
             <h3>防滥用</h3>
             <p>
-              免费生成会使用 IP 和浏览器散列标识进行限流，并可在生产环境要求 Cloudflare Turnstile。
+              免费生成会使用 IP 和浏览器散列标识进行限流。
               当前浏览器散列由随机浏览器 ID、User-Agent、语言、屏幕尺寸、色深、时区和 CPU 并发数等信号生成；
               它用于额度和滥用控制，不用于推断孩子性格、能力或兴趣画像。
             </p>
@@ -220,24 +217,6 @@ export default function PrivacyPage() {
               Tawk.to 不会在页面打开时自动加载；只有用户主动打开在线客服后才加载。
               请不要在客服消息中发送儿童真实照片、声音样本、登录链接、访问令牌或其他不必要的私密资料。
             </p>
-          </section>
-
-          <section className={styles.section} id="sharing">
-            <h2>“不被搜索”不等于“私密”</h2>
-            <p>
-              创建公开分享后，StoryBloom 会保存分享所需的标题、孩子名字或昵称、绘本文字和页面图片。
-              分享页设置为不让搜索引擎收录，但任何获得链接的人仍可直接打开、复制和转发。
-            </p>
-            <ul>
-              <li>当前分享链接没有自动到期时间，也不要求接收者登录。</li>
-              <li>匿名分享的删除凭据保存在创建分享的浏览器中；清除本机数据可能同时丢失这项凭据，但不会让已发布链接自动下线。</li>
-              <li>登录后创建的分享可以与账户关联，并在删除云端档案时一并清理。</li>
-              <li>删除分享无法收回他人已经截图、下载或再次转发的副本。</li>
-            </ul>
-            <div className={styles.warning}>
-              <strong>分享前先检查</strong>
-              <p>建议使用昵称，移除学校、住址、固定行程和医疗信息，并把分享链接当作一条可能被继续转发的公开链接。</p>
-            </div>
           </section>
 
           <section className={styles.section} id="providers">
@@ -271,7 +250,7 @@ export default function PrivacyPage() {
               <li>当前设备的普通绘本、成长记录、照片缓存和相关凭据仍可分别查看或清理。</li>
               <li>登录用户可以在“数据与隐私”中导出可读取的云端账户资料和文件，并可删除单个孩子档案或全部云端档案。</li>
               <li>本机清理与云端删除是两项独立操作；退出登录也不会删除任一处资料。</li>
-              <li>这些数据控制入口不收费，也不应被订阅状态或剩余生成次数阻挡。</li>
+              <li>这些数据控制入口不收费，也不应被剩余生成次数阻挡。</li>
             </ul>
             <p>
               StoryBloom 管理范围内的删除不能保证同步删除第三方已经依法或按其配置保留的安全日志，

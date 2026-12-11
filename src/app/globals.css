@@ -848,11 +848,7 @@ body {
   margin-top: 30px;
 }
 
-.minimal-entry-home .minimal-turnstile-wrap {
-  width: 100%;
-}
-
-.minimal-brand-row {
+  .minimal-brand-row {
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -1726,43 +1722,6 @@ body {
 .minimal-entry-message {
   margin: 14px 0 0;
   color: var(--accent-dark);
-}
-
-.minimal-turnstile {
-  min-height: 66px;
-}
-
-.minimal-turnstile-wrap {
-  min-height: 66px;
-  margin-top: 16px;
-  transition: min-height 180ms ease, margin 180ms ease;
-}
-
-.minimal-turnstile-wrap.verified {
-  min-height: 28px;
-  margin-top: 12px;
-}
-
-.minimal-turnstile-wrap.verified .minimal-turnstile {
-  display: none;
-}
-
-.minimal-turnstile-ok {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #6f7f65;
-  font-size: 0.76rem;
-  font-weight: 700;
-}
-
-.minimal-turnstile-ok > span {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: 50%;
-  background: #e5eddf;
 }
 
 .minimal-subscribe {
@@ -3904,22 +3863,6 @@ img {
   pointer-events: none;
   transform: translateX(-50%);
   animation: toast-drop 180ms ease-out;
-}
-
-.turnstile-block {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-
-.turnstile-widget {
-  min-height: 65px;
-}
-
-.turnstile-error {
-  margin: 0;
-  color: #8d2e18;
-  font-size: 0.92rem;
 }
 
 .submit-btn,

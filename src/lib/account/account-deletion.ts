@@ -164,10 +164,6 @@ type FamilyCharacterVoiceRow = {
   provider_voice_ids_before_attempt: string[] | null;
 };
 
-type SharedStoryRow = {
-  share_id: string;
-};
-
 type DeletionSnapshot = {
   counts: Record<string, number>;
   savedStories: SavedStoryRow[];
@@ -178,7 +174,6 @@ type DeletionSnapshot = {
   familyCharacters: FamilyCharacterRow[];
   familyCharacterVoices: FamilyCharacterVoiceRow[];
   familyCharacterVoicesAvailable: boolean;
-  sharedStories: SharedStoryRow[];
 };
 
 export class AccountDeletionInputError extends Error {
@@ -460,11 +455,7 @@ async function selectRows<T>(
       if (typeof query.order === "function") {
         query = query.order(
           options.orderColumn ||
-            (table === "shared_stories"
-              ? "share_id"
-              : table === "account_settings"
-                ? "user_id"
-                : "id"),
+            (table === "account_settings" ? "user_id" : "id"),
           { ascending: true },
         );
       }
@@ -700,7 +691,6 @@ async function discoverChildSnapshot(
     familyCharacters: [],
     familyCharacterVoices: [],
     familyCharacterVoicesAvailable: true,
-    sharedStories: [],
   };
 }
 
@@ -754,15 +744,6 @@ async function discoverCloudSnapshot(
     [["eq", "user_id", userId]],
     { optionalTable: true },
   );
-  const sharedStories = (
-    await selectRows<SharedStoryRow>(
-      client,
-      "shared_stories",
-      "share_id",
-      [["eq", "owner_user_id", userId]],
-    )
-  ).rows;
-
   const countTables = [
     "account_settings",
     "child_profiles",
@@ -775,7 +756,6 @@ async function discoverCloudSnapshot(
     saved_story_assets: storyAssetsResult.rows.length,
     family_characters: familyCharacters.length,
     family_character_voices: familyCharacterVoicesResult.rows.length,
-    shared_stories: sharedStories.length,
   };
   for (const table of countTables) {
     const result = await selectRows<{ id?: string; user_id?: string }>(
@@ -797,7 +777,6 @@ async function discoverCloudSnapshot(
     familyCharacters,
     familyCharacterVoices: familyCharacterVoicesResult.rows,
     familyCharacterVoicesAvailable: familyCharacterVoicesResult.available,
-    sharedStories,
   };
 }
 
@@ -1224,20 +1203,6 @@ async function cloudBucketPaths(
   return listStoragePathsRecursively(client.storage.from(bucketName), userId);
 }
 
-async function sharedStoryStoragePaths(
-  client: AccountDeletionAdminClient,
-  snapshot: DeletionSnapshot,
-) {
-  const bucket = client.storage.from("story-shares");
-  const paths = new Set<string>();
-  for (const share of snapshot.sharedStories) {
-    (await listStoragePathsRecursively(bucket, share.share_id)).forEach((path) =>
-      paths.add(path),
-    );
-  }
-  return Array.from(paths);
-}
-
 function createInitialReport(
   request: AccountDeletionRequest,
   now: () => Date,
@@ -1388,21 +1353,6 @@ async function executeCloudDeletion(
     userId,
     report.requestId,
   );
-  const customBooks = await selectRows<{ id: string; quota_state: string }>(
-    client, "custom_book_jobs", "id,quota_state", [["eq", "user_id", userId]],
-    { optionalTable: true },
-  );
-  if (customBooks.rows.some((job) => job.quota_state === "reserved")) {
-    report.steps.push({
-      ...createStep("database.custom_book_jobs", "database", customBooks.rows.length),
-      status: "failed",
-      error: { code: "custom-book-in-progress", message: "请先完成或取消定制工作台中进行的绘本，再删除云端数据。", retryable: true },
-    });
-    if (voiceDeletionLockAcquired) {
-      await releaseAccountVoiceDeletionLock(client, userId, report.requestId);
-    }
-    return;
-  }
   const snapshot = await discoverCloudSnapshot(client, userId);
   report.steps.push({
     ...createStep("discover.cloud", "discovery"),
@@ -1446,12 +1396,10 @@ async function executeCloudDeletion(
       "storage.growth-record-photos",
       "storage.family-photos",
       "storage.family-voice-samples",
-      "storage.story-shares",
     ].forEach((key) =>
       addSkippedStep(report, key, "storage", 0, "blocked_by_provider_error"),
     );
     [
-      ["database.shared_stories", snapshot.counts.shared_stories],
       ["database.growth_record_photos", snapshot.counts.growth_record_photos],
       ["database.growth_records", snapshot.counts.growth_records],
       ["database.saved_story_assets", snapshot.counts.saved_story_assets],
@@ -1484,7 +1432,6 @@ async function executeCloudDeletion(
   }
 
   const storageSucceeded = [
-    await executeStorageStep(report, client, {key:"storage.custom-books",bucket:"custom-books",paths:()=>cloudBucketPaths(client,"custom-books",userId),optionalBucket:true}),
     await executeStorageStep(report, client, {
       key: "storage.story-archive",
       bucket: "story-archive",
@@ -1506,22 +1453,9 @@ async function executeCloudDeletion(
       paths: () => cloudBucketPaths(client, "family-voice-samples", userId),
       optionalBucket: true,
     }),
-    await executeStorageStep(report, client, {
-      key: "storage.story-shares",
-      bucket: "story-shares",
-      paths: () => sharedStoryStoragePaths(client, snapshot),
-    }),
   ].every(Boolean);
 
   const databasePlan = [
-    {key:"database.custom_book_jobs",table:"custom_book_jobs",discovered:customBooks.rows.length,ids:customBooks.rows.map(job=>job.id),filters:[["eq","user_id",userId]] as Array<["eq"|"in",string,unknown]>,optionalTable:true},
-    {
-      key: "database.shared_stories",
-      table: "shared_stories",
-      discovered: snapshot.counts.shared_stories,
-      selectColumn: "share_id",
-      filters: [["eq", "owner_user_id", userId]] as Array<["eq" | "in", string, unknown]>,
-    },
     {
       key: "database.growth_record_photos",
       table: "growth_record_photos",

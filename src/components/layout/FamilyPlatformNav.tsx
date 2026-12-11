@@ -4,14 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarDots, House, MagicWand } from "@phosphor-icons/react";
 
-function isReaderDetail(pathname: string) {
-  return pathname.startsWith("/s/");
-}
-
 export default function FamilyPlatformNav() {
   const pathname = usePathname();
   if (
-    isReaderDetail(pathname) ||
     pathname.startsWith("/auth/") ||
     pathname === "/login"
   ) {

@@ -12,9 +12,7 @@ export type ProductionReadinessIssueCode =
   | "invalid_supabase_url"
   | "supabase_url_https_required"
   | "supabase_public_key_required"
-  | "turnstile_required"
-  | "turnstile_pair_incomplete"
-  | "shared_persistence_required"
+    | "shared_persistence_required"
   | "shared_persistence_pair_incomplete"
   | "shared_persistence_mixed_pairs"
   | "shared_persistence_multiple_backends"
@@ -108,8 +106,6 @@ export const PRODUCTION_READINESS_ENV_NAMES = [
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
   "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
   "SUPABASE_SERVICE_ROLE_KEY",
-  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
-  "TURNSTILE_SECRET_KEY",
   "UPSTASH_REDIS_REST_URL",
   "UPSTASH_REDIS_REST_TOKEN",
   "KV_REST_API_URL",
@@ -136,11 +132,6 @@ const UPSTASH_PERSISTENCE_PAIR = [
 const KV_PERSISTENCE_PAIR = [
   "KV_REST_API_URL",
   "KV_REST_API_TOKEN",
-] as const;
-
-const TURNSTILE_PAIR = [
-  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
-  "TURNSTILE_SECRET_KEY",
 ] as const;
 
 const SUPABASE_PUBLIC_KEY_ALTERNATIVES = [
@@ -175,11 +166,6 @@ export const PRODUCTION_READINESS_PROFILE = {
     },
   ],
   paired: [
-    {
-      name: "turnstile",
-      variables: TURNSTILE_PAIR,
-      required: true,
-    },
     {
       name: "upstash-shared-persistence",
       variables: UPSTASH_PERSISTENCE_PAIR,
@@ -315,23 +301,11 @@ export const PRODUCTION_READINESS_PROFILE = {
     "BAILIAN_VOICE_CLONING_TIMEOUT_MS",
     "FAMILY_VOICE_ENROLLMENT_RATE_LIMIT_PER_HOUR",
     "FAMILY_VOICE_SAMPLE_READ_RETRY_MS",
-    "RESEND_API_KEY",
-    "RESEND_FROM_EMAIL",
-    "RESEND_REPLY_TO_EMAIL",
-    "RESEND_TOPIC_ID",
-    "RESEND_WEBHOOK_SECRET",
-    "NEWSLETTER_CONSENT_VERSION",
-    "NEWSLETTER_ACTION_SECRET",
-    "NEWSLETTER_SEND_CONCURRENCY",
-    "NEWSLETTER_TEXT_TIMEOUT_MS",
-    "CRON_SECRET",
     "FREE_GENERATION_DAILY_LIMIT",
     "NEXT_PUBLIC_FREE_GENERATION_DAILY_LIMIT",
     "ILLUSTRATION_RATE_LIMIT_PER_STORY",
     "NEXT_PUBLIC_STORY_VIDEO_ENABLED",
     "NEXT_PUBLIC_REMOTION_LICENSE_KEY",
-    "NEXT_PUBLIC_XIAOHONGSHU_ORDER_URL",
-    "NEXT_PUBLIC_XIANYU_ORDER_URL",
     "NEXT_PUBLIC_TAWK_PROPERTY_ID",
     "NEXT_PUBLIC_TAWK_WIDGET_ID",
   ],
@@ -439,30 +413,6 @@ function checkSupabaseBaseline(
       code: "supabase_url_https_required",
       severity: "error",
       message: "NEXT_PUBLIC_SUPABASE_URL must use HTTPS in production.",
-    });
-  }
-}
-
-function checkTurnstilePair(
-  environment: ProductionEnvironment,
-  issues: ProductionReadinessIssue[],
-) {
-  const state = pairState(environment, TURNSTILE_PAIR);
-  if (!state.any) {
-    issues.push({
-      code: "turnstile_required",
-      severity: "error",
-      message:
-        "Production requires NEXT_PUBLIC_TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY.",
-    });
-    return;
-  }
-  if (!state.complete) {
-    issues.push({
-      code: "turnstile_pair_incomplete",
-      severity: "error",
-      message:
-        "NEXT_PUBLIC_TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be configured together.",
     });
   }
 }
@@ -710,7 +660,6 @@ export function evaluateProductionReadiness(
 
   checkApplicationUrl(environment, issues);
   checkSupabaseBaseline(environment, issues);
-  checkTurnstilePair(environment, issues);
   checkSharedPersistence(environment, issues);
   checkProductionAssets(environment, issues);
   checkProductionJobs(environment, issues);

@@ -399,10 +399,6 @@ export function buildAccountExportEntries(
       ),
     },
     {
-      name: "stories/shared.json",
-      data: json(snapshot.sharedStories),
-    },
-    {
       name: "growth-records/index.json",
       data: json(
         snapshot.growthRecords.map((row) => ({

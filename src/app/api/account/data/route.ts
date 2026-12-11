@@ -6,7 +6,7 @@ import {
   parseAccountDeletionRequest,
   type AccountDeletionAdminClient,
 } from "@/lib/account/account-deletion";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   AuthenticationError,
   requireAuthenticatedUser,

@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/cron/daily-inspiration",
-      "schedule": "0 0 * * *"
-    }
-  ]
-}

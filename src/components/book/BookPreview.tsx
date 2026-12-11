@@ -12,7 +12,6 @@ import {
 import SampleStoryImage from "@/components/book/SampleStoryImage";
 import NarrationToolbar from "@/components/book/NarrationToolbar";
 import LibraryBookExperience from "@/components/library/LibraryBookExperience";
-import ShareLinkPanel from "@/components/book/ShareLinkPanel";
 import SocialShareDialog, {
   type SocialSharePreviewPage,
 } from "@/components/book/SocialShareDialog";
@@ -1281,7 +1280,6 @@ export default function BookPreview({
           </div>
         ) : null}
         {shareError ? <div className="tool-error">{shareError}</div> : null}
-        {variant === "own" ? <ShareLinkPanel result={result} /> : null}
       </section> : null}
 
       {canRegenerateImages && sampleBooks.length > 0 && onOpenSample ? (

@@ -7,7 +7,7 @@ import {
   summarizeCloudGrowthArchive,
   updateCloudGrowthRetention,
 } from "@/lib/account/cloud-growth-archive";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   AuthenticationError,
   requireAuthenticatedUser,

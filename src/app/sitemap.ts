@@ -4,7 +4,7 @@ import { toAbsoluteAppUrl } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
-    ...["/", "/about", "/inspiration"].flatMap((path) => bilingualSitemapEntries(path)),
+    ...["/", "/about"].flatMap((path) => bilingualSitemapEntries(path)),
     ...[
       "/custom",
       "/privacy",

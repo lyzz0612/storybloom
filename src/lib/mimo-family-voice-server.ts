@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   FAMILY_VOICE_SAMPLE_BUCKET,
   FAMILY_VOICE_TARGET_MODEL,

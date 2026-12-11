@@ -65,7 +65,6 @@ export interface AccountDataSnapshot {
   storyAssets: AccountDataRow[];
   growthRecords: AccountDataRow[];
   growthRecordPhotos: AccountDataRow[];
-  sharedStories: AccountDataRow[];
   storageObjects: AccountStorageObject[];
   storageIssues: AccountStorageIssue[];
 }
@@ -618,7 +617,7 @@ export async function readAccountData(
   user: User,
 ): Promise<AccountDataSnapshot> {
   const userId = user.id;
-  const [familyProfile, accountSettings, children, characters, voices, stories, storyAssets, growthRecords, growthRecordPhotos, sharedStories] =
+  const [familyProfile, accountSettings, children, characters, voices, stories, storyAssets, growthRecords, growthRecordPhotos] =
     await Promise.all([
       readOptionalSingle(supabase, "family_profiles", "user_id", userId),
       readOptionalSingle(supabase, "account_settings", "user_id", userId),
@@ -634,13 +633,6 @@ export async function readAccountData(
       readOptionalOwnedRows(supabase, "saved_story_assets", "user_id", userId),
       readOwnedRows(supabase, "growth_records", "user_id", userId),
       readOwnedRows(supabase, "growth_record_photos", "user_id", userId),
-      readOptionalOwnedRows(
-        supabase,
-        "shared_stories",
-        "owner_user_id",
-        userId,
-        { select: "share_id,story,owner_user_id,created_at", orderColumn: "share_id" },
-      ),
     ]);
 
   const references = buildStorageReferences(
@@ -676,7 +668,6 @@ export async function readAccountData(
     storyAssets,
     growthRecords,
     growthRecordPhotos,
-    sharedStories,
     storageObjects: inventory.objects,
     storageIssues: inventory.issues,
   };

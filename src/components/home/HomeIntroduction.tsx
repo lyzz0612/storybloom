@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { localizedPath, type SiteLocale } from "@/lib/seo";
+import { type SiteLocale } from "@/lib/seo";
 import { isFamilyVoiceCloningEnabled } from "@/lib/family-voice";
 import styles from "./HomeIntroduction.module.css";
 
@@ -24,16 +24,15 @@ export default function HomeIntroduction({ locale = "zh" }: { locale?: SiteLocal
       <section>
         <h3>{en ? "Look before you create" : "先看一本完整示例"}</h3>
         <p>{en ? "Open a finished sample story on this page to see the page structure, bilingual text and illustration style before making your own." : "首页上的示例绘本可以直接翻开，先看看一页页的图文结构、中英双语正文和插画风格，再开始自己的创作。"}</p>
-        <p>{en ? "Looking for a keepsake? Explore graduation, Children's Day and birthday picture-book gifts, or use a daily story idea to begin your next book." : "想为幼儿园毕业、六一或生日准备一份心意，可以翻阅礼物绘本样书；还没想到创作主题时，每日灵感会提供具体的故事开头和亲子提问。"}</p>
+        <p>{en ? "Looking for a keepsake? Explore graduation, Children's Day and birthday picture-book gifts to begin your next book." : "想为幼儿园毕业、六一或生日准备一份心意，可以翻阅礼物绘本样书。"}</p>
         <nav className={styles.links} aria-label={en ? "Explore StoryBloom" : "探索 StoryBloom"}>
           <Link href="/gifts">{en ? "Picture-book gifts →" : "挑选礼物绘本 →"}</Link>
-          <Link href={localizedPath("/inspiration", locale)}>{en ? "Daily story ideas →" : "寻找每日灵感 →"}</Link>
         </nav>
       </section>
     </div>
     <section className={styles.faq} aria-labelledby="home-faq-title">
       <h3 id="home-faq-title">{en ? "Before your first story" : "开始之前，你可能想知道"}</h3>
-      <details><summary>{en ? "Can I read without creating an account?" : "需要登录才能阅读吗？"}</summary><p>{en ? "Sample books on this page and daily story ideas are readable without signing in." : "首页示例绘本与每日灵感都可以直接阅读。"}</p></details>
+      <details><summary>{en ? "Can I read without creating an account?" : "需要登录才能阅读吗？"}</summary><p>{en ? "Sample books on this page are readable without signing in." : "首页示例绘本可以直接阅读。"}</p></details>
       <details>
         <summary>{en ? "Can a cloned family voice narrate my storybook?" : "家人声音克隆可以用来做什么？"}</summary>
         {isFamilyVoiceCloningEnabled() ? (

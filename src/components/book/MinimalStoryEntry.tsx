@@ -1,6 +1,5 @@
 "use client";
 
-import Script from "next/script";
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -78,23 +77,6 @@ import {
 
 type AppLocale = "zh" | "en";
 
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (
-        container: HTMLElement,
-        options: {
-          sitekey: string;
-          callback: (token: string) => void;
-          "expired-callback": () => void;
-          "error-callback": () => void;
-        }
-      ) => string;
-      remove: (widgetId: string) => void;
-      reset: (widgetId: string) => void;
-    };
-  }
-}
 
 interface Props {
   locale: AppLocale;
@@ -129,7 +111,7 @@ type IdentityAnchorPreview = {
   referenceType: "canonical" | "source" | "text";
 };
 
-const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+
 const DAILY_IDEA_QUERY_KEY = "idea";
 const CONTINUATION_QUERY_KEY = "continue";
 const PENDING_IDENTITY_KEY = "storybloom:minimal-identity-draft";
@@ -229,15 +211,6 @@ const COPY = {
     generating: "正在种下故事…",
     hint: (remaining: number, limit: number) => `今日剩余 ${remaining} / ${limit} 本`,
     empty: "先写下一句话",
-    verify: "完成人机验证后即可生成",
-    emailPlaceholder: "你的邮箱",
-    subscribe: "订阅每日绘本灵感",
-    subscribeShort: "每日灵感",
-    subscribing: "正在发送确认邮件…",
-    subscribed: "确认邮件已发送，请到邮箱完成订阅。",
-    alreadySubscribed: "这个邮箱已经订阅。",
-    subscribeError: "暂时无法订阅，请稍后再试。",
-    privacy: "仅发送绘本灵感与重要更新，可随时退订。",
     familyTitle: "这次谁来当主角？",
     familyTool: "故事主角",
     familyEmpty: "添加孩子和家人的形象，让故事真正属于你们",
@@ -351,15 +324,6 @@ const COPY = {
     generating: "Growing your story…",
     hint: (remaining: number, limit: number) => `${remaining} / ${limit} books left today`,
     empty: "Write one sentence first",
-    verify: "Complete verification to generate",
-    emailPlaceholder: "Your email",
-    subscribe: "Get a daily story idea",
-    subscribeShort: "Daily ideas",
-    subscribing: "Sending confirmation…",
-    subscribed: "Confirmation sent. Check your inbox to finish subscribing.",
-    alreadySubscribed: "This email is already subscribed.",
-    subscribeError: "Subscription is temporarily unavailable.",
-    privacy: "Only thoughtful story ideas and important updates. Unsubscribe anytime.",
     familyTitle: "Who is in this story?",
     familyTool: "Story characters",
     familyEmpty: "Add family characters to make every story truly yours",
@@ -484,16 +448,8 @@ export default function MinimalStoryEntry({
   const [ideaFocused, setIdeaFocused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [turnstileLoaded, setTurnstileLoaded] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState("");
-  const [turnstileEnabled, setTurnstileEnabled] = useState(false);
-  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+
   const growthDetailsRef = useRef<HTMLDetailsElement | null>(null);
-  const widgetIdRef = useRef<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [subscriptionStatus, setSubscriptionStatus] = useState<
-    "idle" | "loading" | "sent" | "confirmed" | "error"
-  >("idle");
   const [familyChoices, setFamilyChoices] = useState<FamilyChoice[]>([]);
   const [familyUrls, setFamilyUrls] = useState<Record<string, string>>({});
   const [selectedFamilyIds, setSelectedFamilyIds] = useState<string[]>(
@@ -663,45 +619,6 @@ export default function MinimalStoryEntry({
     }
   }, [homeHero, initialGrowthVersion]);
 
-  useEffect(() => {
-    if (!TURNSTILE_SITE_KEY) {
-      setTurnstileEnabled(false);
-      return;
-    }
-    setTurnstileEnabled(true);
-  }, []);
-
-  useEffect(() => {
-    if (turnstileEnabled && window.turnstile) {
-      setTurnstileLoaded(true);
-    }
-  }, [turnstileEnabled]);
-
-  useEffect(() => {
-    if (
-      !turnstileEnabled ||
-      !turnstileLoaded ||
-      !window.turnstile ||
-      !turnstileContainerRef.current ||
-      widgetIdRef.current
-    ) {
-      return;
-    }
-
-    widgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
-      sitekey: TURNSTILE_SITE_KEY,
-      callback: setTurnstileToken,
-      "expired-callback": () => setTurnstileToken(""),
-      "error-callback": () => setTurnstileToken(""),
-    });
-
-    return () => {
-      if (widgetIdRef.current && window.turnstile) {
-        window.turnstile.remove(widgetIdRef.current);
-        widgetIdRef.current = null;
-      }
-    };
-  }, [turnstileEnabled, turnstileLoaded]);
 
   useEffect(() => {
     let active = true;
@@ -1090,14 +1007,7 @@ export default function MinimalStoryEntry({
     childName: string,
     protagonist?: FamilyChoice,
   ) {
-    if (turnstileEnabled && !turnstileToken) {
-      setIdentityError(
-        locale === "zh"
-          ? "登录后请先关闭弹窗完成安全验证，再重新点击生成。人物信息已经保留。"
-          : "Close this dialog, complete the security check, then create again. Your character details are saved.",
-      );
-      return;
-    }
+
     const protagonistId = protagonist?.id;
     const availableSelectedFamilyIds = selectedFamilyIds.filter((id) =>
       familyChoices.some((choice) => choice.id === id),
@@ -1140,7 +1050,7 @@ export default function MinimalStoryEntry({
         language: locale === "zh" ? "zh-en" : "en-zh",
         familyCharacterIds: nextFamilyIds.length > 0 ? nextFamilyIds : undefined,
         supabaseAccessToken: familyAccessToken || undefined,
-        turnstileToken: turnstileEnabled ? turnstileToken : undefined,
+
         growthRecordDraft,
         ...(growthEnabled && initialGrowthVersion
           ? { targetMomentId: initialGrowthVersion.targetMomentId }
@@ -1152,10 +1062,6 @@ export default function MinimalStoryEntry({
       window.localStorage.removeItem(PENDING_IDENTITY_KEY);
     } finally {
       setSubmitting(false);
-      if (widgetIdRef.current && window.turnstile) {
-        window.turnstile.reset(widgetIdRef.current);
-        setTurnstileToken("");
-      }
     }
   }
 
@@ -1201,10 +1107,7 @@ export default function MinimalStoryEntry({
       setMessage(text.empty);
       return;
     }
-    if (turnstileEnabled && !turnstileToken) {
-      setMessage(text.verify);
-      return;
-    }
+
     if (remainingFreeGenerations <= 0) return;
     if (homeHero) {
       const analysis = analyzeStoryProtagonist(storyIdea, locale);
@@ -1347,42 +1250,6 @@ export default function MinimalStoryEntry({
     }
   }
 
-  async function handleSubscribe(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!email.trim()) {
-      return;
-    }
-
-    setSubscriptionStatus("loading");
-    try {
-      const response = await fetch("/api/newsletter/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim(),
-          locale: locale === "zh" ? "zh-CN" : "en",
-          source: "minimal-home",
-          marketingConsent: true,
-        }),
-      });
-      const data = (await response.json().catch(() => ({}))) as { status?: string };
-      if (!response.ok) {
-        throw new Error("subscribe_failed");
-      }
-      setSubscriptionStatus(data.status === "confirmed" ? "confirmed" : "sent");
-    } catch {
-      setSubscriptionStatus("error");
-    }
-  }
-
-  const subscriptionMessage =
-    subscriptionStatus === "sent"
-      ? text.subscribed
-      : subscriptionStatus === "confirmed"
-        ? text.alreadySubscribed
-        : subscriptionStatus === "error"
-          ? text.subscribeError
-          : null;
   const selectedGrowthChild = familyChoices.find(
     (choice) => selectedFamilyIds.includes(choice.id) && isChildRelationship(choice.relationship),
   );
@@ -1426,14 +1293,6 @@ export default function MinimalStoryEntry({
       className={`minimal-entry${homeHero ? " minimal-entry-home" : ""}`}
       aria-labelledby="minimal-entry-title"
     >
-      {turnstileEnabled ? (
-        <Script
-          src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-          strategy="afterInteractive"
-          onLoad={() => setTurnstileLoaded(true)}
-          onReady={() => setTurnstileLoaded(true)}
-        />
-      ) : null}
 
       {homeHero ? null : (
         <>
@@ -1975,41 +1834,9 @@ export default function MinimalStoryEntry({
           {text.hint(remainingFreeGenerations, freeGenerationLimit)}
         </p>
         <span className="minimal-tools-separator" aria-hidden="true" />
-
-        <details className="minimal-tool minimal-subscribe-tool" name="minimal-tools">
-          <summary>{text.subscribeShort}</summary>
-          <div className="minimal-tool-panel minimal-subscribe-panel">
-            <form className="minimal-subscribe" onSubmit={handleSubscribe}>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder={text.emailPlaceholder}
-                required
-                maxLength={254}
-                aria-label={text.emailPlaceholder}
-              />
-              <button type="submit" disabled={subscriptionStatus === "loading"}>
-                {subscriptionStatus === "loading" ? text.subscribing : text.subscribe}
-              </button>
-            </form>
-            <p className="minimal-subscribe-note">{subscriptionMessage || text.privacy}</p>
-          </div>
-        </details>
         </div>
       ) : null}
 
-      {turnstileEnabled ? (
-        <div className={`minimal-turnstile-wrap${turnstileToken ? " verified" : ""}`}>
-          <div className="minimal-turnstile" ref={turnstileContainerRef} />
-          {turnstileToken ? (
-            <span className="minimal-turnstile-ok">
-              <span aria-hidden="true">✓</span>
-              {locale === "zh" ? "已通过安全验证" : "Security check passed"}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
 
       {identityOpen ? (
         <div

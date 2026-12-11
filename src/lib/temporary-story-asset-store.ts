@@ -5,7 +5,7 @@ import { constants as fsConstants, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Redis } from "@upstash/redis";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { logGenerationEvent } from "@/lib/generation-observability";
 import { resolveTemporaryStoryAssetBackendConfiguration } from "@/lib/temporary-story-asset-config";
 

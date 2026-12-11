@@ -10,7 +10,6 @@ import {
   CloudArrowDown,
   DeviceMobile,
   PencilSimple,
-  ShareNetwork,
   Trash,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
@@ -24,13 +23,6 @@ import {
   READING_PROGRESS_CHANGED_EVENT,
   type ReadingProgressRecord,
 } from "@/lib/reading-progress";
-import {
-  listOwnedShareSummaries,
-  isStoredShareExpired,
-  readStoredShares,
-  revokeSharesBeforeStoryDeletion,
-  SHARE_LINKS_CHANGED_EVENT,
-} from "@/lib/client-share-management";
 import {
   getStoryVisibility,
   mergeStoryCopies,
@@ -82,7 +74,6 @@ function StoryCard({
   paired,
   disabled,
   busyAction,
-  shared,
   readingProgress,
   onOpen,
   onRename,
@@ -94,7 +85,6 @@ function StoryCard({
   paired: boolean;
   disabled: boolean;
   busyAction: string;
-  shared: boolean;
   readingProgress?: ReadingProgressRecord;
   onOpen: () => void;
   onRename: () => void;
@@ -145,7 +135,6 @@ function StoryCard({
         {story.result.input.protagonistFamilyCharacterId ? (
           <strong>家庭角色系列</strong>
         ) : null}
-        {shared ? <strong><ShareNetwork /> 已创建分享</strong> : null}
         {paired ? <strong>当前设备与云端都有副本</strong> : null}
       </div>
 
@@ -249,7 +238,6 @@ function LegacyDeviceCloudStoryLibrary() {
   const [cloudError, setCloudError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyAction, setBusyAction] = useState("");
-  const [sharedStoryIds, setSharedStoryIds] = useState<Set<string>>(new Set());
   const [readingProgress, setReadingProgress] = useState<
     Map<string, ReadingProgressRecord>
   >(new Map());
@@ -280,15 +268,11 @@ function LegacyDeviceCloudStoryLibrary() {
       userId && supabase
         ? createCloudStoryRepository(supabase, userId).list()
         : Promise.resolve([]);
-    const shareTask = session?.access_token
-      ? listOwnedShareSummaries(session.access_token)
-      : Promise.resolve([]);
     const progressTask = listReadingProgress();
-    const [localResult, cloudResult, shareResult, progressResult] =
+    const [localResult, cloudResult, progressResult] =
       await Promise.allSettled([
         localTask,
         cloudTask,
-        shareTask,
         progressTask,
       ]);
 
@@ -301,21 +285,6 @@ function LegacyDeviceCloudStoryLibrary() {
     }
     setLocalLoading(false);
 
-    const localSharedIds = Object.entries(readStoredShares()).flatMap(
-      ([storyId, share]) => (isStoredShareExpired(share) ? [] : [storyId]),
-    );
-    const ownedSharedIds =
-      shareResult.status === "fulfilled"
-        ? shareResult.value.flatMap((share) =>
-            share.clientStoryId &&
-            !share.revokedAt &&
-            (!share.expiresAt ||
-              new Date(share.expiresAt).getTime() > Date.now())
-              ? [share.clientStoryId]
-              : [],
-          )
-        : [];
-    setSharedStoryIds(new Set([...localSharedIds, ...ownedSharedIds]));
     if (progressResult.status === "fulfilled") {
       setReadingProgress(
         new Map(
@@ -352,12 +321,10 @@ function LegacyDeviceCloudStoryLibrary() {
     const refreshProgress = () => void refreshReadingProgress();
     refresh();
     window.addEventListener("focus", refresh);
-    window.addEventListener(SHARE_LINKS_CHANGED_EVENT, refresh);
     window.addEventListener(READING_PROGRESS_CHANGED_EVENT, refreshProgress);
     return () => {
       requestIdRef.current += 1;
       window.removeEventListener("focus", refresh);
-      window.removeEventListener(SHARE_LINKS_CHANGED_EVENT, refresh);
       window.removeEventListener(
         READING_PROGRESS_CHANGED_EVENT,
         refreshProgress,
@@ -429,19 +396,13 @@ function LegacyDeviceCloudStoryLibrary() {
     }
   }
 
-  async function handleDeleteLocal(story: SavedStory, revokeShares: boolean) {
+  async function handleDeleteLocal(story: SavedStory) {
     if (!window.confirm(`仅删除当前设备里的《${story.result.coverTitle}》吗？`)) {
       return;
     }
     setBusyAction(`delete:local:${story.clientStoryId}`);
     setActionError("");
     try {
-      if (revokeShares) {
-        await revokeSharesBeforeStoryDeletion({
-          storyId: story.clientStoryId,
-          accessToken: session?.access_token,
-        });
-      }
       await localStoryRepository.remove(story.clientStoryId);
       await loadStories();
     } catch {
@@ -451,7 +412,7 @@ function LegacyDeviceCloudStoryLibrary() {
     }
   }
 
-  async function handleDeleteCloud(story: SavedStory, revokeShares: boolean) {
+  async function handleDeleteCloud(story: SavedStory) {
     if (!userId || !supabase) return;
     if (!window.confirm(`仅删除云端账户里的《${story.result.coverTitle}》吗？`)) {
       return;
@@ -459,12 +420,6 @@ function LegacyDeviceCloudStoryLibrary() {
     setBusyAction(`delete:cloud:${story.clientStoryId}`);
     setActionError("");
     try {
-      if (revokeShares) {
-        await revokeSharesBeforeStoryDeletion({
-          storyId: story.clientStoryId,
-          accessToken: session?.access_token,
-        });
-      }
       await createCloudStoryRepository(supabase, userId).remove(story.id);
       await loadStories();
     } catch {
@@ -488,10 +443,6 @@ function LegacyDeviceCloudStoryLibrary() {
     setBusyAction(`delete-all:${row.clientStoryId}`);
     setActionError("");
     try {
-      await revokeSharesBeforeStoryDeletion({
-        storyId: row.clientStoryId,
-        accessToken: session?.access_token,
-      });
       // Delete the cloud copy first so a network failure leaves the reliable
       // local copy untouched.
       await createCloudStoryRepository(supabase, userId).remove(row.cloud.id);
@@ -594,13 +545,12 @@ function LegacyDeviceCloudStoryLibrary() {
                       story={row.local}
                       source="local"
                       paired={paired}
-                      shared={sharedStoryIds.has(row.clientStoryId)}
                       readingProgress={readingProgress.get(row.clientStoryId)}
                       disabled={actionsDisabled}
                       busyAction={busyAction}
                       onOpen={() => handleOpenLocal(row.local!)}
                       onRename={() => void handleRename(row.local!, "local")}
-                      onDelete={() => void handleDeleteLocal(row.local!, !paired)}
+                      onDelete={() => void handleDeleteLocal(row.local!)}
                       onDeleteAll={
                         paired ? () => void handleDeleteAll(row) : undefined
                       }
@@ -622,13 +572,12 @@ function LegacyDeviceCloudStoryLibrary() {
                       story={row.cloud}
                       source="cloud"
                       paired={paired}
-                      shared={sharedStoryIds.has(row.clientStoryId)}
                       readingProgress={readingProgress.get(row.clientStoryId)}
                       disabled={actionsDisabled}
                       busyAction={busyAction}
                       onOpen={() => void handleOpenCloud(row.cloud!)}
                       onRename={() => void handleRename(row.cloud!, "cloud")}
-                      onDelete={() => void handleDeleteCloud(row.cloud!, !paired)}
+                      onDelete={() => void handleDeleteCloud(row.cloud!)}
                     />
                   ) : (
                     <MissingCopy

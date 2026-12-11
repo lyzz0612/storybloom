@@ -1,6 +1,6 @@
 "use client";
 
-import Script from "next/script";
+
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle, SpinnerGap, UploadSimple } from "@phosphor-icons/react";
@@ -8,27 +8,10 @@ import { preparePrivateImage } from "@/lib/client-images";
 import type { AgeGroup, IllustrationStyle, Language, StoryTheme } from "@/types";
 
 type AppLocale = "zh" | "en";
-type TurnstileMode = "checking" | "enabled" | "disabled";
+
 type FormMode = "quick" | "custom";
 type CharacterUploadStatus = "idle" | "analyzing" | "ready" | "error";
 
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (
-        container: HTMLElement,
-        options: {
-          sitekey: string;
-          callback: (token: string) => void;
-          "expired-callback": () => void;
-          "error-callback": () => void;
-        }
-      ) => string;
-      remove: (widgetId: string) => void;
-      reset: (widgetId: string) => void;
-    };
-  }
-}
 
 interface Props {
   locale: AppLocale;
@@ -44,8 +27,6 @@ const FORM_COPY = {
     customMode: "自定义模式",
     quickHint: "只输入名字，系统会自动搭配主角、年龄段、主题和插画风格。",
     nameRequiredToast: "先输入孩子的名字",
-    disabledVerificationHint: "完成人机验证后就可以生成。",
-    disabledCheckingHint: "正在检查人机验证环境，请稍候。",
     childName: "孩子的名字",
     childNamePlaceholder: "例如：小满 / Emma",
     characterTitle: "主角形象",
@@ -92,9 +73,7 @@ const FORM_COPY = {
       `每天 ${limit} 次免费生成，当前浏览器今日还剩 ${remaining} 次。`,
     submitImageNote:
       "免费版会尝试多种 AI 生图模型，适合快速预览故事效果；不同页面的人物细节可能略有差异。",
-    turnstileExpired: "人机验证已过期，请重新验证。",
-    turnstileFailed: "人机验证加载失败，请刷新后重试。",
-    turnstileRequired: "请先完成人机验证。",
+
   },
   en: {
     modeLabel: "Generation mode",
@@ -102,8 +81,6 @@ const FORM_COPY = {
     customMode: "Custom",
     quickHint: "Enter a name only. StoryBloom will match the character, age, theme, and illustration style.",
     nameRequiredToast: "Enter the child's name first",
-    disabledVerificationHint: "Complete human verification to generate.",
-    disabledCheckingHint: "Checking human verification. Please wait.",
     childName: "Child name",
     childNamePlaceholder: "Example: Emma / Lucas",
     characterTitle: "Main character",
@@ -150,9 +127,7 @@ const FORM_COPY = {
       `${limit} free generations per day. This browser has ${remaining} left today.`,
     submitImageNote:
       "The free version tries multiple AI image models for fast previews; minor character details may vary between pages.",
-    turnstileExpired: "Human verification expired. Please verify again.",
-    turnstileFailed: "Human verification failed to load. Please refresh and try again.",
-    turnstileRequired: "Please complete human verification first.",
+
   },
 };
 
@@ -296,7 +271,7 @@ const CHARACTER_REFERENCES = [
   },
 ];
 
-const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+
 const AGE_OPTIONS: AgeGroup[] = ["2-3", "4-5", "6-8"];
 const CUSTOM_CHARACTER_REFERENCE_ID = "custom-upload";
 const ACCEPTED_CHARACTER_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -360,26 +335,15 @@ export default function StoryForm({
   const [dedication, setDedication] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [namePromptVisible, setNamePromptVisible] = useState(false);
-  const [turnstileLoaded, setTurnstileLoaded] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState("");
-  const [turnstileError, setTurnstileError] = useState<string | null>(null);
-  const [turnstileMode, setTurnstileMode] = useState<TurnstileMode>(
-    TURNSTILE_SITE_KEY ? "checking" : "disabled"
-  );
+
   const childNameInputRef = useRef<HTMLInputElement | null>(null);
   const characterRecognitionRequestRef = useRef(0);
   const characterRecognitionAbortRef = useRef<AbortController | null>(null);
   const namePromptTimerRef = useRef<number | null>(null);
-  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
-  const turnstileWidgetIdRef = useRef<string | null>(null);
-  const turnstileEnabled =
-    Boolean(TURNSTILE_SITE_KEY) && turnstileMode === "enabled";
-  const turnstileChecking =
-    Boolean(TURNSTILE_SITE_KEY) && turnstileMode === "checking";
+
   const quotaExhausted = remainingFreeGenerations <= 0;
   const childNameReady = Boolean(childName.trim());
-  const verificationBlocked =
-    turnstileChecking || (turnstileEnabled && !turnstileToken);
+
   const customCharacterBlocked =
     formMode === "custom" &&
     characterReferenceId === CUSTOM_CHARACTER_REFERENCE_ID &&
@@ -387,28 +351,8 @@ export default function StoryForm({
   const submitDisabled =
     submitting ||
     quotaExhausted ||
-    customCharacterBlocked ||
-    (childNameReady && verificationBlocked);
-  const submitHint = turnstileChecking
-    ? text.disabledCheckingHint
-    : turnstileEnabled && !turnstileToken
-      ? text.disabledVerificationHint
-      : null;
+    customCharacterBlocked;
 
-  useEffect(() => {
-    if (!TURNSTILE_SITE_KEY) {
-      setTurnstileMode("disabled");
-      return;
-    }
-
-    setTurnstileMode("enabled");
-  }, []);
-
-  useEffect(() => {
-    if (turnstileEnabled && window.turnstile) {
-      setTurnstileLoaded(true);
-    }
-  }, [turnstileEnabled]);
 
   useEffect(() => {
     setLanguage((current) => {
@@ -420,40 +364,6 @@ export default function StoryForm({
     });
   }, [locale]);
 
-  useEffect(() => {
-    if (
-      !turnstileEnabled ||
-      !turnstileLoaded ||
-      !window.turnstile ||
-      !turnstileContainerRef.current ||
-      turnstileWidgetIdRef.current
-    ) {
-      return;
-    }
-
-    turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
-      sitekey: TURNSTILE_SITE_KEY,
-      callback: (token) => {
-        setTurnstileToken(token);
-        setTurnstileError(null);
-      },
-      "expired-callback": () => {
-        setTurnstileToken("");
-        setTurnstileError(text.turnstileExpired);
-      },
-      "error-callback": () => {
-        setTurnstileToken("");
-        setTurnstileError(text.turnstileFailed);
-      },
-    });
-
-    return () => {
-      if (turnstileWidgetIdRef.current && window.turnstile) {
-        window.turnstile.remove(turnstileWidgetIdRef.current);
-        turnstileWidgetIdRef.current = null;
-      }
-    };
-  }, [text.turnstileExpired, text.turnstileFailed, turnstileEnabled, turnstileLoaded]);
 
   useEffect(() => {
     return () => {
@@ -571,14 +481,6 @@ export default function StoryForm({
       return;
     }
 
-    if (turnstileChecking) {
-      return;
-    }
-
-    if (turnstileEnabled && !turnstileToken) {
-      setTurnstileError(text.turnstileRequired);
-      return;
-    }
 
     if (
       formMode === "custom" &&
@@ -639,22 +541,13 @@ export default function StoryForm({
         : undefined,
       characterDescription: characterProfile || undefined,
       dedication: isQuickMode ? undefined : dedication.trim() || undefined,
-      turnstileToken: turnstileEnabled ? turnstileToken || undefined : undefined,
+
     });
   }
 
   return (
     <>
       <form onSubmit={handleSubmit} className="story-form" noValidate>
-      {turnstileEnabled ? (
-        <Script
-          src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-          strategy="afterInteractive"
-          onLoad={() => setTurnstileLoaded(true)}
-          onReady={() => setTurnstileLoaded(true)}
-          onError={() => setTurnstileError(text.turnstileFailed)}
-        />
-      ) : null}
 
       <div className="mode-field" aria-label={text.modeLabel}>
         <div className="mode-toggle">
@@ -1013,20 +906,14 @@ export default function StoryForm({
       ) : null}
 
       <div className="submit-row">
-        {turnstileEnabled ? (
-          <div className="turnstile-block">
-            <div ref={turnstileContainerRef} className="turnstile-widget" />
-            {turnstileError ? <p className="turnstile-error">{turnstileError}</p> : null}
-          </div>
-        ) : null}
+
         <button
           type="submit"
           className="submit-btn"
           disabled={submitDisabled}
           aria-disabled={submitDisabled || !childNameReady}
           onClick={handleSubmitClick}
-          title={submitHint || undefined}
-          aria-describedby={submitHint ? "submitHint" : undefined}
+
         >
           {submitting
             ? text.submitGenerating
@@ -1034,11 +921,7 @@ export default function StoryForm({
               ? text.quotaExhausted
               : text.submit(remainingFreeGenerations)}
         </button>
-        {submitHint ? (
-          <p className="submit-hint" id="submitHint">
-            {submitHint}
-          </p>
-        ) : null}
+
         <div className="submit-notes" aria-label={text.submitNotesLabel}>
           <p className="submit-note">
             <span>{locale === "zh" ? "次数" : "Quota"}</span>

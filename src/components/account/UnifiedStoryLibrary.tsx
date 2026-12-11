@@ -7,7 +7,6 @@ import AccountSyncStatus from "@/components/sync/AccountSyncStatus";
 import { createCloudStoryRepository } from "@/lib/repositories/cloud-story-repository";
 import { localStoryRepository } from "@/lib/repositories/local-story-repository";
 import { openAccountStory } from "@/lib/sync/open-account-story";
-import { revokeSharesBeforeStoryDeletion } from "@/lib/client-share-management";
 import type { SavedStory } from "@/lib/repositories/story-repository";
 import styles from "./StoryCollection.module.css";
 
@@ -55,7 +54,6 @@ export default function UnifiedStoryLibrary() {
           else await localStoryRepository.update(story.clientStoryId, { title: title.trim() });
           return;
         }
-        await revokeSharesBeforeStoryDeletion({ storyId: story.clientStoryId, accessToken: session?.access_token });
         if (remote && repository) await repository.remove(remote.id);
         await localStoryRepository.remove(story.clientStoryId);
       };

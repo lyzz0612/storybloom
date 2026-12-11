@@ -10,7 +10,7 @@ import type {
 } from "@/types";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getCachedCharacterReferenceDataUri } from "@/lib/storage";
 import { formatStoryVisualBible } from "@/lib/story-visual-bible";
 import { formatPageWardrobe } from "@/lib/story-wardrobe";

@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import {
   Books,
   GearSix,
-  Lightbulb,
   TreeStructure,
   UsersThree,
 } from "@phosphor-icons/react";
@@ -15,7 +14,6 @@ const NAV_ITEMS = [
   { href: "/me", label: "成长记录", icon: TreeStructure, exact: true },
   { href: "/me/books", label: "我的绘本", icon: Books },
   { href: "/me/characters", label: "家庭角色", icon: UsersThree },
-  { href: "/me/inspiration", label: "今日灵感", icon: Lightbulb, exact: true },
   { href: "/me/settings", label: "数据与隐私", icon: GearSix },
 ];
 

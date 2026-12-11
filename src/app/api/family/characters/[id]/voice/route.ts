@@ -7,7 +7,7 @@ import {
   discoverBailianClonedVoiceIdsSince,
   queryBailianClonedVoice,
 } from "@/lib/bailian-voice-cloning-server";
-import { getSupabaseAdmin } from "@/lib/email/supabase-admin";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   parseFamilyVoiceReadySnapshot,
 } from "@/lib/family-character-voice-private-server";
