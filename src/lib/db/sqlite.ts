@@ -6,7 +6,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 
 import { getDatabasePath } from "@/lib/runtime/paths";
-import { SCHEMA_STATEMENTS, SCHEMA_VERSION } from "@/lib/db/schema";
+import { ADDED_COLUMNS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from "@/lib/db/schema";
 
 /**
  * Single-process SQLite handle.
@@ -37,6 +37,12 @@ function ensureSchema(db: Database.Database) {
   const run = db.transaction(() => {
     for (const statement of SCHEMA_STATEMENTS) {
       db.exec(statement);
+    }
+    for (const { table, column, definition } of ADDED_COLUMNS) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (!columns.some((item) => item.name === column)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      }
     }
     db.prepare(
       `INSERT INTO meta (key, value) VALUES ('schema_version', ?)

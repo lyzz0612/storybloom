@@ -831,11 +831,10 @@ export default function MinimalStoryEntry({
     if (!refreshed?.canonical_photo_path) {
       throw new Error("绘本形象已经生成，但暂时无法加载预览。");
     }
-    if (!supabase) throw new Error("账户服务尚未准备好，请稍后再试。");
-    const { data } = await supabase.storage
-      .from("family-photos")
-      .createSignedUrl(refreshed.canonical_photo_path, 3600);
-    if (!data?.signedUrl) throw new Error("绘本形象预览加载失败。");
+    const previewUrl = `/api/media/family-photos/${refreshed.canonical_photo_path
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
     setIdentityAnchorPreview({
       choice: refreshed,
       displayName: refreshed.display_name,
@@ -847,7 +846,7 @@ export default function MinimalStoryEntry({
           refreshed.display_name,
           refreshed.relationship,
         ),
-      imageUrl: `${data.signedUrl}#${Date.now()}`,
+      imageUrl: `${previewUrl}?v=${Date.now()}`,
       referenceType: "canonical",
     });
     setIdentityPhase("preview");

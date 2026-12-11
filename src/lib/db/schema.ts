@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -55,11 +55,16 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     user_id TEXT NOT NULL,
     display_name TEXT NOT NULL,
     relationship TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'person',
     description TEXT,
     source_photo_path TEXT,
     canonical_photo_path TEXT,
+    source_crop TEXT,
+    canonical_crop TEXT,
     cartoonize INTEGER NOT NULL DEFAULT 0,
     canonical_generation_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'draft',
+    error_message TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -198,4 +203,17 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, day)
   )`,
+];
+
+/**
+ * Columns added after their table first shipped. `ensureSchema` adds each one
+ * with ALTER TABLE when an older database lacks it (CREATE TABLE IF NOT EXISTS
+ * never changes an existing table).
+ */
+export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; definition: string }> = [
+  { table: "family_characters", column: "kind", definition: "TEXT NOT NULL DEFAULT 'person'" },
+  { table: "family_characters", column: "source_crop", definition: "TEXT" },
+  { table: "family_characters", column: "canonical_crop", definition: "TEXT" },
+  { table: "family_characters", column: "status", definition: "TEXT NOT NULL DEFAULT 'draft'" },
+  { table: "family_characters", column: "error_message", definition: "TEXT" },
 ];

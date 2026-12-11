@@ -188,7 +188,7 @@ export default function AccountSyncProvider({ children }: { children: ReactNode 
       try {
         // A parked bookshelf only needs two counts and timestamps, not every photo's signed URL.
         const latest = await Promise.all(["saved_stories", "growth_records"].map(async table => {
-          const { data, count, error } = await supabase!.from(table)
+          const { data, count, error } = await (supabase as unknown as import("@supabase/supabase-js").SupabaseClient).from(table)
             .select("updated_at", { count: "exact" }).eq("user_id", userId!)
             .order("updated_at", { ascending: false }).limit(1);
           if (error || count === null) throw new Error("sync-revision-unavailable");
