@@ -13,6 +13,7 @@ import {
 } from "@/lib/family-character-generation";
 import { DEFAULT_FAMILY_IMAGE_CROP } from "@/lib/family-image-crop";
 import { getFamilyCharacterAgeGuidance, normalizeFamilyCharacterAppearance } from "@/lib/family-character-identity";
+import { readMediaObject, writeMediaObject } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -150,15 +151,13 @@ export async function POST(
       claimedCharacter.canonical_generation_count,
     );
 
-    const { data: sourceBlob, error: downloadError } = await supabase.storage
-      .from(FAMILY_BUCKET)
-      .download(character.source_photo_path);
-    if (downloadError || !sourceBlob) {
-      throw downloadError || new Error("参考照片下载失败。");
+    const sourceBlob = await readMediaObject(FAMILY_BUCKET, character.source_photo_path);
+    if (!sourceBlob) {
+      throw new Error("参考照片下载失败。");
     }
 
-    const sourceType = sourceBlob.type || "image/webp";
-    const sourceBytes = Buffer.from(await sourceBlob.arrayBuffer());
+    const sourceType = sourceBlob.contentType || "image/webp";
+    const sourceBytes = sourceBlob.data;
     const generated = await generateCanonicalCharacter({
       imageDataUri: `data:${sourceType};base64,${sourceBytes.toString("base64")}`,
       displayName: character.display_name,
@@ -168,13 +167,12 @@ export async function POST(
     });
 
     const canonicalPath = `${user.id}/${character.id}/canonical.png`;
-    const { error: uploadError } = await supabase.storage
-      .from(FAMILY_BUCKET)
-      .upload(canonicalPath, generated.bytes, {
-        contentType: generated.contentType,
-        upsert: true,
-      });
-    if (uploadError) throw uploadError;
+    await writeMediaObject({
+      bucket: FAMILY_BUCKET,
+      path: canonicalPath,
+      data: generated.bytes,
+      contentType: generated.contentType,
+    });
 
     const { error: updateError } = await supabase
       .from("family_characters")

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { readMediaObject } from "@/lib/media/media-store";
 import {
   FAMILY_VOICE_SAMPLE_BUCKET,
   FAMILY_VOICE_TARGET_MODEL,
@@ -35,11 +35,11 @@ export async function synthesizeMimoFamilyVoice(
   const key = process.env.MIMO_API_KEY?.trim();
   if (!key) throw new MimoFamilyVoiceError("家庭 MiMo 旁白尚未配置。", 503);
 
-  const { data, error } = await getSupabaseAdmin().storage
-    .from(FAMILY_VOICE_SAMPLE_BUCKET)
-    .download(sample.path);
-  if (error || !data) throw new MimoFamilyVoiceError("无法读取已授权的家庭录音，请重试。", 502);
-  const reference = await readMimoVoiceSample(data);
+  const stored = await readMediaObject(FAMILY_VOICE_SAMPLE_BUCKET, sample.path);
+  if (!stored) throw new MimoFamilyVoiceError("无法读取已授权的家庭录音，请重试。", 502);
+  const reference = await readMimoVoiceSample(
+    new Blob([new Uint8Array(stored.data)], { type: stored.contentType }),
+  );
   if (reference.sha256 !== sample.sha256) {
     throw new MimoFamilyVoiceError("家庭录音已变化，请重新录制并授权。", 409);
   }

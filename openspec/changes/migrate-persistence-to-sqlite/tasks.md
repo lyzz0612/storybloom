@@ -26,6 +26,12 @@
 - [ ] 3.4 `/api/stories` 系列接口替换原有云仓储读写
 - [ ] 3.5 家庭角色、家庭声音、成长档案、阅读状态改为同一套仓储与本地媒体
 
+## 3b. Browser media upload endpoint
+
+- [ ] 3b.1 新增 `/api/media` 上传接口：校验会话与资源归属后写入 `./data/media/<bucket>/<path>`，单文件大小上限与类型白名单
+- [ ] 3b.2 把 `cloud-story-repository`、`cloud-growth-repository`、`family-character-repository`、`family-character-voice-repository`、`growth-storage-capacity` 的浏览器直传改为调用该接口
+- [ ] 3b.3 全库检索确认无 `supabase.storage.from(` 残留
+
 ## 4. Remove sync layer
 
 - [ ] 4.1 删除 `src/lib/sync/`

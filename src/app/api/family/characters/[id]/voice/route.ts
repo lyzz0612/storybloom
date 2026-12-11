@@ -36,6 +36,7 @@ import {
 } from "@/lib/supabase/server-auth";
 import { MimoFamilyVoiceError, readMimoVoiceSample } from "@/lib/mimo-family-voice-server";
 import { allowIpRequest } from "@/lib/request-rate-limit";
+import { readMediaObject, removeMediaObjects } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -175,9 +176,16 @@ async function downloadFamilyVoiceSampleWithRetry(
   const retryBaseMs = getSampleReadRetryBaseMs();
   let lastError: unknown = null;
   for (let attempt = 0; attempt < maximumAttempts; attempt += 1) {
-    const { data, error } = await supabase.storage
-      .from(FAMILY_VOICE_SAMPLE_BUCKET)
-      .download(sampleAudioPath);
+    let data: Blob | null = null;
+    let error: unknown = null;
+    try {
+      const stored = await readMediaObject(FAMILY_VOICE_SAMPLE_BUCKET, sampleAudioPath);
+      data = stored
+        ? new Blob([new Uint8Array(stored.data)], { type: stored.contentType })
+        : null;
+    } catch (cause) {
+      error = cause;
+    }
     if (data && !error) return data;
     lastError = error;
     if (
@@ -302,13 +310,7 @@ async function isAccountVoiceDeletionLocked(
 
 async function removeVoiceSample(path: string) {
   try {
-    const { error } = await getSupabaseAdmin().storage
-      .from(FAMILY_VOICE_SAMPLE_BUCKET)
-      .remove([path]);
-    if (error) {
-      console.warn("[family-character-voice] voice sample cleanup failed");
-      return false;
-    }
+    await removeMediaObjects(FAMILY_VOICE_SAMPLE_BUCKET, [path]);
     return true;
   } catch {
     // Cleanup is best effort and must not replace the original result.

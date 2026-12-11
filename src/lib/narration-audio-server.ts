@@ -15,7 +15,7 @@ import {
   synthesizeTokenPlanTtsAudio,
   TokenPlanTtsError,
 } from "@/lib/token-plan-tts-server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { buildMediaUrl, readMediaObject, writeMediaObject } from "@/lib/media/media-store";
 import { FAMILY_VOICE_TARGET_MODEL } from "@/lib/family-voice";
 import { MimoFamilyVoiceError, synthesizeMimoFamilyVoice } from "@/lib/mimo-family-voice-server";
 import { getCachedStory } from "@/lib/storage";
@@ -32,7 +32,6 @@ const DEFAULT_GEMINI_TTS_VOICE_EN = "Aoede";
 const DEFAULT_TOKEN_PLAN_TTS_VOICE_ZH = "longanlingxin";
 const DEFAULT_TOKEN_PLAN_TTS_VOICE_EN = "longanlufeng";
 const DEFAULT_SAMPLE_RATE = 24000;
-const DEFAULT_SIGNED_URL_TTL_SECONDS = 3_600;
 const MAX_NARRATION_TEXT_LENGTH = 5_000;
 
 export const NARRATION_MODES = ["zh", "en", "zh-en"] as const;
@@ -434,105 +433,46 @@ async function synthesizeNarration(
   }
 }
 
-function hasSupabaseAdminConfig() {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
-  );
+function hasPersistentAudioCache() {
+  return !process.env.STORY_AUDIO_CACHE_DISABLED?.trim();
 }
 
 function storagePathForRequest(request: ResolvedNarrationRequest) {
   return `v1/${request.cacheKey.slice(0, 2)}/${request.cacheKey}.${request.format}`;
 }
 
-async function createSignedAudioUrl(path: string) {
-  const ttlSeconds = readPositiveInteger(
-    "STORY_AUDIO_SIGNED_URL_TTL_SECONDS",
-    DEFAULT_SIGNED_URL_TTL_SECONDS,
-    86_400,
-  );
-  const { data, error } = await getSupabaseAdmin()
-    .storage.from(STORY_AUDIO_BUCKET)
-    .createSignedUrl(path, ttlSeconds);
-
-  if (error || !data?.signedUrl) {
-    throw new NarrationAudioError(
-      `无法为已存储的音频创建签名地址：${error?.message || "未知错误"}`,
-      502,
-    );
-  }
-
-  return {
-    audioUrl: data.signedUrl,
-    signedUrlExpiresAt: new Date(Date.now() + ttlSeconds * 1_000).toISOString(),
-  };
+function createStoredAudioUrl(path: string) {
+  return { audioUrl: buildMediaUrl(STORY_AUDIO_BUCKET, path) };
 }
 
 async function findStoredAudio(request: ResolvedNarrationRequest) {
-  if (!hasSupabaseAdminConfig()) return null;
+  if (!hasPersistentAudioCache()) return null;
 
   const path = storagePathForRequest(request);
-  const separator = path.lastIndexOf("/");
-  const folder = path.slice(0, separator);
-  const fileName = path.slice(separator + 1);
-  const { data, error } = await getSupabaseAdmin()
-    .storage.from(STORY_AUDIO_BUCKET)
-    .list(folder, { limit: 10, search: fileName });
-
-  if (error) {
-    console.warn("[audio] story-audio cache is unavailable; using inline audio", {
-      error: error.message,
-    });
-    return null;
-  }
-
-  const storedFile = data.find((file) => file.name === fileName);
-  if (!storedFile) return null;
-
-  let signed: Awaited<ReturnType<typeof createSignedAudioUrl>>;
   try {
-    signed = await createSignedAudioUrl(path);
+    const stored = await readMediaObject(STORY_AUDIO_BUCKET, path);
+    if (!stored) return null;
+    return { ...createStoredAudioUrl(path), bytes: stored.byteSize };
   } catch (error) {
-    console.warn("[audio] could not sign cached audio; regenerating inline", {
+    console.warn("[audio] local audio cache is unavailable; regenerating inline", {
       error: error instanceof Error ? error.message : String(error),
     });
     return null;
   }
-  const storedSize = storedFile.metadata?.size;
-  return {
-    ...signed,
-    bytes: typeof storedSize === "number" ? storedSize : undefined,
-  };
-}
-
-function isDuplicateStorageError(error: { message?: string; statusCode?: string } | null) {
-  if (!error) return false;
-  return error.statusCode === "409" || /duplicate|already exists/i.test(error.message || "");
 }
 
 async function storeAudio(request: ResolvedNarrationRequest, audio: GeneratedAudio) {
   const path = storagePathForRequest(request);
-  const { error } = await getSupabaseAdmin().storage.from(STORY_AUDIO_BUCKET).upload(
-    path,
-    audio.bytes,
-    {
-      contentType: contentTypeForFormat(request.format),
-      cacheControl: "31536000",
-      upsert: false,
-    },
-  );
-
-  if (error && !isDuplicateStorageError(error)) {
-    console.warn("[audio] could not persist narration; returning inline audio", {
-      error: error.message,
-    });
-    return null;
-  }
-
   try {
-    return await createSignedAudioUrl(path);
+    await writeMediaObject({
+      bucket: STORY_AUDIO_BUCKET,
+      path,
+      data: audio.bytes,
+      contentType: contentTypeForFormat(request.format),
+    });
+    return createStoredAudioUrl(path);
   } catch (error) {
-    console.warn("[audio] could not sign persisted narration; returning inline audio", {
+    console.warn("[audio] could not persist narration; returning inline audio", {
       error: error instanceof Error ? error.message : String(error),
     });
     return null;
@@ -602,7 +542,7 @@ async function prepareNarrationAudioUncached(
   options: PrepareNarrationOptions,
 ): Promise<NarrationAudioResult> {
   const canUsePersistentCache =
-    hasSupabaseAdminConfig() && !request.disablePersistentCache;
+    hasPersistentAudioCache() && !request.disablePersistentCache;
 
   if (canUsePersistentCache) {
     options.onProgress?.({

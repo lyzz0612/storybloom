@@ -10,7 +10,7 @@ import type {
 } from "@/types";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { readMediaObject } from "@/lib/media/media-store";
 import { getCachedCharacterReferenceDataUri } from "@/lib/storage";
 import { formatStoryVisualBible } from "@/lib/story-visual-bible";
 import { formatPageWardrobe } from "@/lib/story-wardrobe";
@@ -586,22 +586,20 @@ async function downloadPrivateFamilyReferenceDataUri(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const { data, error } = await getSupabaseAdmin().storage
-        .from(bucket)
-        .download(assetPath);
-      if (error || !data) {
+      const data = await readMediaObject(bucket, assetPath);
+      if (!data) {
         throw new GenerationProviderError("storage_unavailable");
       }
 
-      const contentType = data.type || "image/jpeg";
+      const contentType = data.contentType || "image/jpeg";
       if (!new Set(["image/jpeg", "image/png", "image/webp"]).has(contentType)) {
         throw new Error("Family reference image must be JPEG, PNG, or WebP.");
       }
-      if (data.size > 8 * 1024 * 1024) {
+      if (data.byteSize > 8 * 1024 * 1024) {
         throw new Error("Family reference image exceeds 8 MB.");
       }
 
-      const bytes = Buffer.from(await data.arrayBuffer());
+      const bytes = data.data;
       return `data:${contentType};base64,${bytes.toString("base64")}`;
     } catch (error) {
       lastErrorClass = classifyGenerationError(error);

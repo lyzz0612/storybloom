@@ -13,25 +13,24 @@
 
 - [x] 2.1 新增媒体适配层，实现 `upload` / `download` / `remove` / `list prefix` / `resolve url`
 - [x] 2.2 路径规则固定为 `<mediaDir>/<bucket>/<path>`，写入前做前缀校验与 `..` 拒绝
-- [ ] 2.3 替换 `private-image-storage.ts` 中的上传与签名 URL 调用
-- [ ] 2.4 替换 `cloud-story-repository.ts` 中的资产写入与删除
-- [ ] 2.5 替换 `family-character-repository.ts`、`family-character-voice-repository.ts`
-- [ ] 2.6 替换 `narration-audio-server.ts` 的音频缓存读写
-- [ ] 2.7 替换 `cloud-growth-archive.ts`、`cloud-growth-repository.ts`、`account-deletion.ts`、`account-data.ts` 中的存储路径
-- [ ] 2.8 全库检索确认无 `supabase.storage.from(` 残留
+- [x] 2.3 替换 `narration-audio-server.ts` 的音频缓存读、写与取址
+- [x] 2.4 替换 `mimo-family-voice-server.ts` 与 `image-generator.ts` 的样本/参考图读取
+- [x] 2.5 替换 `api/family/characters/[id]/{generate,voice}` 的存储调用
+- [ ] 2.6 替换 `account-deletion.ts`、`account-data.ts`、`account-export.ts`、`cloud-growth-archive.ts` 的存储清点、导出与删除（这些路径在变更 ③ 里被整体重写，随 ③ 完成）
+- [ ] 2.7 服务端检索确认无 `supabase.storage.from(` 残留；浏览器端模块（`cloud-story-repository`、`family-character-repository`、`family-character-voice-repository`、`cloud-growth-repository`、`growth-storage-capacity`）随变更 ③ 删除同步层时一并处理
 
 ## 3. Temporary assets on single instance
 
-- [ ] 3.1 修改 `getTemporaryStoryAssetCapabilities()`：本地文件后端返回就绪，并在注释写明"前提是单实例部署"
-- [ ] 3.2 修改 `getIllustrationAssetMode()`，使单实例下插图接口不再返回 503
-- [ ] 3.3 `STORYBLOOM_TEMP_ASSET_DIR` 指向 `./data/media/story-generation-assets`
-- [ ] 3.4 保留多实例分支不变，避免以后误用
+- [x] 3.1 修改 `getTemporaryStoryAssetCapabilities()`：本地文件后端返回就绪，并在注释写明"前提是单实例部署"
+- [x] 3.2 修改 `getIllustrationAssetMode()`，使单实例下插图接口不再返回 503
+- [x] 3.3 `STORYBLOOM_TEMP_ASSET_DIR` 指向 `./data/media/story-generation-assets`
+- [x] 3.4 保留多实例分支不变，避免以后误用
 
 ## 4. Media read route
 
-- [ ] 4.1 新增媒体读取路由：校验会话与资源归属后流式返回，设置合适的内容类型与缓存头
-- [ ] 4.2 单文件大小上限与不存在时的 404 语义统一
-- [ ] 4.3 确认媒体目录不被任何静态目录暴露
+- [x] 4.1 新增媒体读取路由：校验会话与资源归属后流式返回，设置合适的内容类型与缓存头
+- [x] 4.2 单文件大小上限与不存在时的 404 语义统一
+- [x] 4.3 确认媒体目录不被任何静态目录暴露
 
 ## 5. Image publishing pipeline
 
