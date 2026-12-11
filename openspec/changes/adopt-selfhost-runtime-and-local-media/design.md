@@ -59,6 +59,16 @@
 
 `/api/health` 检查：数据目录可写、数据库可打开、媒体目录可列举。任一项失败返回非 200，并输出失败的项名（不输出路径以外的敏感信息）。
 
+### D7 镜像发布用 GitHub Actions 推 ghcr，标签规则沿用既有仓库
+
+依赖一律在镜像构建阶段由 `pnpm install` 装进镜像层，仓库本身不带 `node_modules`（`.gitignore` 与 `.dockerignore` 都排除）。运行时不安装任何依赖：容器启动只做取锁与 `next start`。
+
+发布沿用本机既有习惯（deploy-center 的 `docker-publish.yml`）：打 tag 触发，产出 `<版本>`、`<主>.<次>`、`latest`（仅默认分支）与 `sha-<短哈希>`；认证用 `GITHUB_TOKEN`，不额外配密钥。流水线先跑类型检查与生产构建，失败不推镜像。
+
+### D8 部署说明单独成文
+
+`docs/self-host-deploy.md` 承载首次部署、数据目录属主、备份/恢复/升级与常见故障；README 只留入口与最小步骤，避免两处描述漂移。
+
 ## Risks / Trade-offs
 
 - **路径穿越**：媒体引用来自数据库与 URL，必须做 `path.resolve` 后的前缀校验，且拒绝绝对路径与 `..`。

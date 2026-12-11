@@ -218,12 +218,26 @@ pnpm dev
 | `pnpm dev` | 启动本地开发服务 |
 | `npx tsc --noEmit` | TypeScript 检查 |
 | `pnpm test` | 运行 Vitest 测试；可附加测试文件路径缩小范围 |
-| `pnpm check:production` | 只检查生产配置，不证明线上服务可用 |
 | `pnpm build` / `pnpm start` | 生产构建 / 启动已构建产物；不执行部署 |
+| `docker compose up -d --build` | 构建并启动自托管容器 |
+
+### 生产部署
+
+自托管形态是**一个 Docker 容器 + 一个数据目录**（SQLite + 本地媒体），不使用 Redis 或外部对象存储。完整步骤见 [自托管部署说明](docs/self-host-deploy.md)，最短路径：
+
+```bash
+mkdir -p data && sudo chown -R 1001:1001 data
+docker compose up -d --build
+curl -fsS localhost:3000/api/health
+```
+
+镜像由 GitHub Actions 在打 tag 时发布到 `ghcr.io/lyzz0612/storybloom`（标签：版本、主.次、latest、sha-短哈希）。本部署只支持单副本；容器启动会取数据目录锁，第二个实例会拒绝启动。
 
 日常修改优先运行类型检查和相关测试。默认开发与生产构建共用 `.next`，不要同时运行，以免出现旧 chunk 错误。提交 PR 前的要求见 [贡献指南](CONTRIBUTING.md)。
 
-## Production Readiness v1
+## Production Readiness v1（旧 Vercel 部署，已不适用）
+
+> 这一节描述的是旧的 Vercel + Supabase + Upstash 多实例部署（含 `vercel.json`、worker/reclaim、共享 Redis 配对检查）。该路径已从本仓库移除，内容仅作历史参考；自托管的就绪判断请用 [自托管部署说明](docs/self-host-deploy.md) 与 `GET /api/health`。
 
 Reliable Generation 的生产部署必须使用跨实例可访问的共享持久化。部署前在与目标环境相同的变量集合中运行：
 

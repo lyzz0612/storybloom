@@ -6,8 +6,14 @@ import path from "node:path";
  * Single-container runtime layout. Every mutable byte lives under one data root
  * so the compose file can bind-mount a single directory and operators can
  * inspect or back it up directly.
+ *
+ * The default is `./data` under the working directory, not the container path
+ * `/data`: `path.resolve("/data")` resolves against the current drive on
+ * Windows, which silently wrote local dev data to `G:\data`. Containers always
+ * set STORYBLOOM_DATA_DIR explicitly (Dockerfile and docker-compose.yaml point
+ * it at the bind-mounted `/data`), so this default only affects local runs.
  */
-const DEFAULT_DATA_ROOT = "/data";
+const DEFAULT_DATA_ROOT = path.join(process.cwd(), "data");
 
 function configured(value: string | undefined) {
   const normalized = value?.trim();

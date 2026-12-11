@@ -9,6 +9,9 @@ public/gift-books/**/*.zip
 
 # raw generation working files kept outside git
 
+# self-host data root (local default of STORYBLOOM_DATA_DIR)
+/data/
+
 # next
 .next/
 out/

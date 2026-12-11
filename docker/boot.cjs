@@ -18,7 +18,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const DATA_ROOT = path.resolve(process.env.STORYBLOOM_DATA_DIR || "/data");
+// Mirrors src/lib/runtime/paths.ts: the image and compose file always set
+// STORYBLOOM_DATA_DIR=/data, so the fallback only matters for local runs, where
+// a bare "/data" would resolve to the drive root on Windows.
+const DATA_ROOT = path.resolve(process.env.STORYBLOOM_DATA_DIR || path.join(process.cwd(), "data"));
 const DB_PATH = path.resolve(
   process.env.STORYBLOOM_DB_PATH || path.join(DATA_ROOT, "db", "storybloom.sqlite"),
 );
