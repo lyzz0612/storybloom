@@ -33,21 +33,7 @@ import {
   logGenerationEvent,
 } from "@/lib/generation-observability";
 import { GenerationProviderError } from "@/lib/generation-error";
-import { areProductionGenerationJobsEnabled } from "@/lib/generation-job-config";
-import {
-  deleteGenerationJobPayload,
-  putGenerationJobPayload,
-} from "@/lib/generation-job-payloads";
-import {
-  enqueueGenerationJob,
-  getGenerationJobByIdempotencyKey,
-  type GenerationJob,
-} from "@/lib/generation-jobs";
-import {
-  createGenerationQuotaReservationId,
-  refundGenerationQuotaReservation,
-  reserveGenerationQuota,
-} from "@/lib/generation-quota-reservations";
+
 import {
   attachStoryAssetSessionCookie,
   resolveStoryAssetRequestPrincipal,
@@ -79,22 +65,6 @@ import type {
   StoryPage,
 } from "@/types";
 
-function matchesTextGenerationJob(input: {
-  job: GenerationJob | null;
-  storyId: string;
-  taskId: string;
-  payloadRef: string;
-  quotaReservationId: string;
-}) {
-  return Boolean(
-    input.job &&
-      input.job.kind === "text" &&
-      input.job.storyId === input.storyId &&
-      input.job.taskId === input.taskId &&
-      input.job.payloadRef === input.payloadRef &&
-      input.job.quotaReservationId === input.quotaReservationId,
-  );
-}
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -771,78 +741,21 @@ export async function POST(req: NextRequest) {
   }
   const dailyLimit = getDailyFreeGenerationLimit();
   const rateLimitIdentifier = createRateLimitIdentifier(ip, browserFingerprint);
-  const useDurableJobs = wantsAsyncResponse && areProductionGenerationJobsEnabled();
-  const generationOwner = useDurableJobs
-    ? await resolveStoryAssetRequestPrincipal(req).catch(() => null)
-    : null;
-  if (useDurableJobs && !generationOwner) {
-    return NextResponse.json(
-      {
-        error: "暂时无法创建可恢复的生成任务，请稍后再试。",
-        stage: "generating_text",
-        retryable: true,
-      } satisfies GenerateErrorResponse,
-      { status: 503 },
-    );
-  }
-  const generationPrincipalIds = generationOwner
-    ? getGenerationPrincipalIds(generationOwner)
+  const assetPrincipal = await resolveStoryAssetRequestPrincipal(req).catch(
+    () => null,
+  );
+  const generationPrincipalIds = assetPrincipal
+    ? getGenerationPrincipalIds(assetPrincipal)
     : undefined;
-  const requestedQuotaReservationId = useDurableJobs
-    ? createGenerationQuotaReservationId()
-    : undefined;
-  let durableQuota: Awaited<ReturnType<typeof reserveGenerationQuota>> | null = null;
-  if (requestedQuotaReservationId && requestedTaskId) {
-    try {
-      durableQuota = await reserveGenerationQuota({
-        identifierHash: rateLimitIdentifier,
-        reservationId: requestedQuotaReservationId,
-        idempotencyKey: `text:${requestedTaskId}`,
-      });
-    } catch (error) {
-      logGenerationEvent(
-        {
-          operation: "generation.quota_reserve",
-          task: requestedTaskId,
-          status: "failed",
-          errorClass: classifyGenerationError(error),
-        },
-        "error",
-      );
-      return NextResponse.json(
-        {
-          error: "暂时无法创建可恢复的生成任务，请稍后再试。",
-          stage: "generating_text",
-          retryable: true,
-        } satisfies GenerateErrorResponse,
-        { status: 503 },
-      );
-    }
-  }
-  const quotaReservationId = durableQuota?.reservation?.reservationId;
-  const rateLimitReservation = durableQuota
-    ? null
-    : await rateLimiter.reserve(rateLimitIdentifier);
-  const success = durableQuota
-    ? durableQuota.outcome === "reserved"
-    : rateLimitReservation!.success;
-  const remaining = durableQuota
-    ? durableQuota.remaining
-    : rateLimitReservation!.remaining;
+  const rateLimitReservation = await rateLimiter.reserve(rateLimitIdentifier);
+  const success = rateLimitReservation.success;
+  const remaining = rateLimitReservation.remaining;
 
   if (!success) {
-    const quotaUnavailable = durableQuota && durableQuota.outcome !== "quota_exhausted";
     return NextResponse.json(
+      { error: `今日 ${dailyLimit} 次免费生成机会已用完，请明天再试。` },
       {
-        error: quotaUnavailable
-          ? "暂时无法创建可恢复的生成任务，请稍后再试。"
-          : `今日 ${dailyLimit} 次免费生成机会已用完，请明天再试。`,
-        ...(quotaUnavailable
-          ? { stage: "generating_text" as const, retryable: true }
-          : {}),
-      },
-      {
-        status: quotaUnavailable ? 503 : 429,
+        status: 429,
         headers: {
           "X-RateLimit-Limit": String(dailyLimit),
           "X-RateLimit-Remaining": "0",
@@ -858,7 +771,7 @@ export async function POST(req: NextRequest) {
       taskId: requestedTaskId,
       storyId,
       reviewBeforeIllustrations,
-      durableJob: useDurableJobs,
+      durableJob: false,
       freeGenerationsRemaining: remaining,
       generationPrincipalIds,
     });
@@ -866,26 +779,9 @@ export async function POST(req: NextRequest) {
       ReturnType<typeof createTextGenerationTaskIfAbsent>
     >;
     try {
-      taskReservation = await createTextGenerationTaskIfAbsent(pendingTask, {
-        // Async recovery is a production promise only when a shared backend
-        // exists. Local file/memory fallbacks remain available for tests and
-        // single-process development, but must not return a misleading 202 in
-        // a multi-instance deployment.
-        requireDurable: process.env.NODE_ENV === "production",
-      });
+      taskReservation = await createTextGenerationTaskIfAbsent(pendingTask);
     } catch (error) {
-      if (quotaReservationId) {
-        const concurrentTask = await getCachedTextGenerationTask(
-          pendingTask.taskId,
-        ).catch(() => null);
-        if (!concurrentTask) {
-          await refundGenerationQuotaReservation({ reservationId: quotaReservationId }).catch(
-            () => undefined,
-          );
-        }
-      } else {
-        await rateLimitReservation!.release().catch(() => undefined);
-      }
+      await rateLimitReservation.release().catch(() => undefined);
       logGenerationEvent(
         {
           operation: "text.task_create",
@@ -906,9 +802,7 @@ export async function POST(req: NextRequest) {
       );
     }
     if (!taskReservation.created) {
-      if (!quotaReservationId) {
-        await rateLimitReservation!.release().catch(() => undefined);
-      }
+      await rateLimitReservation.release().catch(() => undefined);
       const payload = await createLatestTextGenerationTaskResponse(
         taskReservation.task,
       );
@@ -925,135 +819,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const assetPrincipal: StoryAssetRequestPrincipal | null = generationOwner;
-    if (useDurableJobs) {
-      let payloadRef: string | null = null;
-      const idempotencyKey = `text:${pendingTask.taskId}`;
-      try {
-        payloadRef = await putGenerationJobPayload({
-          storyInput: input,
-          protagonistCharacter,
-          familyCharacters,
-          dailyLimit,
-          reviewBeforeIllustrations,
-          quotaReservationId: quotaReservationId!,
-          generationPrincipalIds: generationPrincipalIds!,
-        });
-        const enqueued = await enqueueGenerationJob({
-          kind: "text",
-          storyId: pendingTask.storyId,
-          taskId: pendingTask.taskId,
-          payloadRef,
-          quotaReservationId,
-          idempotencyKey,
-        });
-        await cacheTextGenerationTask({
-          ...pendingTask,
-          durableJobId: enqueued.job.jobId,
-          updatedAt: new Date().toISOString(),
-        }).catch((error) => {
-          logGenerationEvent(
-            {
-              operation: "text.task_job_link",
-              task: pendingTask.taskId,
-              story: pendingTask.storyId,
-              status: "failed",
-              errorClass: classifyGenerationError(error),
-            },
-            "error",
-          );
-        });
-      } catch (error) {
-        let reconciledJob: GenerationJob | null = null;
-        let reconciliationUnknown = false;
-        if (payloadRef) {
-          try {
-            reconciledJob = await getGenerationJobByIdempotencyKey(idempotencyKey);
-          } catch (lookupError) {
-            reconciliationUnknown = true;
-            logGenerationEvent(
-              {
-                operation: "text.job_enqueue_reconcile",
-                task: pendingTask.taskId,
-                story: pendingTask.storyId,
-                status: "unknown",
-                errorClass: classifyGenerationError(lookupError),
-              },
-              "warn",
-            );
-          }
-        }
-        if (
-          payloadRef &&
-          matchesTextGenerationJob({
-            job: reconciledJob,
-            storyId: pendingTask.storyId,
-            taskId: pendingTask.taskId,
-            payloadRef,
-            quotaReservationId: quotaReservationId!,
-          })
-        ) {
-          await cacheTextGenerationTask({
-            ...pendingTask,
-            durableJobId: reconciledJob!.jobId,
-            updatedAt: new Date().toISOString(),
-          }).catch(() => undefined);
-          logGenerationEvent({
-            operation: "text.job_enqueue_reconcile",
-            task: pendingTask.taskId,
-            story: pendingTask.storyId,
-            status: "committed",
-          });
-        } else if (reconciliationUnknown) {
-          // The enqueue may already be committed. Keep its payload, quota and
-          // pending task intact so a later worker/retry can reconcile safely.
-        } else {
-          if (payloadRef) {
-            await deleteGenerationJobPayload(payloadRef).catch(() => false);
-          }
-          await refundGenerationQuotaReservation({
-            reservationId: quotaReservationId!,
-          }).catch(() => undefined);
-          await cacheTextGenerationTask({
-            ...pendingTask,
-            status: "failed",
-            error: "暂时无法创建可恢复的生成任务，请稍后再试。",
-            retryable: true,
-            updatedAt: new Date().toISOString(),
-          }).catch(() => undefined);
-          logGenerationEvent(
-            {
-              operation: "text.job_enqueue",
-              task: pendingTask.taskId,
-              story: pendingTask.storyId,
-              status: "failed",
-              errorClass: classifyGenerationError(error),
-            },
-            "error",
-          );
-          return NextResponse.json(
-            {
-              error: "暂时无法创建可恢复的生成任务，请稍后再试。",
-              stage: "generating_text",
-              retryable: true,
-            } satisfies GenerateErrorResponse,
-            { status: 503 },
-          );
-        }
-      }
-    } else {
-      after(() =>
-        runAsyncTextGeneration({
-          task: pendingTask,
-          storyInput: input,
-          protagonistCharacter,
-          familyCharacters,
-          dailyLimit,
-          freeGenerationsRemaining: remaining,
-          releaseRateLimit: rateLimitReservation!.release,
-        }),
-      );
-    }
+
+    after(() =>
+      runAsyncTextGeneration({
+        task: pendingTask,
+        storyInput: input,
+        protagonistCharacter,
+        familyCharacters,
+        dailyLimit,
+        freeGenerationsRemaining: remaining,
+        releaseRateLimit: rateLimitReservation!.release,
+      }),
+    );
 
     const response = NextResponse.json(createTextGenerationTaskResponse(pendingTask), {
       status: 202,
