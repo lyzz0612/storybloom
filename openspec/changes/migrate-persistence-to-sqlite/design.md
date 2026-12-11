@@ -33,7 +33,13 @@
 
 保留仍需事务的函数语义：`custom_book_*` 已在上一变更删除；`create_family_profile_for_user`、`create_account_settings_for_user` 改为建表后由应用插入默认行。
 
-### D3 Redis 退化为两张本地表 + 一个同形状适配器
+### D3 durable job 子系统整体删除（原计划为"保留但不启用"）
+
+单容器随机杀进程只丢失进行中的生成，用户在库里重试即可；而 lease / claim / reclaim / 幂等键 / attempt fence 这套机制是为"多实例 + 平台随时杀进程"设计的。移植它要在 SQLite 上重建 ZSET 队列与多段 Lua 语义，成本高且这套路径在本部署中永远不会打开。
+
+因此删除 `generation-jobs`、`generation-job-payloads`、`generation-quota-reservations`、`generation-worker`、`generation-job-config`，两条路由只保留 `after()` 异步路径；额度回到 `rateLimiter.reserve`。
+
+### D3b Redis 退化为 kv 表
 
 ```
 kv     (key TEXT PRIMARY KEY, value TEXT, expires_at INTEGER)
