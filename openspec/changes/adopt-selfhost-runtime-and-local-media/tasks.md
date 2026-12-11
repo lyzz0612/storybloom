@@ -11,8 +11,8 @@
 
 ## 2. Media storage adapter
 
-- [ ] 2.1 新增媒体适配层，实现 `upload` / `download` / `remove` / `list prefix` / `resolve url`
-- [ ] 2.2 路径规则固定为 `<mediaDir>/<bucket>/<path>`，写入前做前缀校验与 `..` 拒绝
+- [x] 2.1 新增媒体适配层，实现 `upload` / `download` / `remove` / `list prefix` / `resolve url`
+- [x] 2.2 路径规则固定为 `<mediaDir>/<bucket>/<path>`，写入前做前缀校验与 `..` 拒绝
 - [ ] 2.3 替换 `private-image-storage.ts` 中的上传与签名 URL 调用
 - [ ] 2.4 替换 `cloud-story-repository.ts` 中的资产写入与删除
 - [ ] 2.5 替换 `family-character-repository.ts`、`family-character-voice-repository.ts`
