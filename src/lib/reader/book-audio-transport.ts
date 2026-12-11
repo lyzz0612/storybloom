@@ -1,5 +1,5 @@
-import type { BookAudio } from "../../../miniprogram/src/core/types";
-import { pageAtTime } from "../../../miniprogram/src/core/book-audio";
+import type { BookAudio } from "@/lib/reader/book-audio-core";
+import { pageAtTime } from "@/lib/reader/book-audio-core";
 export type { BookAudio };
 
 export type BookAudioTransportOptions = {

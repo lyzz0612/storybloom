@@ -602,8 +602,8 @@ export default function LibraryNarrationToolbar({
         if (bookTitle) {
           updateMediaSession({
             title: bookTitle,
-            artist: seriesTitle || "StoryBloom 绘本馆",
-            album: "StoryBloom 绘本馆",
+            artist: seriesTitle || "StoryBloom",
+            album: "StoryBloom",
             cover: bookCover,
             playbackState: "playing",
             handlers: {
@@ -633,8 +633,8 @@ export default function LibraryNarrationToolbar({
           if (bookTitle) {
             updateMediaSession({
               title: bookTitle,
-              artist: seriesTitle || "StoryBloom 绘本馆",
-              album: "StoryBloom 绘本馆",
+              artist: seriesTitle || "StoryBloom",
+              album: "StoryBloom",
               cover: bookCover,
               playbackState: "paused",
             });

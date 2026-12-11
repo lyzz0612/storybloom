@@ -113,7 +113,7 @@ function createReadme(exportedAt: string) {
     "",
     "这个 ZIP 不包含登录令牌、临时签名链接、Provider 任务 ID、旁白音频、私有云副本、家庭角色库或公开分享凭据。",
     "导出只在当前浏览器完成，不会因为导出而上传本机资料。",
-    "删除本机档案不会自动删除绘本馆独立副本或私有云副本，请分别检查。",
+    "删除本机档案不会自动删除书架独立副本或私有云副本，请分别检查。",
     "",
   ].join("\n");
 }
@@ -253,7 +253,7 @@ export async function buildLocalGrowthArchiveExport(
       ],
       excludes: [
         "登录令牌、删除令牌、临时签名链接和 Provider 任务 ID",
-        "私有云副本、家庭角色库、真实声音、公开分享凭据和普通绘本馆副本",
+        "私有云副本、家庭角色库、真实声音、公开分享凭据和书架其他副本",
       ],
     },
     fieldGuide: [

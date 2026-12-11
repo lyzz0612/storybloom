@@ -12,7 +12,7 @@ export type SocialSharePreviewPage = {
 
 /**
  * 社交分享弹窗：预览逐页分享图片 + 中英文全文，可复制文本、下载 ZIP。
- * 生成绘本区与绘本馆共用，保证两处交互一致。
+ * 生成绘本区与分享阅读器共用，保证两处交互一致。
  */
 export default function SocialShareDialog({
   open,

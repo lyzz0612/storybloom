@@ -201,7 +201,7 @@ export default function GrowthArchiveControls({
         message: syncFailures
           ? "本机成长档案已删除，但个别账户导入状态未能清理；私有云副本没有被删除。"
           : action === "all"
-            ? "当前浏览器中的全部成长档案已删除；绘本馆、家庭角色和私有云副本仍保留。"
+            ? "当前浏览器中的全部成长档案已删除；书架、家庭角色和私有云副本仍保留。"
             : `已删除 ${targets.length} 个到期成长时刻；其他本机内容和私有云副本仍保留。`,
       });
     } catch (error) {
@@ -305,7 +305,7 @@ export default function GrowthArchiveControls({
       <div className={styles.governanceDanger}>
         <div>
           <h3>删除当前浏览器中的成长档案</h3>
-          <p>绘本馆独立副本、家庭角色和私有云副本不会被连带删除。</p>
+          <p>书架中的独立副本、家庭角色和私有云副本不会被连带删除。</p>
         </div>
         <div className={styles.governanceDangerActions}>
           {draftPolicy === retention.policy && retentionPreview.momentCount > 0 ? (
@@ -335,7 +335,7 @@ export default function GrowthArchiveControls({
               ? `确认删除当前浏览器中的 ${bundles.length} 个成长时刻？`
               : `确认删除预览中的 ${retentionPreview.momentCount} 个到期时刻？`}
           </strong>
-          <p>相关现场照片和成长档案内的绘本版本会删除；普通绘本馆、家庭角色、私有云和公开分享不会自动删除。</p>
+          <p>相关现场照片和成长档案内的绘本版本会删除；书架、家庭角色、私有云和公开分享不会自动删除。</p>
           <div>
             <button type="button" disabled={busyAction === "delete"} onClick={() => setConfirmAction(undefined)}>取消</button>
             <button type="button" disabled={busyAction === "delete"} onClick={() => void handleConfirmedDelete()}>

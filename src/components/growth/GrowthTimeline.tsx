@@ -327,7 +327,7 @@ export default function GrowthTimeline({
     const sourceLabel = source === "account" ? "账号" : source === "cloud" ? "私有云端" : "当前设备";
     const bundle = getMomentBundle(record);
     const localDeleteDetail = bundle
-      ? `现场照片及 ${bundle.storybookVersions.length} 个绘本版本会从成长档案移除；绘本馆中的独立副本不会自动删除。`
+      ? `现场照片及 ${bundle.storybookVersions.length} 个绘本版本会从成长档案移除；书架中的独立副本不会自动删除。`
       : "关联绘本会继续保留。";
     if (
       !window.confirm(
@@ -366,7 +366,7 @@ export default function GrowthTimeline({
     setNotice(
       source === "account" ? "已从账号删除成长记录，其他设备同步后移除；关联绘本仍保留。" : source === "cloud"
         ? "已仅删除私有云端记录。关联绘本仍保留。"
-        : "已删除当前设备中的成长时刻；绘本馆中的独立副本未被修改。",
+        : "已删除当前设备中的成长时刻；书架中的独立副本未被修改。",
     );
     if (source === "local") void refreshStorageCapacity();
     const remainingMoments = childMomentBundles.filter(

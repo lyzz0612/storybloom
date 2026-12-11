@@ -64,10 +64,6 @@ import {
 import { summarizeIllustrationProgress } from "@/lib/illustration-request-policy";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getGrowthStorageErrorCode } from "@/lib/growth-storage-capacity";
-import {
-  markPersonalizationDraftCompleted,
-  markPersonalizationDraftGeneration,
-} from "@/lib/personalization-drafts";
 import type { ClientTextGenerationTaskResponse } from "@/lib/text-generation-task";
 import type {
   GenerateErrorResponse,
@@ -431,7 +427,6 @@ export default function HomeExperience({ initialLocale, children }: {
 }) {
   const locale = initialLocale;
   const [entryMode, setEntryMode] = useState<EntryMode>("capture");
-  const [personalizationEntry, setPersonalizationEntry] = useState(false);
   const [creationEntryKey, setCreationEntryKey] = useState("");
   const [step, setStep] = useState<AppStep>("form");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -509,12 +504,6 @@ export default function HomeExperience({ initialLocale, children }: {
         generatedResult.storyId,
       );
       await localStoryRepository.save({ result: generatedResult });
-      if (generatedResult.input.personalizationDraftId) {
-        markPersonalizationDraftCompleted(
-          generatedResult.input.personalizationDraftId,
-          generatedResult.storyId,
-        );
-      }
       setHistoryRecords(await localStoryRepository.list());
       if (!existingStory) {
         setLocalFreeUsage(
@@ -740,11 +729,9 @@ export default function HomeExperience({ initialLocale, children }: {
       const parameters = readStoryCreationParameters(new URL(window.location.href));
       const mode = readEntryModeFromUrl() || "capture";
       const idea = parameters.get("idea");
-      const book = parameters.get("personalize");
       setEntryMode(mode);
-      setPersonalizationEntry(Boolean(book?.trim()));
       // An empty preset must keep the server-rendered input mounted during hydration.
-      setCreationEntryKey(idea || book ? JSON.stringify([idea, book]) : "");
+      setCreationEntryKey(idea ? JSON.stringify([idea]) : "");
       return mode;
     };
     const initialEntryMode = syncCreationEntry();
@@ -1064,15 +1051,6 @@ export default function HomeExperience({ initialLocale, children }: {
       targetMomentId.length <= 180
         ? targetMomentId.trim()
         : undefined;
-    if (
-      typeof generationData.personalizationDraftId === "string" &&
-      generationData.personalizationDraftId.length > 0
-    ) {
-      markPersonalizationDraftGeneration(
-        generationData.personalizationDraftId,
-        taskId,
-      );
-    }
     setCurrentTaskId(taskId);
     setActiveGrowthDraft(normalizedGrowthDraft || null);
     setActiveTargetMomentId(normalizedTargetMomentId || null);
@@ -1280,7 +1258,7 @@ export default function HomeExperience({ initialLocale, children }: {
       className={
         step === "form" && entryMode !== "full"
           ? `minimal-page-shell${
-              !personalizationEntry && !growthVersionPreset
+              !growthVersionPreset
                 ? " home-page-shell"
                 : ""
             }`
@@ -1417,7 +1395,7 @@ export default function HomeExperience({ initialLocale, children }: {
                     : "Loading this local Moment…"}
                 </div>
               ) : (
-                !personalizationEntry && !growthVersionPreset ? (
+                !growthVersionPreset ? (
                   <section className="home-landing-grid" aria-label={locale === "zh" ? "StoryBloom 首页创作与阅读" : "Create and read with StoryBloom"}>
                     <div className="home-creator-pane">
                       <MinimalStoryEntry
@@ -1504,9 +1482,9 @@ export default function HomeExperience({ initialLocale, children }: {
                   {growthVersionIntentError} <Link href="/me">返回成长书架</Link>
                 </div>
               ) : null}
-              {!personalizationEntry && !growthVersionPreset && !growthVersionIntentLoading ? <HomeGiftShowcase locale={locale} /> : null}
+              {!growthVersionPreset && !growthVersionIntentLoading ? <HomeGiftShowcase locale={locale} /> : null}
               {historyPanel}
-              {!personalizationEntry && !growthVersionPreset && !growthVersionIntentLoading ? children : null}
+              {!growthVersionPreset && !growthVersionIntentLoading ? children : null}
             </>
           ) : (
             <>

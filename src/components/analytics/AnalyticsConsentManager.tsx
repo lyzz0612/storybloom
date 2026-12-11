@@ -70,7 +70,7 @@ export default function AnalyticsConsentManager() {
           <div>
             <strong>{english ? "Allow anonymous analytics?" : "是否允许匿名访问分析？"}</strong>
             <p>
-              {english ? "Analytics are off by default. If allowed, only public reading and information pages may send events. Creation, family records, accounts, sign-in and shared private books stay excluded." : "默认不加载分析。允许后也只统计绘本馆、每日灵感和隐私说明等公开页面；创作、成长、家庭、账户、登录和分享页面始终不记录或发送访问事件。"}
+              {english ? "Analytics are off by default. If allowed, only public reading and information pages may send events. Creation, family records, accounts, sign-in and shared private books stay excluded." : "默认不加载分析。允许后也只统计每日灵感和隐私说明等公开页面；创作、成长、家庭、账户、登录和分享页面始终不记录或发送访问事件。"}
             </p>
             <Link href="/privacy#analytics-controls">{english ? "Review or change preferences" : "查看或随时更改设置"}</Link>
           </div>

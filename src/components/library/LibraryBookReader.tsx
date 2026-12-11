@@ -22,7 +22,7 @@ function getIllustrationStatusLabel(page: StoryPage) {
 }
 
 /**
- * 绘本馆翻页阅读器：像翻实体书一样一页一页阅读，
+ * 翻页阅读器：像翻实体书一样一页一页阅读，
  * 点击插图可放大查看并左右轮播。
  */
 export default function LibraryBookReader({

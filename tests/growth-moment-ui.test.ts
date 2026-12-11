@@ -67,7 +67,7 @@ describe("growth moment local UI contract", () => {
       "DELETE_ALL_CLOUD_GROWTH_CONFIRMATION",
     );
     expect(cloudControlsSource).toContain("不会读取、上传或删除当前设备");
-    expect(cloudControlsSource).toContain("普通绘本馆");
+    expect(cloudControlsSource).toContain("书架");
     expect(cloudControlsSource).toContain("不会自动删除");
     expect(cloudRepositorySource).not.toContain("moments:");
   });

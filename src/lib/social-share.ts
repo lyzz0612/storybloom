@@ -238,7 +238,7 @@ export function downloadBlob(blob: Blob, fileName: string) {
 
 /**
  * 生成社交分享包文件：逐页 1080x1440 图片（底部叠加中英文文字）、
- * story-bilingual.txt 全文和 README.txt。生成区与绘本馆共用同一交互。
+ * story-bilingual.txt 全文和 README.txt。生成区与分享阅读器共用同一交互。
  */
 export async function createSocialShareFiles(
   title: string,

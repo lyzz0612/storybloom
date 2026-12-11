@@ -73,8 +73,8 @@ export function updateMediaSession(input: {
       const artworkUrl = resolveArtworkUrl(input.cover);
       session.metadata = new MediaMetadata({
         title: input.title,
-        artist: input.artist || "StoryBloom 绘本馆",
-        album: input.album || "StoryBloom 绘本馆",
+        artist: input.artist || "StoryBloom",
+        album: input.album || "StoryBloom",
         ...(artworkUrl ? { artwork: [{ src: artworkUrl }] } : {}),
       });
     }

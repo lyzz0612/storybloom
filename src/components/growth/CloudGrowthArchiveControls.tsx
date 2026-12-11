@@ -243,9 +243,9 @@ export default function CloudGrowthArchiveControls({
       setNotice({
         tone: warnings.length ? "status" : "success",
         message: warnings.length
-          ? `私有云成长档案已尽量删除，但仍有 ${warnings.length} 项需要稍后重试。当前设备和绘本馆副本未删除。`
+          ? `私有云成长档案已尽量删除，但仍有 ${warnings.length} 项需要稍后重试。当前设备和书架副本未删除。`
           : action === "all"
-            ? "私有云成长档案已删除；当前设备、普通绘本馆、家庭角色和公开分享仍保留。"
+            ? "私有云成长档案已删除；当前设备、书架、家庭角色和公开分享仍保留。"
             : "到期的私有云成长时刻已删除；其他云端内容和当前设备副本仍保留。",
       });
     } catch (cause) {
@@ -344,7 +344,7 @@ export default function CloudGrowthArchiveControls({
           <p><strong>孩子档案引用：</strong>只用于区分账户内的成长时间轴，不会把 ChildProfile 合并为家庭角色。</p>
           <p><strong>日期、事实、备注与标签：</strong>来自家长主动导入或确认的成长内容。</p>
           <p><strong>成长照片：</strong>只包含家长明确选择上传到私有 Storage 的照片。</p>
-          <p><strong>关联绘本：</strong>导出正文和必要来源；删除成长档案不会连带删除普通绘本馆副本。</p>
+          <p><strong>关联绘本：</strong>导出正文和必要来源；删除成长档案不会连带删除书架中的副本。</p>
           <p><strong>明确不包含：</strong>当前设备本机档案、家庭角色库、真实声音、公开分享凭据和登录令牌。</p>
           <Link href="/child-family-data">查看儿童与家庭数据说明</Link>
         </div>
@@ -363,7 +363,7 @@ export default function CloudGrowthArchiveControls({
       <div className={styles.governanceDanger}>
         <div>
           <h3>删除私有云中的成长档案</h3>
-          <p>不会删除当前设备副本、普通绘本馆、家庭角色、真实声音或公开分享。</p>
+          <p>不会删除当前设备副本、书架、家庭角色、真实声音或公开分享。</p>
         </div>
         <div className={styles.governanceDangerActions}>
           {summary?.retentionDays && summary.expired.moments > 0 ? (
@@ -393,7 +393,7 @@ export default function CloudGrowthArchiveControls({
               ? `确认删除私有云中的 ${summary?.counts.moments || 0} 个成长时刻？`
               : `确认删除预览中的 ${summary?.expired.moments || 0} 个到期时刻？`}
           </strong>
-          <p>对应的私有云成长照片和成长档案内版本关系会删除；当前设备、普通绘本馆、家庭角色与公开分享不会自动删除。</p>
+          <p>对应的私有云成长照片和成长档案内版本关系会删除；当前设备、书架、家庭角色与公开分享不会自动删除。</p>
           <div>
             <button type="button" disabled={busyAction === "delete"} onClick={() => setConfirmAction(undefined)}>取消</button>
             <button type="button" disabled={busyAction === "delete"} onClick={() => void handleConfirmedDelete()}>

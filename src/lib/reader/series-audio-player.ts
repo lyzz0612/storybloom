@@ -1189,8 +1189,8 @@ export class SeriesAudioPlayer {
 
     this.deps.updateMediaSession({
       title: `即将播放：${upcoming.title}`,
-      artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-      album: "StoryBloom 绘本馆",
+      artist: this.state.seriesTitle || "StoryBloom",
+      album: "StoryBloom",
       cover: upcoming.cover,
       playbackState: "playing",
       handlers: {
@@ -1283,8 +1283,8 @@ export class SeriesAudioPlayer {
             this.state.announcementPlaying = true;
             this.deps.updateMediaSession({
               title: `即将播放：${upcoming.title}`,
-              artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-              album: "StoryBloom 绘本馆",
+              artist: this.state.seriesTitle || "StoryBloom",
+              album: "StoryBloom",
               cover: upcoming.cover,
               playbackState: "playing",
             });
@@ -1305,8 +1305,8 @@ export class SeriesAudioPlayer {
             this.state.phase = "paused";
             this.deps.updateMediaSession({
               title: `即将播放：${upcoming.title}`,
-              artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-              album: "StoryBloom 绘本馆",
+              artist: this.state.seriesTitle || "StoryBloom",
+              album: "StoryBloom",
               cover: upcoming.cover,
               playbackState: "paused",
             });
@@ -1381,8 +1381,8 @@ export class SeriesAudioPlayer {
           this.state.message = "音频已准备好，请点击继续播放。";
           this.deps.updateMediaSession({
             title: promoted ? upcoming.title : `即将播放：${upcoming.title}`,
-            artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-            album: "StoryBloom 绘本馆",
+            artist: this.state.seriesTitle || "StoryBloom",
+            album: "StoryBloom",
             cover: upcoming.cover,
             playbackState: "paused",
           });
@@ -1438,8 +1438,8 @@ export class SeriesAudioPlayer {
 
     this.deps.updateMediaSession({
       title: `即将播放：${upcoming.title}`,
-      artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-      album: "StoryBloom 绘本馆",
+      artist: this.state.seriesTitle || "StoryBloom",
+      album: "StoryBloom",
       cover: upcoming.cover,
       playbackState: "playing",
       handlers: {
@@ -1483,8 +1483,8 @@ export class SeriesAudioPlayer {
       this.state.announcementPlaying = true;
       this.deps.updateMediaSession({
         title: `即将播放：${upcoming.title}`,
-        artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-        album: "StoryBloom 绘本馆",
+        artist: this.state.seriesTitle || "StoryBloom",
+        album: "StoryBloom",
         cover: upcoming.cover,
         playbackState: "playing",
       });
@@ -1497,8 +1497,8 @@ export class SeriesAudioPlayer {
       this.state.phase = "paused";
       this.deps.updateMediaSession({
         title: `即将播放：${upcoming.title}`,
-        artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-        album: "StoryBloom 绘本馆",
+        artist: this.state.seriesTitle || "StoryBloom",
+        album: "StoryBloom",
         cover: upcoming.cover,
         playbackState: "paused",
       });
@@ -1575,8 +1575,8 @@ export class SeriesAudioPlayer {
 
     this.deps.updateMediaSession({
       title: `即将播放：${input.target.title}`,
-      artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-      album: "StoryBloom 绘本馆",
+      artist: this.state.seriesTitle || "StoryBloom",
+      album: "StoryBloom",
       cover: input.target.cover,
       playbackState: "playing",
       handlers: {
@@ -1917,8 +1917,8 @@ export class SeriesAudioPlayer {
     const hasNext = Boolean(nextSeriesBook(this.playlist, book.id)?.chineseAudio);
     this.deps.updateMediaSession({
       title: book.title,
-      artist: this.state.seriesTitle || "StoryBloom 绘本馆",
-      album: "StoryBloom 绘本馆",
+      artist: this.state.seriesTitle || "StoryBloom",
+      album: "StoryBloom",
       cover: book.cover,
       playbackState,
       handlers: {
