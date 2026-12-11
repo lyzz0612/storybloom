@@ -11,7 +11,7 @@
 ## 2. Redis replacement
 
 - [x] 2.1 新增键值适配器：`get` / `set` / `del` / `incr` / `decr` / `expire`，过期清理惰性执行 + 定时清理
-- [ ] 2.2 替换 `storage.ts` 的客户端与故事快照读写
+- [x] 2.2 替换 `storage.ts` 的客户端与故事快照读写
 - [ ] 2.3 替换 `request-rate-limit.ts`、`audio-rate-limit.ts`、`email/subscription-rate-limit.ts`（后者随邮件功能一并删）
 - [ ] 2.4 替换 `generation-quota-reservations.ts` 的计数逻辑
 - [ ] 2.5 替换 `temporary-story-asset-store.ts` 的元数据读写
