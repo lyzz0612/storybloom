@@ -12,10 +12,10 @@
 
 - [x] 2.1 新增键值适配器：`get` / `set` / `del` / `incr` / `decr` / `expire`，过期清理惰性执行 + 定时清理
 - [x] 2.2 替换 `storage.ts` 的客户端与故事快照读写
-- [ ] 2.3 替换 `request-rate-limit.ts`、`audio-rate-limit.ts`、`email/subscription-rate-limit.ts`（后者随邮件功能一并删）
+- [x] 2.3 替换 `request-rate-limit.ts`、`audio-rate-limit.ts`（改为进程内窗口；`email/subscription-rate-limit.ts` 已随邮件功能删除）
 - [ ] 2.4 替换 `generation-quota-reservations.ts` 的计数逻辑
 - [ ] 2.5 替换 `temporary-story-asset-store.ts` 的元数据读写
-- [ ] 2.6 把两处 Lua 原子租约改成 `BEGIN IMMEDIATE` 事务
+- [x] 2.6 把两处 Lua 原子租约改成 `BEGIN IMMEDIATE` 事务（在 2.2 的 storage.ts 重写中完成）
 - [ ] 2.7 删除 `@upstash/redis`、`@upstash/ratelimit` 依赖与 `UPSTASH_*`、`KV_REST_API_*` 环境变量
 
 ## 3. Story persistence
