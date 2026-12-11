@@ -141,7 +141,3 @@ docker compose up -d
 | 启动报原生模块加载失败 | 镜像被换成 alpine 基础时会出现；请用仓库 Dockerfile（bookworm-slim） |
 | 图片 404 但数据库有记录 | `data/media` 与数据库不是同一次备份恢复的；两者必须成对 |
 | 页面能开但生成 500 | 检查 provider 环境变量；容器日志：`docker compose logs -f storybloom` |
-
-## 与旧部署说明的关系
-
-仓库里 `Production Readiness v1` 一节描述的是旧的 Vercel + Supabase + Upstash 多实例部署（含 `vercel.json`、worker/reclaim）。那条路径已移除，相关内容仅作历史参考；自托管的就绪判断以本文与 `/api/health` 为准。

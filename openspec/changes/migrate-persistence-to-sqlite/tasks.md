@@ -14,9 +14,9 @@
 - [x] 2.2 替换 `storage.ts` 的客户端与故事快照读写
 - [x] 2.3 替换 `request-rate-limit.ts`、`audio-rate-limit.ts`（改为进程内窗口；`email/subscription-rate-limit.ts` 已随邮件功能删除）
 - [x] 2.4 删除 durable job 子系统（`generation-jobs`、`generation-job-payloads`、`generation-quota-reservations`、`generation-worker`、`generation-job-config`）与两条路由里的 durable 分支，只保留 after() 异步路径
-- [ ] 2.5 替换 `temporary-story-asset-store.ts` 的元数据读写
+- [x] 2.5 重写 `temporary-story-asset-store.ts` 为纯本地版本：字节与元数据都在 `<mediaRoot>/story-generation-assets/`，删除 Supabase 字节后端与 Redis 元数据/索引
 - [x] 2.6 把两处 Lua 原子租约改成 `BEGIN IMMEDIATE` 事务（在 2.2 的 storage.ts 重写中完成）
-- [ ] 2.7 删除 `@upstash/redis`、`@upstash/ratelimit` 依赖与 `UPSTASH_*`、`KV_REST_API_*` 环境变量
+- [x] 2.7 删除 `@upstash/redis`、`@upstash/ratelimit` 依赖与 `UPSTASH_*`、`KV_REST_API_*` 环境变量；同时删除只为 Redis/Supabase 配对检查存在的 `production-readiness` 与 `check:production`
 
 ## 3. Story persistence
 
