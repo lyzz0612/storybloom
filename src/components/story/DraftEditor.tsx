@@ -2,13 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft } from "@phosphor-icons/react";
+import { ArrowLeft, Plus, X } from "@phosphor-icons/react";
 import { describeStoryboardPage } from "@/lib/storyboard-split";
+import {
+  DRAFT_CHARACTER_ROLE_LABELS,
+  createLibraryDraftCharacter,
+  extractCharactersFromStory,
+  mergeDraftCharacters,
+  type DraftCharacter,
+} from "@/lib/draft-characters";
+import { loadFamilyData } from "@/lib/repositories/family-character-repository";
 import {
   currentRevision,
   getDraft,
   renameDraft,
   restoreRevision,
+  saveDraftCharacters,
   saveDraftPages,
   type DraftPage,
   type StoryDraft,
@@ -16,6 +25,23 @@ import {
 import styles from "./DraftEditor.module.css";
 
 type SaveStatus = "idle" | "saving" | "saved";
+
+type LibraryCharacter = {
+  id: string;
+  display_name: string;
+  relationship: string;
+  kind: "person" | "pet";
+  description: string | null;
+  source_photo_path: string | null;
+  canonical_photo_path: string | null;
+  cartoonize: boolean;
+};
+
+function libraryPhotoPath(character: LibraryCharacter) {
+  return character.cartoonize === false
+    ? character.source_photo_path || character.canonical_photo_path
+    : character.canonical_photo_path || character.source_photo_path;
+}
 
 function formatWhen(iso: string) {
   const date = new Date(iso);
@@ -33,6 +59,14 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [missing, setMissing] = useState(false);
   const [note, setNote] = useState("");
+  const [characters, setCharacters] = useState<DraftCharacter[]>([]);
+  const [characterNote, setCharacterNote] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState("");
+  const [libraryChoices, setLibraryChoices] = useState<
+    Array<LibraryCharacter & { photoUrl?: string }>
+  >([]);
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -47,6 +81,7 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
         setDraft(record);
         setTitle(record.title);
         setPages(currentRevision(record).pages);
+        setCharacters(record.characters);
         hydratedRef.current = true;
       })
       .catch(() => {
@@ -107,6 +142,76 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
     setDraft(next);
     setPages(latest.pages);
     setNote(`已把第 ${revision} 版复制成第 ${latest.revision} 版，旧版本仍然保留。`);
+  }
+
+  async function persistCharacters(next: DraftCharacter[]) {
+    setCharacters(next);
+    const saved = await saveDraftCharacters(draftId, next);
+    if (saved) setDraft(saved);
+  }
+
+  async function handleExtractCharacters() {
+    // Cover and back page are titles, not story text: including them would put
+    // the book title in front of the first sentence.
+    const found = extractCharactersFromStory(
+      pages
+        .filter((page) => page.kind === "inner")
+        .map((page) => page.text)
+        .join(""),
+    );
+    if (!found.length) {
+      setCharacterNote("故事里没有找到明确的名字或家人称呼，可以从角色库选择。");
+      return;
+    }
+    const next = mergeDraftCharacters(characters, found);
+    if (next.length === characters.length) {
+      setCharacterNote("这些角色已经在列表里了。");
+      return;
+    }
+    setCharacterNote(`从故事里找到 ${next.length - characters.length} 个角色。`);
+    await persistCharacters(next);
+  }
+
+  async function handleRemoveCharacter(characterId: string) {
+    await persistCharacters(characters.filter((item) => item.id !== characterId));
+    setCharacterNote("");
+  }
+
+  async function handleToggleLibrary() {
+    if (libraryOpen) {
+      setLibraryOpen(false);
+      return;
+    }
+    setLibraryOpen(true);
+    if (libraryChoices.length || libraryLoading) return;
+
+    setLibraryLoading(true);
+    setLibraryError("");
+    try {
+      const data = await loadFamilyData(true);
+      const choices = (data.characters as LibraryCharacter[]).map((choice) => {
+        const path = libraryPhotoPath(choice);
+        return { ...choice, photoUrl: path ? data.urls[path] : undefined };
+      });
+      setLibraryChoices(choices);
+    } catch (error) {
+      setLibraryError(
+        error instanceof Error ? error.message : "角色库读取失败，请稍后再试。",
+      );
+    } finally {
+      setLibraryLoading(false);
+    }
+  }
+
+  async function handleAddLibraryCharacter(choice: LibraryCharacter) {
+    const candidate = createLibraryDraftCharacter(choice);
+    const next = mergeDraftCharacters(characters, [candidate]);
+    if (next.length === characters.length) {
+      setCharacterNote("这个角色已经在列表里了。");
+      return;
+    }
+    setCharacterNote("");
+    await persistCharacters(next);
   }
 
   if (missing) {
@@ -171,6 +276,99 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
           {innerPages.length} 页内页 · 共 {pages.length} 页 · 更新于{" "}
           {formatWhen(draft.updatedAt)}
         </p>
+
+        <section className={styles.section} aria-labelledby="draft-cast">
+          <div className={styles.sectionHead}>
+            <h2 id="draft-cast">角色</h2>
+            <span>只用于这份草稿</span>
+          </div>
+          <p className={styles.note}>
+            角色决定插画里出现谁。可以从故事文字里识别，也可以选择角色库里的家人。
+          </p>
+          <div className={styles.charActions}>
+            <button type="button" className={styles.chipButton} onClick={handleExtractCharacters}>
+              从故事提取
+            </button>
+            <button
+              type="button"
+              className={styles.chipButton}
+              aria-expanded={libraryOpen}
+              onClick={handleToggleLibrary}
+            >
+              从角色库选
+            </button>
+          </div>
+
+          {libraryOpen ? (
+            <div className={styles.libraryPanel}>
+              {libraryLoading ? (
+                <p className={styles.note}>正在读取角色库…</p>
+              ) : libraryError ? (
+                <p className={styles.note}>
+                  {libraryError}{" "}
+                  <Link href="/login?returnTo=%2Fstories">去登录</Link>
+                </p>
+              ) : libraryChoices.length ? (
+                <div className={styles.libraryGrid}>
+                  {libraryChoices.map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      className={styles.libraryItem}
+                      onClick={() => handleAddLibraryCharacter(choice)}
+                    >
+                      {choice.photoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={choice.photoUrl} alt="" />
+                      ) : (
+                        <span>{choice.display_name.slice(0, 1)}</span>
+                      )}
+                      <strong>{choice.display_name}</strong>
+                      <small>{choice.relationship || "家人"}</small>
+                      <Plus aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className={styles.note}>
+                  角色库还是空的，可以在 <Link href="/family">家庭角色</Link> 里添加。
+                </p>
+              )}
+            </div>
+          ) : null}
+
+          {characters.length ? (
+            <ul className={styles.castList}>
+              {characters.map((character) => (
+                <li key={character.id} className={styles.castItem}>
+                  <span>
+                    <strong>{character.name}</strong>
+                    <em>{DRAFT_CHARACTER_ROLE_LABELS[character.role]}</em>
+                    <small>
+                      {character.source === "library" ? "角色库" : "故事"}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.castRemove}
+                    aria-label={`移除角色 ${character.name}`}
+                    onClick={() => handleRemoveCharacter(character.id)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.note}>还没有角色。不选也可以先生成插画。</p>
+          )}
+
+          {characterNote ? (
+            <p className={styles.note} role="status">
+              {characterNote}
+            </p>
+          ) : null}
+        </section>
 
         <section className={styles.section} aria-labelledby="draft-cover">
           <div className={styles.sectionHead}>

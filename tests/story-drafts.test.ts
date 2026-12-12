@@ -9,6 +9,8 @@ import {
   currentRevision,
   renameDraftRecord,
   restoreDraftRevision,
+  withAddedCharacters,
+  withRemovedCharacter,
 } from "@/lib/story-drafts";
 
 describe("buildDraftPages", () => {
@@ -57,6 +59,7 @@ describe("createDraftRecord", () => {
     expect(draft.revisions[0].pageCount).toBe(2);
     expect(draft.revisions[0].pages).toHaveLength(4);
     expect(draft.title).toBe("第一双鞋带");
+    expect(draft.characters).toEqual([]);
     expect(draft.createdAt).toBe("2026-01-01T00:00:00.000Z");
   });
 
@@ -136,6 +139,54 @@ describe("restoreDraftRevision", () => {
     const draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
 
     expect(restoreDraftRevision(draft, 9)).toBe(draft);
+  });
+});
+
+describe("draft characters", () => {
+  it("adds characters without touching the revision history", () => {
+    const draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
+    const next = withAddedCharacters(
+      draft,
+      [{ id: "char_1", name: "小满", role: "child", source: "story" }],
+      "2026-04-04T00:00:00.000Z",
+    );
+
+    expect(next.characters).toHaveLength(1);
+    expect(next.revisions).toBe(draft.revisions);
+    expect(currentRevision(next).revision).toBe(1);
+    expect(next.updatedAt).toBe("2026-04-04T00:00:00.000Z");
+  });
+
+  it("does not rewrite the draft when the character already exists", () => {
+    const draft = withAddedCharacters(createDraftRecord({ id: "draft_1", innerTexts: ["一"] }), [
+      { id: "char_1", name: "小满", role: "child", source: "story" },
+    ]);
+
+    expect(
+      withAddedCharacters(draft, [
+        { id: "char_2", name: "小满", role: "child", source: "library" },
+      ]),
+    ).toBe(draft);
+  });
+
+  it("removes a character by id", () => {
+    const withCast = withAddedCharacters(
+      createDraftRecord({ id: "draft_1", innerTexts: ["一"] }),
+      [
+        { id: "char_1", name: "小满", role: "child", source: "story" },
+        { id: "char_2", name: "妈妈", role: "parent", source: "story" },
+      ],
+    );
+
+    const next = withRemovedCharacter(withCast, "char_1");
+
+    expect(next.characters.map((character) => character.name)).toEqual(["妈妈"]);
+  });
+
+  it("leaves the draft untouched when the id is unknown", () => {
+    const draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
+
+    expect(withRemovedCharacter(draft, "missing")).toBe(draft);
   });
 });
 

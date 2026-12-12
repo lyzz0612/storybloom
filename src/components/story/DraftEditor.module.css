@@ -212,6 +212,158 @@
   color: var(--accent-dark);
 }
 
+.charActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chipButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chipButton:hover {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.libraryPanel {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-soft);
+}
+
+.libraryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.libraryItem {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.libraryItem:hover {
+  border-color: var(--accent);
+}
+
+.libraryItem img,
+.libraryItem > span {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 1.2rem;
+}
+
+.libraryItem strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.libraryItem small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.libraryItem svg {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.castList {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.castItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.castItem > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 0.84rem;
+}
+
+.castItem strong {
+  font-weight: 700;
+}
+
+.castItem em {
+  font-style: normal;
+  color: var(--accent-dark);
+  font-size: 0.72rem;
+}
+
+.castItem small {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.castRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.castRemove:hover {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 20px 16px 88px;

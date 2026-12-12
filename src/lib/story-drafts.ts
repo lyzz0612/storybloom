@@ -6,6 +6,10 @@
  */
 import { describeStoryboardPage } from "@/lib/storyboard-split";
 import {
+  mergeDraftCharacters,
+  type DraftCharacter,
+} from "@/lib/draft-characters";
+import {
   WORKSPACE_STORE_DRAFTS,
   createWorkspaceId,
   deleteWorkspaceRecord,
@@ -38,6 +42,8 @@ export interface DraftRevision {
 export interface StoryDraft {
   id: string;
   title: string;
+  /** Characters chosen for this draft only; the story text is never changed. */
+  characters: DraftCharacter[];
   revisions: DraftRevision[];
   createdAt: string;
   updatedAt: string;
@@ -124,6 +130,7 @@ export function createDraftRecord({
   return {
     id,
     title: normalizeDraftTitle(title, FALLBACK_DRAFT_TITLE),
+    characters: [],
     revisions: [
       {
         revision: 1,
@@ -209,6 +216,31 @@ export function renameDraftRecord(
   };
 }
 
+/** Characters are draft-level state, so they never create a new revision. */
+export function withAddedCharacters(
+  draft: StoryDraft,
+  incoming: DraftCharacter[],
+  now = new Date().toISOString(),
+): StoryDraft {
+  const next = mergeDraftCharacters(draft.characters, incoming);
+  if (next.length === draft.characters.length) return draft;
+  return { ...draft, characters: next, updatedAt: now };
+}
+
+export function withRemovedCharacter(
+  draft: StoryDraft,
+  characterId: string,
+  now = new Date().toISOString(),
+): StoryDraft {
+  const next = draft.characters.filter((character) => character.id !== characterId);
+  if (next.length === draft.characters.length) return draft;
+  return { ...draft, characters: next, updatedAt: now };
+}
+
+function normalizeDraft(record: StoryDraft): StoryDraft {
+  return Array.isArray(record.characters) ? record : { ...record, characters: [] };
+}
+
 export function sortDrafts(drafts: StoryDraft[]) {
   return [...drafts].sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
@@ -216,12 +248,14 @@ export function sortDrafts(drafts: StoryDraft[]) {
 }
 
 export async function listDrafts() {
-  return sortDrafts(await readWorkspaceRecords<StoryDraft>(WORKSPACE_STORE_DRAFTS));
+  const drafts = await readWorkspaceRecords<StoryDraft>(WORKSPACE_STORE_DRAFTS);
+  return sortDrafts(drafts.map(normalizeDraft));
 }
 
 export async function getDraft(id: string) {
   const drafts = await readWorkspaceRecords<StoryDraft>(WORKSPACE_STORE_DRAFTS);
-  return drafts.find((draft) => draft.id === id) ?? null;
+  const draft = drafts.find((item) => item.id === id);
+  return draft ? normalizeDraft(draft) : null;
 }
 
 export async function createDraft(input: {
@@ -269,4 +303,12 @@ export async function renameDraft(id: string, title: string) {
 
 export async function deleteDraft(id: string) {
   await deleteWorkspaceRecord(WORKSPACE_STORE_DRAFTS, id);
+}
+
+export async function saveDraftCharacters(id: string, characters: DraftCharacter[]) {
+  const draft = await getDraft(id);
+  if (!draft) return null;
+  const next: StoryDraft = { ...draft, characters, updatedAt: new Date().toISOString() };
+  await writeWorkspaceRecord(WORKSPACE_STORE_DRAFTS, next);
+  return next;
 }
