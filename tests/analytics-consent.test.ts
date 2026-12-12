@@ -54,11 +54,7 @@ describe("analytics consent boundary", () => {
   });
 
   it("allows only public content routes and rejects every family-sensitive path", () => {
-    for (const path of [
-      "/inspiration",
-      "/privacy",
-      "/child-family-data",
-    ]) {
+    for (const path of ["/privacy", "/child-family-data"]) {
       expect(isPublicAnalyticsPath(path)).toBe(true);
     }
     for (const path of [
@@ -78,7 +74,7 @@ describe("analytics consent boundary", () => {
       isPublicAnalyticsUrl(
         "https://storybloom.valleylmh.vip/inspiration",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isPublicAnalyticsUrl(
         "https://storybloom.valleylmh.vip/user/growth?source=cloud",

@@ -170,7 +170,7 @@ afterEach(() => {
 });
 
 describe("illustration generation executor", () => {
-  it("uses private assets whenever the durable backend is ready, independent of the jobs flag", () => {
+  it("uses private assets whenever the asset backend is ready, independent of the jobs flag", () => {
     expect(getIllustrationAssetMode()).toEqual({ enabled: true, reason: null });
 
     vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "0");
@@ -184,12 +184,6 @@ describe("illustration generation executor", () => {
     expect(getIllustrationAssetMode()).toEqual({
       enabled: false,
       reason: "storage_not_ready",
-    });
-
-    mocks.getStorageCapabilities.mockReturnValue({ shared: false });
-    expect(getIllustrationAssetMode()).toEqual({
-      enabled: false,
-      reason: "flag_disabled",
     });
 
     vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "1");

@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readMimoVoiceSample, synthesizeMimoFamilyVoice } from "@/lib/mimo-family-voice-server";
+import { FAMILY_VOICE_SAMPLE_BUCKET } from "@/lib/family-voice";
 
-const { download } = vi.hoisted(() => ({ download: vi.fn() }));
-vi.mock("@/lib/email/supabase-admin", () => ({
-  getSupabaseAdmin: () => ({ storage: { from: () => ({ download }) } }),
+const { readMediaObject } = vi.hoisted(() => ({ readMediaObject: vi.fn() }));
+vi.mock("@/lib/media/media-store", () => ({
+  readMediaObject,
 }));
 
 const reference = Buffer.from("private fixture");
@@ -14,7 +15,12 @@ const upstream = vi.fn();
 beforeEach(() => {
   vi.stubEnv("MIMO_API_KEY", "fixture-key");
   vi.stubGlobal("fetch", upstream.mockReset());
-  download.mockResolvedValue({ data: new Blob([reference], { type: "audio/wav" }), error: null });
+  readMediaObject.mockResolvedValue({
+    data: reference,
+    contentType: "audio/wav",
+    byteSize: reference.length,
+    relativePath: sample.path,
+  });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -28,7 +34,7 @@ it("sends the authorized recording with this page's text and returns only MP3 by
   }] }));
   const result = await synthesizeMimoFamilyVoice("你好。\nHello.", sample);
   expect(result).toEqual({ bytes, contentType: "audio/mpeg" });
-  expect(download).toHaveBeenCalledWith(sample.path);
+  expect(readMediaObject).toHaveBeenCalledWith(FAMILY_VOICE_SAMPLE_BUCKET, sample.path);
   const [url, init] = upstream.mock.calls[0];
   expect(url).toBe("https://api.xiaomimimo.com/v1/chat/completions");
   expect(JSON.parse(init.body)).toEqual({

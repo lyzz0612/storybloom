@@ -16,16 +16,8 @@ const mocks = vi.hoisted(() => ({
   reserveSync: vi.fn(),
   release: vi.fn(),
   generateStoryText: vi.fn(),
-  putGenerationJobPayload: vi.fn(),
-  deleteGenerationJobPayload: vi.fn(),
-  enqueueGenerationJob: vi.fn(),
-  getGenerationJobByIdempotencyKey: vi.fn(),
-  reserveGenerationQuota: vi.fn(),
-  refundGenerationQuotaReservation: vi.fn(),
   requireAuthenticatedUser: vi.fn(),
   listFamilyCharacters: vi.fn(),
-  familyCharacterUserScope: vi.fn(),
-  familyCharacterIdFilter: vi.fn(),
   resolveStoryAssetRequestPrincipal: vi.fn(),
   attachStoryAssetSessionCookie: vi.fn((response) => response),
 }));
@@ -68,21 +60,8 @@ vi.mock("@/lib/auth/session", async (importOriginal) => ({
   getAuthenticatedUser: async () => ({ id: "user-1", username: "u", displayName: null, dailyLimit: null }),
 }));
 
-vi.mock("@/lib/email/supabase-admin", () => ({
-  getSupabaseAdmin: () => {
-    const query = {
-      eq: (column: string, value: string) => {
-        mocks.familyCharacterUserScope(column, value);
-        return query;
-      },
-      in: (column: string, values: string[]) => {
-        mocks.familyCharacterIdFilter(column, values);
-        return query;
-      },
-      order: mocks.listFamilyCharacters,
-    };
-    return { from: () => ({ select: () => query }) };
-  },
+vi.mock("@/lib/family/family-store", () => ({
+  listFamilyCharacters: (userId: string) => mocks.listFamilyCharacters(userId),
 }));
 
 vi.mock("@/lib/story-visual-bible", async (importOriginal) => ({
@@ -109,22 +88,6 @@ vi.mock("@/lib/image-generator", () => ({
       imageAttempts: [],
     })),
   getImageToImageProviderForPage: () => "cpa",
-}));
-
-vi.mock("@/lib/generation-job-payloads", () => ({
-  putGenerationJobPayload: mocks.putGenerationJobPayload,
-  deleteGenerationJobPayload: mocks.deleteGenerationJobPayload,
-}));
-
-vi.mock("@/lib/generation-jobs", () => ({
-  enqueueGenerationJob: mocks.enqueueGenerationJob,
-  getGenerationJobByIdempotencyKey: mocks.getGenerationJobByIdempotencyKey,
-}));
-
-vi.mock("@/lib/generation-quota-reservations", () => ({
-  createGenerationQuotaReservationId: () => "quota_123456789012",
-  reserveGenerationQuota: mocks.reserveGenerationQuota,
-  refundGenerationQuotaReservation: mocks.refundGenerationQuotaReservation,
 }));
 
 vi.mock("@/lib/story-asset-principal", () => ({
@@ -215,25 +178,8 @@ describe("generate route reliable task contract", () => {
     });
     mocks.cacheStory.mockResolvedValue(undefined);
     mocks.cacheTextGenerationTask.mockResolvedValue(undefined);
-    mocks.putGenerationJobPayload.mockResolvedValue(`payload_${"p".repeat(32)}`);
-    mocks.deleteGenerationJobPayload.mockResolvedValue(true);
-    mocks.enqueueGenerationJob.mockResolvedValue({
-      created: true,
-      job: { jobId: "job_123456789012" },
-    });
-    mocks.getGenerationJobByIdempotencyKey.mockResolvedValue(null);
-    mocks.reserveGenerationQuota.mockResolvedValue({
-      outcome: "reserved",
-      created: true,
-      remaining: 2,
-      reservation: { reservationId: "quota_123456789012" },
-    });
-    mocks.refundGenerationQuotaReservation.mockResolvedValue({
-      outcome: "refunded",
-      changed: true,
-    });
     mocks.requireAuthenticatedUser.mockResolvedValue({ id: "user-1" });
-    mocks.listFamilyCharacters.mockResolvedValue({ data: [], error: null });
+    mocks.listFamilyCharacters.mockReturnValue([]);
     mocks.resolveStoryAssetRequestPrincipal.mockResolvedValue({
       principal: { type: "anonymous", id: `v1_${"a".repeat(64)}` },
       anonymousPrincipal: { type: "anonymous", id: `v1_${"a".repeat(64)}` },
@@ -261,7 +207,6 @@ describe("generate route reliable task contract", () => {
     }));
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-    vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "0");
   });
 
   afterEach(() => {
@@ -289,20 +234,17 @@ describe("generate route reliable task contract", () => {
 
   it("allows an ordinary family protagonist without a personalization Anchor", async () => {
     const protagonistId = "11111111-1111-4111-8111-111111111111";
-    mocks.listFamilyCharacters.mockResolvedValueOnce({
-      data: [
-        {
-          id: protagonistId,
-          display_name: "童童",
-          relationship: "孩子",
-          description: "短发、蓝色外套",
-          canonical_photo_path: null,
-          source_photo_path: null,
-          cartoonize: true,
-        },
-      ],
-      error: null,
-    });
+    mocks.listFamilyCharacters.mockReturnValueOnce([
+      {
+        id: protagonistId,
+        display_name: "童童",
+        relationship: "孩子",
+        description: "短发、蓝色外套",
+        canonical_photo_path: null,
+        source_photo_path: null,
+        cartoonize: true,
+      },
+    ]);
 
     const response = await POST(
       createRequest({
@@ -330,11 +272,11 @@ describe("generate route reliable task contract", () => {
 
   it("repairs a saved parent's old reading-age appearance before generating the story", async () => {
     const protagonistId = "11111111-1111-4111-8111-111111111111";
-    mocks.listFamilyCharacters.mockResolvedValueOnce({
-      data: [{ id: protagonistId, display_name: "童童爸", relationship: "爸爸",
+    mocks.listFamilyCharacters.mockReturnValueOnce([
+      { id: protagonistId, display_name: "童童爸", relationship: "爸爸",
         description: "童童爸，爸爸，4-5 岁年龄感，保持日常发型、脸型和显著特征，穿舒适简洁的绘本服装",
-        canonical_photo_path: null, source_photo_path: null, cartoonize: true }], error: null,
-    });
+        canonical_photo_path: null, source_photo_path: null, cartoonize: true },
+    ]);
     const response = await POST(createRequest({
       childName: "童童爸", protagonistFamilyCharacterId: protagonistId, familyCharacterIds: [protagonistId],
       personalizationAnchor: {
@@ -358,13 +300,13 @@ describe("generate route reliable task contract", () => {
       id, display_name, relationship, description: `${relationship}的外貌`,
       source_photo_path: photo, canonical_photo_path: null, cartoonize: false,
     });
-    mocks.listFamilyCharacters.mockResolvedValueOnce({ data: [
+    mocks.listFamilyCharacters.mockReturnValueOnce([
       row(dadId, "童童爸", "爸爸", `user-1/${dadId}/source.webp`),
       row(momId, "童童妈", "妈妈", `user-1/${momId}/source.webp`),
       row(protagonistId, "童童", "孩子"),
       row("44444444-4444-4444-8444-444444444444", "童童爸", "爸爸"),
       row("55555555-5555-4555-8555-555555555555", "童童", "孩子", "user-1/duplicate/source.webp"),
-    ], error: null });
+    ]);
     const response = await POST(createRequest({
       protagonistFamilyCharacterId: protagonistId, familyCharacterIds: [protagonistId],
       customTheme: "童童和爸爸妈妈一起做早餐",
@@ -376,17 +318,16 @@ describe("generate route reliable task contract", () => {
     expect(generatedInput.familyCharacters[1]).toMatchObject({
       relation: "爸爸", isProtagonist: false, sourceReferenceAssetPath: `user-1/${dadId}/source.webp`,
     });
-    expect(mocks.familyCharacterUserScope).toHaveBeenCalledWith("user_id", "user-1");
-    expect(mocks.familyCharacterIdFilter).not.toHaveBeenCalled();
+    expect(mocks.listFamilyCharacters).toHaveBeenCalledWith("user-1");
   });
 
   it("still rejects a selected id that is not in the authenticated user's family", async () => {
     const protagonistId = "11111111-1111-4111-8111-111111111111";
     const foreignId = "22222222-2222-4222-8222-222222222222";
-    mocks.listFamilyCharacters.mockResolvedValueOnce({ data: [{
+    mocks.listFamilyCharacters.mockReturnValueOnce([{
       id: protagonistId, display_name: "童童", relationship: "孩子", description: "五岁孩子",
       source_photo_path: null, canonical_photo_path: null, cartoonize: true,
-    }], error: null });
+    }]);
     const response = await POST(createRequest({
       protagonistFamilyCharacterId: protagonistId, familyCharacterIds: [protagonistId, foreignId],
     }));
@@ -396,13 +337,15 @@ describe("generate route reliable task contract", () => {
 
   it("keeps legacy requests without a confirmed protagonist restricted to their selected family ids", async () => {
     const characterId = "11111111-1111-4111-8111-111111111111";
-    mocks.listFamilyCharacters.mockResolvedValueOnce({ data: [{
+    mocks.listFamilyCharacters.mockReturnValueOnce([{
       id: characterId, display_name: "童童", relationship: "孩子", description: "五岁孩子",
       source_photo_path: null, canonical_photo_path: null, cartoonize: true,
-    }], error: null });
+    }]);
     const response = await POST(createRequest({ familyCharacterIds: [characterId] }));
     expect(response.status).toBe(200);
-    expect(mocks.familyCharacterIdFilter).toHaveBeenCalledWith("id", [characterId]);
+    expect(mocks.listFamilyCharacters).toHaveBeenCalledWith("user-1");
+    const generatedInput = mocks.generateStoryText.mock.calls[0][0];
+    expect(generatedInput.familyCharacters.map((c: { id: string }) => c.id)).toEqual([characterId]);
   });
 
   it("still rejects a personalized Anchor bound to a different protagonist", async () => {
@@ -476,146 +419,6 @@ describe("generate route reliable task contract", () => {
         result: expect.objectContaining({ totalPages: 8 }),
       }),
     );
-  });
-
-  it("enqueues a durable text job instead of relying on after when the feature is enabled", async () => {
-    vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "1");
-    const response = await POST(
-      createRequest({
-        generationRequestMode: "async",
-        generationTaskId: "task_123456789012",
-        reviewBeforeIllustrations: true,
-      }),
-    );
-
-    expect(response.status).toBe(202);
-    expect(mocks.afterCallbacks).toHaveLength(0);
-    expect(mocks.reserve).not.toHaveBeenCalled();
-    expect(mocks.reserveGenerationQuota).toHaveBeenCalledWith(
-      expect.objectContaining({
-        reservationId: "quota_123456789012",
-        idempotencyKey: "text:task_123456789012",
-      }),
-    );
-    expect(mocks.putGenerationJobPayload).toHaveBeenCalledWith(
-      expect.objectContaining({
-        quotaReservationId: "quota_123456789012",
-        generationPrincipalIds: [expect.stringMatching(/^v1_[a-f0-9]{64}$/)],
-      }),
-    );
-    expect(mocks.enqueueGenerationJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "text",
-        taskId: "task_123456789012",
-        quotaReservationId: "quota_123456789012",
-      }),
-    );
-    expect(mocks.cacheTextGenerationTask).toHaveBeenCalledWith(
-      expect.objectContaining({ durableJobId: "job_123456789012" }),
-    );
-  });
-
-  it("rolls back durable quota and payload when enqueue fails", async () => {
-    vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "1");
-    mocks.enqueueGenerationJob.mockRejectedValueOnce(new Error("redis unavailable"));
-
-    const response = await POST(
-      createRequest({
-        generationRequestMode: "async",
-        generationTaskId: "task_123456789012",
-      }),
-    );
-
-    expect(response.status).toBe(503);
-    expect(mocks.deleteGenerationJobPayload).toHaveBeenCalledWith(
-      `payload_${"p".repeat(32)}`,
-    );
-    expect(mocks.refundGenerationQuotaReservation).toHaveBeenCalledWith({
-      reservationId: "quota_123456789012",
-    });
-    expect(mocks.cacheTextGenerationTask).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "failed", retryable: true }),
-    );
-    expect(mocks.afterCallbacks).toHaveLength(0);
-  });
-
-  it("reconciles a text enqueue committed before the network error", async () => {
-    vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "1");
-    mocks.enqueueGenerationJob.mockRejectedValueOnce(new Error("response lost"));
-    mocks.getGenerationJobByIdempotencyKey.mockImplementationOnce(async () => {
-      const pendingTask = mocks.createTextGenerationTaskIfAbsent.mock.calls[0][0];
-      return {
-        kind: "text",
-        jobId: "job_reconciled_1234",
-        storyId: pendingTask.storyId,
-        taskId: pendingTask.taskId,
-        payloadRef: `payload_${"p".repeat(32)}`,
-        quotaReservationId: "quota_123456789012",
-      };
-    });
-
-    const response = await POST(
-      createRequest({
-        generationRequestMode: "async",
-        generationTaskId: "task_123456789012",
-      }),
-    );
-
-    expect(response.status).toBe(202);
-    expect(mocks.getGenerationJobByIdempotencyKey).toHaveBeenCalledWith(
-      "text:task_123456789012",
-    );
-    expect(mocks.deleteGenerationJobPayload).not.toHaveBeenCalled();
-    expect(mocks.refundGenerationQuotaReservation).not.toHaveBeenCalled();
-    expect(mocks.cacheTextGenerationTask).toHaveBeenCalledWith(
-      expect.objectContaining({ durableJobId: "job_reconciled_1234" }),
-    );
-  });
-
-  it("keeps text resources when enqueue reconciliation is unavailable", async () => {
-    vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "1");
-    mocks.enqueueGenerationJob.mockRejectedValueOnce(new Error("response lost"));
-    mocks.getGenerationJobByIdempotencyKey.mockRejectedValueOnce(
-      new Error("lookup unavailable"),
-    );
-
-    const response = await POST(
-      createRequest({
-        generationRequestMode: "async",
-        generationTaskId: "task_123456789012",
-      }),
-    );
-
-    expect(response.status).toBe(202);
-    expect(mocks.deleteGenerationJobPayload).not.toHaveBeenCalled();
-    expect(mocks.refundGenerationQuotaReservation).not.toHaveBeenCalled();
-    expect(mocks.cacheTextGenerationTask).not.toHaveBeenCalledWith(
-      expect.objectContaining({ status: "failed" }),
-    );
-  });
-
-  it("compensates when text reconciliation finds a mismatched job", async () => {
-    vi.stubEnv("STORYBLOOM_PRODUCTION_JOBS_ENABLED", "1");
-    mocks.enqueueGenerationJob.mockRejectedValueOnce(new Error("response lost"));
-    mocks.getGenerationJobByIdempotencyKey.mockResolvedValueOnce({
-      kind: "text",
-      jobId: "job_mismatch_1234",
-      storyId: "different-story",
-      taskId: "task_123456789012",
-      payloadRef: `payload_${"p".repeat(32)}`,
-      quotaReservationId: "quota_123456789012",
-    });
-
-    const response = await POST(
-      createRequest({
-        generationRequestMode: "async",
-        generationTaskId: "task_123456789012",
-      }),
-    );
-
-    expect(response.status).toBe(503);
-    expect(mocks.deleteGenerationJobPayload).toHaveBeenCalled();
-    expect(mocks.refundGenerationQuotaReservation).toHaveBeenCalled();
   });
 
   it("reuses a client-preallocated task id without generating or charging twice", async () => {

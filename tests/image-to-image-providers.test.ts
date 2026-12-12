@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveStoryFamilyCast } from "@/lib/story-family-cast";
 import type { StoryInput } from "@/types";
 
-const { getSupabaseAdminMock, inspectIllustrationQualityMock } = vi.hoisted(() => ({
-  getSupabaseAdminMock: vi.fn(),
+const { readMediaObjectMock, inspectIllustrationQualityMock } = vi.hoisted(() => ({
+  readMediaObjectMock: vi.fn(),
   inspectIllustrationQualityMock: vi.fn(),
 }));
 
@@ -13,9 +13,15 @@ vi.mock("@/lib/storage", () => ({
   ),
 }));
 
-vi.mock("@/lib/email/supabase-admin", () => ({
-  getSupabaseAdmin: getSupabaseAdminMock,
+vi.mock("@/lib/media/media-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/media/media-store")>()),
+  readMediaObject: (...args: unknown[]) => readMediaObjectMock(...args),
 }));
+
+function familyMediaObject(bytes: string | Uint8Array, contentType: string) {
+  const data = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  return { data, contentType, byteSize: data.byteLength };
+}
 
 vi.mock("@/lib/illustration-quality", () => ({
   inspectIllustrationQuality: inspectIllustrationQualityMock,
@@ -87,7 +93,7 @@ const envKeys = [
 const originalEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 
 beforeEach(() => {
-  getSupabaseAdminMock.mockReset();
+  readMediaObjectMock.mockReset();
   inspectIllustrationQualityMock.mockReset().mockResolvedValue({
     version: 1 as const,
     status: "passed" as const,
@@ -771,15 +777,11 @@ describe("image-to-image provider routing", () => {
     process.env.CPA_API_KEY = "cpa-test";
     process.env.CPA_BASE_URL = "https://relay.example/v1";
     process.env.CPA_IMAGE_MODEL = "gemini-3.1-flash-image";
-    const download = vi
-      .fn()
-      .mockResolvedValueOnce({ data: new Blob(["child-source"], { type: "image/webp" }), error: null })
-      .mockResolvedValueOnce({ data: new Blob(["mother-source"], { type: "image/png" }), error: null })
-      .mockResolvedValueOnce({ data: new Blob(["child-canonical"], { type: "image/webp" }), error: null })
-      .mockResolvedValueOnce({ data: new Blob(["mother-canonical"], { type: "image/png" }), error: null });
-    getSupabaseAdminMock.mockReturnValue({
-      storage: { from: () => ({ download }) },
-    });
+    readMediaObjectMock
+      .mockResolvedValueOnce(familyMediaObject("child-source", "image/webp"))
+      .mockResolvedValueOnce(familyMediaObject("mother-source", "image/png"))
+      .mockResolvedValueOnce(familyMediaObject("child-canonical", "image/webp"))
+      .mockResolvedValueOnce(familyMediaObject("mother-canonical", "image/png"));
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -851,7 +853,7 @@ describe("image-to-image provider routing", () => {
     });
 
     expect(result.provider).toBe("cpa");
-    expect(download).toHaveBeenCalledTimes(4);
+    expect(readMediaObjectMock).toHaveBeenCalledTimes(4);
     const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
     const referenceContent = body.messages[0].content.slice(1) as Array<{
       type: string;
@@ -882,10 +884,9 @@ describe("image-to-image provider routing", () => {
     process.env[`${provider.toUpperCase()}_API_KEY`] = "test-image-key";
     process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = `${provider}:1`;
     const prefix = `automatic-family-${provider}`;
-    const download = vi.fn(async (assetPath: string) => ({
-      data: new Blob([assetPath], { type: "image/webp" }), error: null,
-    }));
-    getSupabaseAdminMock.mockReturnValue({ storage: { from: () => ({ download }) } });
+    readMediaObjectMock.mockImplementation(
+      async (_bucket: string, assetPath: string) => familyMediaObject(assetPath, "image/webp"),
+    );
     const fetchMock = vi.fn().mockResolvedValue(new Response(
       JSON.stringify({ data: [{ b64_json: "ZmFtaWx5" }] }),
       { status: 200, headers: { "Content-Type": "application/json" } },
@@ -931,7 +932,7 @@ describe("image-to-image provider routing", () => {
     expect(referenceContents).toEqual([
       `${prefix}/child/source.webp`, `${prefix}/dad/source.webp`, `${prefix}/mom/canonical.webp`,
     ]);
-    expect(download.mock.calls.map(([assetPath]) => assetPath)).toEqual([
+    expect(readMediaObjectMock.mock.calls.map(([, assetPath]) => assetPath)).toEqual([
       `${prefix}/child/source.webp`, `${prefix}/dad/source.webp`, `${prefix}/mom/canonical.webp`,
     ]);
     expect(prompt.length).toBeLessThanOrEqual(6000);
@@ -946,8 +947,7 @@ describe("image-to-image provider routing", () => {
   it("keeps a companion's labeled photo alongside an uploaded protagonist on a long Agnes page", async () => {
     process.env.AGNES_API_KEY = "wardrobe-test";
     process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "agnes:1";
-    const download = vi.fn(async () => ({ data: new Blob(["mother"], { type: "image/webp" }), error: null }));
-    getSupabaseAdminMock.mockReturnValue({ storage: { from: () => ({ download }) } });
+    readMediaObjectMock.mockResolvedValue(familyMediaObject("mother", "image/webp"));
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ b64_json: "YWduZXM=" }] }));
     vi.stubGlobal("fetch", fetchMock);
     const scene = "Mother takes off her warm-up jacket at the yoga studio.";
@@ -964,7 +964,7 @@ describe("image-to-image provider routing", () => {
       ],
     });
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
-    expect(download.mock.calls).toHaveLength(1);
+    expect(readMediaObjectMock.mock.calls).toHaveLength(1);
     expect(body.extra_body.image).toHaveLength(2);
     expect(body.prompt).toContain("Image 1: MAIN CHARACTER");
     expect(body.prompt).toContain("Image 2: CHARACTER mom (妈妈)");
@@ -976,19 +976,9 @@ describe("image-to-image provider routing", () => {
   it("creates one neutral full-body story outfit anchor from face and cartoon references", async () => {
     process.env.CPA_API_KEY = "cpa-test";
     process.env.CPA_BASE_URL = "https://relay.example/v1";
-    const download = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: new Blob(["source"], { type: "image/webp" }),
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: new Blob(["canonical"], { type: "image/png" }),
-        error: null,
-      });
-    getSupabaseAdminMock.mockReturnValue({
-      storage: { from: () => ({ download }) },
-    });
+    readMediaObjectMock
+      .mockResolvedValueOnce(familyMediaObject("source", "image/webp"))
+      .mockResolvedValueOnce(familyMediaObject("canonical", "image/png"));
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -1048,19 +1038,12 @@ describe("image-to-image provider routing", () => {
     expect(body.messages[0].content.filter((item: { type: string }) => item.type === "image_url")).toHaveLength(2);
   });
 
-  it("retries a transient Supabase family reference fetch failure", async () => {
+  it("retries a transient family reference fetch failure", async () => {
     process.env.CPA_API_KEY = "cpa-test";
     process.env.CPA_BASE_URL = "https://relay.example/v1";
-    const download = vi
-      .fn()
+    readMediaObjectMock
       .mockRejectedValueOnce(new TypeError("fetch failed"))
-      .mockResolvedValueOnce({
-        data: new Blob(["source"], { type: "image/webp" }),
-        error: null,
-      });
-    getSupabaseAdminMock.mockReturnValue({
-      storage: { from: () => ({ download }) },
-    });
+      .mockResolvedValueOnce(familyMediaObject("source", "image/webp"));
     const fetchMock = vi.fn().mockImplementation(async () =>
       new Response(
         JSON.stringify({
@@ -1097,19 +1080,13 @@ describe("image-to-image provider routing", () => {
     });
 
     expect(result.provider).toBe("cpa");
-    expect(download).toHaveBeenCalledTimes(2);
+    expect(readMediaObjectMock).toHaveBeenCalledTimes(2);
   });
 
   it("reuses downloaded family references for every page in the same story", async () => {
     process.env.CPA_API_KEY = "cpa-test";
     process.env.CPA_BASE_URL = "https://relay.example/v1";
-    const download = vi.fn().mockResolvedValue({
-      data: new Blob(["source"], { type: "image/webp" }),
-      error: null,
-    });
-    getSupabaseAdminMock.mockReturnValue({
-      storage: { from: () => ({ download }) },
-    });
+    readMediaObjectMock.mockResolvedValue(familyMediaObject("source", "image/webp"));
     const fetchMock = vi.fn().mockImplementation(async () =>
       new Response(
         JSON.stringify({
@@ -1152,7 +1129,7 @@ describe("image-to-image provider routing", () => {
       pageNumber: 2,
     });
 
-    expect(download).toHaveBeenCalledOnce();
+    expect(readMediaObjectMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -1192,10 +1169,7 @@ describe("image-to-image provider routing", () => {
     process.env.ORBITIX_API_KEY = "orbitix-test";
     process.env.CPA_API_KEY = "cpa-test";
     process.env.CPA_BASE_URL = "https://unused-cpa.example/v1";
-    const download = vi.fn().mockResolvedValue({
-      data: new Blob(["family-photo"], { type: "image/png" }), error: null,
-    });
-    getSupabaseAdminMock.mockReturnValue({ storage: { from: () => ({ download }) } });
+    readMediaObjectMock.mockResolvedValue(familyMediaObject("family-photo", "image/png"));
     const fetchMock = vi.fn().mockImplementation(async () => new Response(
       JSON.stringify({ data: [{ b64_json: "ZmFtaWx5" }] }),
       { status: 200, headers: { "Content-Type": "application/json" } },
@@ -1235,10 +1209,7 @@ describe("image-to-image provider routing", () => {
       delete process.env.CPA_BASE_URL;
       process.env[`${provider.toUpperCase()}_API_KEY`] = `${provider}-test`;
       process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = `${provider}:1`;
-      const download = vi.fn().mockResolvedValue({
-        data: new Blob(["family-photo"], { type: "image/png" }), error: null,
-      });
-      getSupabaseAdminMock.mockReturnValue({ storage: { from: () => ({ download }) } });
+      readMediaObjectMock.mockResolvedValue(familyMediaObject("family-photo", "image/png"));
       const fetchMock = vi.fn().mockResolvedValue(new Response(
         JSON.stringify({ data: [{ b64_json: "YW5jaG9y" }] }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -1306,16 +1277,7 @@ describe("image-to-image provider routing", () => {
     process.env.CPA_API_KEY = "cpa-test";
     process.env.CPA_BASE_URL = "https://relay.example/v1";
     process.env.AGNES_API_KEY = "agnes-test";
-    getSupabaseAdminMock.mockReturnValue({
-      storage: {
-        from: () => ({
-          download: vi.fn().mockResolvedValue({
-            data: new Blob(["child"], { type: "image/webp" }),
-            error: null,
-          }),
-        }),
-      },
-    });
+    readMediaObjectMock.mockResolvedValue(familyMediaObject("child", "image/webp"));
     const sensitiveMessage =
       "Bearer known-auth-secret 童童 private prompt https://example.test?a=token";
     const fetchMock = vi.fn().mockResolvedValue(

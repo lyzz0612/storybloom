@@ -55,6 +55,7 @@ import {
 } from "@/lib/narration-audio-server";
 
 beforeEach(() => {
+  vi.stubEnv("STORY_AUDIO_CACHE_DISABLED", "1");
   process.env.GEMINI_API_KEY = "test-key";
   delete process.env.BAILIAN_TOKEN_KEY;
   delete process.env.DASHSCOPE_TOKEN_KEY;

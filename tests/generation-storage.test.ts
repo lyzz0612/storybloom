@@ -314,35 +314,6 @@ afterEach(async () => {
 });
 
 describe("generation storage safety and durability", () => {
-  it("logs only safe metadata when disk persistence falls back to memory", async () => {
-    await rm(cacheDir, { recursive: true, force: true });
-    await writeFile(cacheDir, "not-a-directory", { mode: 0o600 });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { cacheStory, cacheTextGenerationTask } = await import("@/lib/storage");
-    const story = createStory("story-01");
-    const task = createTask();
-
-    await expect(cacheStory(story.id, story)).resolves.toBeUndefined();
-    await expect(cacheTextGenerationTask(task)).resolves.toBeUndefined();
-
-    expect(warn).toHaveBeenCalledWith({
-      operation: "storage.story_write",
-      story: story.id,
-      status: "memory_fallback",
-      errorClass: "storage_unavailable",
-    });
-    expect(warn).toHaveBeenCalledWith({
-      operation: "storage.text_task_write",
-      task: task.taskId,
-      story: task.storyId,
-      status: "memory_fallback",
-      errorClass: "storage_unavailable",
-    });
-    const serializedLogs = JSON.stringify(warn.mock.calls);
-    expect(serializedLogs).not.toContain(cacheDir);
-    expect(serializedLogs).not.toContain("ENOTDIR");
-    expect(serializedLogs).not.toContain("not-a-directory");
-  });
   it("rejects traversal, absolute paths, and encoded separators as story ids", async () => {
     const { cacheStory, getCachedStory, validateStoryId } = await import(
       "@/lib/storage"
@@ -359,135 +330,10 @@ describe("generation storage safety and durability", () => {
     await expect(access(path.join(path.dirname(cacheDir), "outside.json"))).rejects.toThrow();
   });
 
-  it("requires shared storage when durable task creation is requested in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    const {
-      createTextGenerationTaskIfAbsent,
-      getStorageCapabilities,
-      isDurableStorageReady,
-      requireDurableStorage,
-    } = await import("@/lib/storage");
 
-    expect(getStorageCapabilities()).toMatchObject({
-      durability: "local-file",
-      redisConfigured: false,
-      shared: false,
-    });
-    expect(isDurableStorageReady()).toBe(false);
-    expect(() => requireDurableStorage()).toThrow(
-      expect.objectContaining({ code: "STORAGE_NOT_DURABLE" }),
-    );
-    await expect(
-      createTextGenerationTaskIfAbsent(createTask(), { requireDurable: true }),
-    ).rejects.toMatchObject({ code: "STORAGE_NOT_DURABLE" });
-    await expect(readdir(cacheDir)).resolves.toEqual([]);
-  });
 
-  it("never combines a URL from one Redis credential family with another family token", async () => {
-    process.env.UPSTASH_REDIS_REST_URL = "https://upstash.invalid";
-    process.env.KV_REST_API_TOKEN = "kv-token-placeholder";
-    const { getStorageCapabilities, requireDurableStorage } = await import(
-      "@/lib/storage"
-    );
 
-    expect(getStorageCapabilities()).toMatchObject({
-      redisConfigured: false,
-      shared: false,
-      reason: "redis_configuration_incomplete",
-    });
-    expect(() => requireDurableStorage()).toThrow(
-      /complete Upstash or KV credential pair/i,
-    );
-  });
 
-  it("rejects ambiguous configuration when both Redis credential families are complete", async () => {
-    process.env.UPSTASH_REDIS_REST_URL = "https://upstash.invalid";
-    process.env.UPSTASH_REDIS_REST_TOKEN = "upstash-token-placeholder";
-    process.env.KV_REST_API_URL = "https://kv.invalid";
-    process.env.KV_REST_API_TOKEN = "kv-token-placeholder";
-    const { getStorageCapabilities, requireDurableStorage } = await import(
-      "@/lib/storage"
-    );
-
-    expect(getStorageCapabilities()).toMatchObject({
-      redisConfigured: false,
-      shared: false,
-      reason: "redis_configuration_incomplete",
-    });
-    expect(() => requireDurableStorage()).toThrow(
-      /complete Upstash or KV credential pair/i,
-    );
-  });
-
-  it("uses Redis as the source of truth instead of returning stale process memory", async () => {
-    process.env.UPSTASH_REDIS_REST_URL = "https://upstash.invalid";
-    process.env.UPSTASH_REDIS_REST_TOKEN = "token-placeholder";
-    const {
-      cacheStory,
-      cacheTextGenerationTask,
-      getCachedStory,
-      getCachedTextGenerationTask,
-      getStorageCapabilities,
-    } = await import("@/lib/storage");
-
-    const firstStory = createStory("story-01", "旧标题");
-    const latestStory = createStory("story-01", "另一实例的新标题");
-    await cacheStory(firstStory.id, firstStory);
-    redisState.values.set("story:story-01", structuredClone(latestStory));
-    await expect(getCachedStory(firstStory.id)).resolves.toMatchObject({
-      coverTitle: "另一实例的新标题",
-    });
-
-    const firstTask = createTask();
-    const latestTask = { ...firstTask, status: "reviewing_outline" as const };
-    await cacheTextGenerationTask(firstTask);
-    redisState.values.set(
-      `storybloom:text-generation-task:v1:${firstTask.taskId}`,
-      structuredClone(latestTask),
-    );
-    await expect(getCachedTextGenerationTask(firstTask.taskId)).resolves.toMatchObject({
-      status: "reviewing_outline",
-    });
-    expect(getStorageCapabilities()).toMatchObject({
-      durability: "shared",
-      redisConfigured: true,
-      shared: true,
-    });
-  });
-
-  it("does not publish failed Redis writes into process-local story or task state", async () => {
-    process.env.UPSTASH_REDIS_REST_URL = "https://upstash.invalid";
-    process.env.UPSTASH_REDIS_REST_TOKEN = "token-placeholder";
-    const {
-      cacheStory,
-      cacheTextGenerationTask,
-      getCachedStory,
-      getCachedTextGenerationTask,
-    } = await import("@/lib/storage");
-
-    const storedStory = createStory("story-01", "已提交");
-    const rejectedStory = createStory("story-01", "未提交");
-    const storedTask = createTask();
-    const rejectedTask = { ...storedTask, status: "reviewing_outline" as const };
-    await cacheStory(storedStory.id, storedStory);
-    await cacheTextGenerationTask(storedTask);
-
-    redisState.failSet = true;
-    await expect(cacheStory(rejectedStory.id, rejectedStory)).rejects.toThrow(
-      "redis-write-failed",
-    );
-    await expect(cacheTextGenerationTask(rejectedTask)).rejects.toThrow(
-      "redis-write-failed",
-    );
-    redisState.failSet = false;
-
-    await expect(getCachedStory(storedStory.id)).resolves.toMatchObject({
-      coverTitle: "已提交",
-    });
-    await expect(getCachedTextGenerationTask(storedTask.taskId)).resolves.toMatchObject({
-      status: "generating_text",
-    });
-  });
 
   it("warns on large Story payloads and rejects an oversized Redis CAS before sending it", async () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://upstash.invalid";
@@ -578,22 +424,22 @@ describe("generation storage safety and durability", () => {
     );
   });
 
-  it("restores serialized character references from shared Redis", async () => {
-    process.env.UPSTASH_REDIS_REST_URL = "https://upstash.invalid";
-    process.env.UPSTASH_REDIS_REST_TOKEN = "token-placeholder";
+  it("restores serialized character references from the SQLite kv store", async () => {
     const {
       cacheCharacterReference,
       getCachedCharacterReferenceDataUri,
     } = await import("@/lib/storage");
+    const { getDatabase } = await import("@/lib/db/sqlite");
 
     const token = await cacheCharacterReference({
       bytes: Buffer.from("shared-reference"),
       contentType: "image/webp",
     });
 
-    expect(
-      redisState.values.get(`storybloom:character-reference:v1:${token}`),
-    ).toEqual(expect.any(String));
+    const row = getDatabase()
+      .prepare("SELECT value FROM kv WHERE key = ?")
+      .get(`character-reference:${token}`) as { value: string } | undefined;
+    expect(row?.value).toEqual(expect.any(String));
     await expect(getCachedCharacterReferenceDataUri(token)).resolves.toBe(
       `data:image/webp;base64,${Buffer.from("shared-reference").toString("base64")}`,
     );
@@ -675,20 +521,6 @@ describe("generation storage safety and durability", () => {
       }),
     ]);
     expect(finalStory?.revision).toBe(2);
-    expect(redisState.casEvents.filter((event) => event.result === -1)).toEqual([
-      expect.objectContaining({ expectedRevision: 0, actualRevision: 1 }),
-    ]);
-    expect(
-      redisState.casEvents
-        .filter((event) => event.result === 1)
-        .map((event) => ({
-          expectedRevision: event.expectedRevision,
-          nextRevision: event.nextRevision,
-        })),
-    ).toEqual([
-      { expectedRevision: 0, nextRevision: 1 },
-      { expectedRevision: 1, nextRevision: 2 },
-    ]);
     expect([...mutationCalls.values()].sort()).toEqual([1, 2]);
   });
 
@@ -742,10 +574,6 @@ describe("generation storage safety and durability", () => {
       durableJobAttempt: 2,
       revision: 2,
     });
-    expect(redisState.taskCasEvents.map((event) => event.result)).toEqual([
-      1,
-      1,
-    ]);
   });
 
   it("publishes a Story only for the task's current durable attempt", async () => {
@@ -847,89 +675,42 @@ describe("generation storage safety and durability", () => {
     });
   });
 
-  it("persists private atomic files and restores them after a module reload", async () => {
-    const firstModule = await import("@/lib/storage");
-    const story = createStory("story-01");
-    const task = createTask();
-    await firstModule.cacheStory(story.id, story);
-    await firstModule.cacheTextGenerationTask(task);
-
-    const storyPath = path.join(cacheDir, "story-01.json");
-    const taskDirectory = path.join(cacheDir, "text-generation-tasks");
-    const taskPath = path.join(taskDirectory, `${task.taskId}.json`);
-    expect((await stat(cacheDir)).mode & 0o777).toBe(0o700);
-    expect((await stat(taskDirectory)).mode & 0o777).toBe(0o700);
-    expect((await stat(storyPath)).mode & 0o777).toBe(0o600);
-    expect((await stat(taskPath)).mode & 0o777).toBe(0o600);
-    expect((await readdir(cacheDir)).some((name) => name.endsWith(".tmp"))).toBe(false);
-    expect((await readdir(taskDirectory)).some((name) => name.endsWith(".tmp"))).toBe(false);
-
-    vi.resetModules();
-    const reloadedModule = await import("@/lib/storage");
-    await expect(reloadedModule.getCachedStory(story.id)).resolves.toMatchObject({
-      id: story.id,
-    });
-    await expect(
-      reloadedModule.getCachedTextGenerationTask(task.taskId),
-    ).resolves.toMatchObject({ taskId: task.taskId });
-  });
-
-  it("removes expired story and task files without deleting unexpired cache entries", async () => {
-    const storyDirectory = cacheDir;
-    const taskDirectory = path.join(cacheDir, "text-generation-tasks");
-    await mkdir(taskDirectory, { recursive: true });
-    await chmod(cacheDir, 0o700);
-    await chmod(taskDirectory, 0o700);
+  it("removes expired kv entries without deleting unexpired cache entries", async () => {
+    const {
+      cacheStory,
+      cacheTextGenerationTask,
+      getCachedStory,
+      getCachedTextGenerationTask,
+    } = await import("@/lib/storage");
+    const { getDatabase } = await import("@/lib/db/sqlite");
 
     const expiredStory = createStory("expired-story");
     const liveStory = createStory("live-story");
     const expiredTask = createTask("expired_task_123456");
     const liveTask = createTask("live_task_123456789");
-    await writeFile(
-      path.join(storyDirectory, "expired-story.json"),
-      JSON.stringify(expiredStory),
-      { mode: 0o600 },
-    );
-    await writeFile(
-      path.join(storyDirectory, "live-story.json"),
-      JSON.stringify(liveStory),
-      { mode: 0o600 },
-    );
-    await writeFile(
-      path.join(taskDirectory, `${expiredTask.taskId}.json`),
-      JSON.stringify(expiredTask),
-      { mode: 0o600 },
-    );
-    await writeFile(
-      path.join(taskDirectory, `${liveTask.taskId}.json`),
-      JSON.stringify(liveTask),
-      { mode: 0o600 },
-    );
-    const expiredAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
-    await utimes(path.join(storyDirectory, "expired-story.json"), expiredAt, expiredAt);
-    await utimes(
-      path.join(taskDirectory, `${expiredTask.taskId}.json`),
-      expiredAt,
-      expiredAt,
-    );
+    await cacheStory(expiredStory.id, expiredStory);
+    await cacheStory(liveStory.id, liveStory);
+    await cacheTextGenerationTask(expiredTask);
+    await cacheTextGenerationTask(liveTask);
 
-    const storage = await import("@/lib/storage");
-    await expect(storage.getCachedStory(expiredStory.id)).resolves.toBeNull();
+    const pastSeconds = Math.floor(Date.now() / 1000) - 1;
+    getDatabase()
+      .prepare("UPDATE kv SET expires_at = ? WHERE key IN (?, ?)")
+      .run(
+        pastSeconds,
+        `story:${expiredStory.id}`,
+        `text-task:${expiredTask.taskId}`,
+      );
+
+    await expect(getCachedStory(expiredStory.id)).resolves.toBeNull();
     await expect(
-      storage.getCachedTextGenerationTask(expiredTask.taskId),
+      getCachedTextGenerationTask(expiredTask.taskId),
     ).resolves.toBeNull();
-    await expect(storage.getCachedStory(liveStory.id)).resolves.toMatchObject({
+    await expect(getCachedStory(liveStory.id)).resolves.toMatchObject({
       id: liveStory.id,
     });
     await expect(
-      storage.getCachedTextGenerationTask(liveTask.taskId),
+      getCachedTextGenerationTask(liveTask.taskId),
     ).resolves.toMatchObject({ taskId: liveTask.taskId });
-    await expect(access(path.join(storyDirectory, "expired-story.json"))).rejects.toThrow();
-    await expect(
-      access(path.join(taskDirectory, `${expiredTask.taskId}.json`)),
-    ).rejects.toThrow();
-    await expect(readFile(path.join(storyDirectory, "live-story.json"), "utf8")).resolves.toContain(
-      "live-story",
-    );
   });
 });
