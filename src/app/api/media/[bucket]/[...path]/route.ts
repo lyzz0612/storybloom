@@ -1,5 +1,4 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { NextResponse } from "next/server";
 
 import { getAuthenticatedUser } from "@/lib/auth/session";
@@ -59,8 +58,17 @@ export async function GET(
     );
   }
 
-  const stream = createReadStream(resolved.absolutePath);
-  return new NextResponse(stream as unknown as ReadableStream, {
+  // Media files are capped at 16 MB above; read them whole instead of piping a
+  // file stream. A client that aborts a streamed request can otherwise raise an
+  // uncaught "ReadableStream is already closed" and take the server down.
+  let data: Buffer;
+  try {
+    data = await readFile(resolved.absolutePath);
+  } catch {
+    return new NextResponse(null, { status: 404 });
+  }
+
+  return new NextResponse(new Uint8Array(data), {
     status: 200,
     headers: {
       "Content-Type": guessContentType(resolved.relativePath),
