@@ -1214,7 +1214,7 @@ export default function HomeExperience({ initialLocale, children }: {
                 <Gift aria-hidden="true" />
                 <span>{locale === "zh" ? "精品绘本" : "Keepsakes"}</span>
               </Link>
-              <Link href="/user/growth">
+              <Link href="/growth">
                 <CalendarDots aria-hidden="true" />
                 <span>{locale === "zh" ? "成长记录" : "Moments"}</span>
               </Link>
@@ -1334,7 +1334,7 @@ export default function HomeExperience({ initialLocale, children }: {
             )}
             {growthVersionIntentError ? (
               <div className="error-banner" role="alert">
-                {growthVersionIntentError} <Link href="/user/growth">返回成长书架</Link>
+                {growthVersionIntentError} <Link href="/growth">返回成长书架</Link>
               </div>
             ) : null}
             {!growthVersionPreset && !growthVersionIntentLoading ? <HomeGiftShowcase locale={locale} /> : null}

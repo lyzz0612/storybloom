@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  BookOpen,
   Books,
   CaretRight,
   GearSix,
@@ -84,7 +85,7 @@ export default function AccountMenu() {
       <section>
         <p className={styles.groupLabel}>我的内容</p>
         <div className={styles.group}>
-          <Link className={styles.row} href="/user/growth">
+          <Link className={styles.row} href="/growth">
             <span className={styles.icon}>
               <TreeStructure size={20} aria-hidden="true" />
             </span>
@@ -99,8 +100,18 @@ export default function AccountMenu() {
               <Books size={20} aria-hidden="true" />
             </span>
             <span className={styles.text}>
-              <strong>我的绘本</strong>
-              <small>继续阅读或管理已生成的绘本</small>
+              <strong>故事书架</strong>
+              <small>继续阅读或管理已经生成的故事</small>
+            </span>
+            <CaretRight className={styles.caret} aria-hidden="true" />
+          </Link>
+          <Link className={styles.row} href="/books">
+            <span className={styles.icon}>
+              <BookOpen size={20} aria-hidden="true" />
+            </span>
+            <span className={styles.text}>
+              <strong>已发布绘本</strong>
+              <small>翻看、导出或继续编辑绘本</small>
             </span>
             <CaretRight className={styles.caret} aria-hidden="true" />
           </Link>

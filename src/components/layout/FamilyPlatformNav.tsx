@@ -24,16 +24,17 @@ export default function FamilyPlatformNav() {
     pathname.startsWith("/stories") ||
     pathname.startsWith("/drafts") ||
     pathname.startsWith("/books");
+  const inGrowth = pathname === "/growth" || pathname.startsWith("/growth/");
   const items = [
     { href: "/#story-creation", label: "创作", icon: MagicWand, active: inCreation },
-    { href: "/user/growth", label: "成长", icon: CalendarDots, active: pathname.startsWith("/user/growth") },
+    { href: "/growth", label: "成长", icon: CalendarDots, active: inGrowth },
     { href: "/user", label: "我的", icon: UserCircle, active: inAccount },
   ];
 
   const english = pathname === "/en" || pathname.startsWith("/en/");
   const navigation = english ? [
     { href: "/en#story-creation", label: "Create", icon: MagicWand, active: pathname === "/en" },
-    { href: "/user/growth", label: "Moments", icon: CalendarDots, active: pathname.startsWith("/user/growth") },
+    { href: "/growth", label: "Moments", icon: CalendarDots, active: inGrowth },
     { href: "/user", label: "Me", icon: UserCircle, active: inAccount },
   ] : items;
 

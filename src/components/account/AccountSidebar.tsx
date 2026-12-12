@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BookOpen,
   Books,
   GearSix,
-  TreeStructure,
   UserCircle,
   UsersThree,
 } from "@phosphor-icons/react";
@@ -13,8 +13,8 @@ import styles from "./Account.module.css";
 
 const NAV_ITEMS = [
   { href: "/user", label: "我的", icon: UserCircle, exact: true },
-  { href: "/user/growth", label: "成长记录", icon: TreeStructure },
-  { href: "/user/books", label: "我的绘本", icon: Books },
+  { href: "/user/books", label: "故事书架", icon: Books },
+  { href: "/books", label: "已发布绘本", icon: BookOpen },
   { href: "/user/characters", label: "家庭角色", icon: UsersThree },
   { href: "/user/settings", label: "数据与隐私", icon: GearSix },
 ];

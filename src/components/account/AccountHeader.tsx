@@ -9,8 +9,7 @@ import { buildLoginPath } from "@/lib/auth/return-to";
 import styles from "./Account.module.css";
 
 function getPageTitle(pathname: string) {
-  if (pathname.startsWith("/user/books")) return "我的绘本";
-  if (pathname.startsWith("/user/growth")) return "成长记录";
+  if (pathname.startsWith("/user/books")) return "故事书架";
   if (pathname.startsWith("/user/characters")) return "家庭角色";
   if (pathname.startsWith("/user/settings")) return "数据与隐私";
   return "我的";

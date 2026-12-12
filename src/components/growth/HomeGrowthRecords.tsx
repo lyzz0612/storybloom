@@ -25,10 +25,10 @@ export default function HomeGrowthRecords({ locale }: { locale: "zh" | "en" }) {
   const pending = authLoading || (session ? sync.loading : loading);
   const zh = locale === "zh";
   return <section className="home-growth-records" aria-label={zh ? "成长记录" : "Growth moments"}>
-    <header className="home-record-heading"><div><h2>{zh ? "成长记录" : "Growth moments"}</h2><p>{zh ? "留下孩子真实的小事，慢慢长成一本成长故事。" : "Little moments that become your child’s story."}</p></div><Link href="/user/growth">{zh ? "查看全部 →" : "View all →"}</Link></header>
+    <header className="home-record-heading"><div><h2>{zh ? "成长记录" : "Growth moments"}</h2><p>{zh ? "留下孩子真实的小事，慢慢长成一本成长故事。" : "Little moments that become your child’s story."}</p></div><Link href="/growth">{zh ? "查看全部 →" : "View all →"}</Link></header>
     {records.length ? <ol className="home-growth-timeline">{records.map(record => <li key={record.id}>
       <time dateTime={record.occurredOn}>{record.occurredOn.replaceAll("-", ".")}</time>
-      <Link href={`/user/growth/${encodeURIComponent(record.childKey)}`}>
+      <Link href={`/growth/${encodeURIComponent(record.childKey)}`}>
         {record.story.pages.find(page => page.imageUrl && page.imageStatus === "complete")?.imageUrl ? <img className="home-growth-thumb" src={record.story.pages.find(page => page.imageUrl && page.imageStatus === "complete")!.imageUrl} alt="" loading="lazy" /> : <span className="home-growth-thumb home-growth-thumb-empty" aria-hidden="true">✦</span>}
         <div><h3>{record.idea || record.story.coverTitle}</h3></div>
       </Link>

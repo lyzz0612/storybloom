@@ -63,7 +63,7 @@ describe("unified account screens", () => {
       story: story.result,
     }));
     const html = renderFile("src/components/growth/HomeGrowthRecords.tsx", { growth, loading: false });
-    expect(html).toContain("/user/growth/child-a");
+    expect(html).toContain("/growth/child-a");
     expect(html).toContain("成长时刻3");
     expect(html).not.toContain("成长时刻0");
     expect(html.indexOf("成长时刻3")).toBeLessThan(html.indexOf("成长时刻2"));

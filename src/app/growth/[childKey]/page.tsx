@@ -1,23 +1,25 @@
-import { redirect } from "next/navigation";
-import { getGrowthTimelineHref } from "@/lib/growth-timeline-route";
 import { normalizeGrowthTimelineId } from "@/lib/growth-timeline-route";
+import AccountGrowthTimeline from "@/components/growth/AccountGrowthTimeline";
+import type { GrowthDataSource } from "@/components/growth/growth-source-model";
+import { requirePageSession } from "@/lib/auth/require-page-session";
 
 interface Props {
   params: Promise<{ childKey: string }>;
-  searchParams?: Promise<{ moment?: string | string[] }>;
+  searchParams?: Promise<{ source?: string | string[]; moment?: string | string[] }>;
 }
 
 export const metadata = {
   title: "成长时间轴 | StoryBloom",
-  description: "按时间查看孩子的成长时刻、现场照片和专属绘本。",
 };
 
 export default async function GrowthTimelinePage({ params, searchParams }: Props) {
+  await requirePageSession("/growth");
   const { childKey } = await params;
   const query = searchParams ? await searchParams : {};
-  const rawMomentId = Array.isArray(query.moment)
-    ? query.moment[0]
-    : query.moment;
-  const momentId = normalizeGrowthTimelineId(rawMomentId);
-  redirect(getGrowthTimelineHref({ childKey, momentId }));
+  const rawSource = Array.isArray(query.source) ? query.source[0] : query.source;
+  const source: GrowthDataSource = rawSource === "cloud" ? "cloud" : "local";
+  const momentId = normalizeGrowthTimelineId(
+    Array.isArray(query.moment) ? query.moment[0] : query.moment,
+  );
+  return <AccountGrowthTimeline childKey={childKey} source={source} momentId={momentId} />;
 }

@@ -14,7 +14,7 @@ import GrowthTimeline from "./GrowthTimeline";
 export default function UnifiedGrowthTimeline({ childKey }: { childKey: string }) {
   const { session } = useAuth();
   const sync = useAccountSync();
-  return <><AccountSyncStatus /><GrowthTimeline childKey={childKey} repository={localGrowthRepository} source="account" embedded basePath="/user/growth" onOpenStory={async record => {
+  return <><AccountSyncStatus /><GrowthTimeline childKey={childKey} repository={localGrowthRepository} source="account" embedded basePath="/growth" onOpenStory={async record => {
     if (!session) return;
     const story = sync.stories.find(row => row.clientStoryId === record.storyId);
     await openAccountStory(story?.result || record.story, session.user.id, story?.id);
