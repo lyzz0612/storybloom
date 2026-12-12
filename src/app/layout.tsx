@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import AnalyticsConsentManager from "@/components/analytics/AnalyticsConsentManager";
 import TawkToChat from "@/components/analytics/TawkToChat";
 import FamilyPlatformNav from "@/components/layout/FamilyPlatformNav";
-import Footer from "@/components/layout/Footer";
 import GlobalMiniAudioPlayer from "@/components/layout/GlobalMiniAudioPlayer";
 import DocumentLanguage from "@/components/layout/DocumentLanguage";
 import { APP_METADATA_BASE } from "@/lib/site-url";
@@ -57,7 +56,6 @@ export default function RootLayout({
           {children}
           <GlobalMiniAudioPlayer />
           <FamilyPlatformNav />
-          <Footer />
         </Providers>
         <WebAppRuntime />
         <AnalyticsConsentManager />

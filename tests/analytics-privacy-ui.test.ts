@@ -16,10 +16,6 @@ const privacySource = readFileSync(
   new URL("../src/app/privacy/page.tsx", import.meta.url),
   "utf8",
 );
-const footerSource = readFileSync(
-  new URL("../src/components/layout/Footer.tsx", import.meta.url),
-  "utf8",
-);
 const clarityPath = new URL(
   "../src/components/analytics/ClarityAnalytics.tsx",
   import.meta.url,
@@ -51,8 +47,8 @@ describe("analytics privacy UI", () => {
     expect(privacySource).toContain("<AnalyticsPrivacyControls />");
     expect(privacySource).toContain("Microsoft Clarity 会话回放目前暂停接入");
     expect(privacySource).toContain("脚本文件可能暂时保留到刷新页面");
-    // The footer is a plain copyright line, not a sitemap of policy links.
-    expect(footerSource).not.toContain('href="/privacy"');
-    expect(footerSource).not.toContain("分析设置");
+    // No global footer (and therefore no footer link sitemap) is rendered.
+    expect(layoutSource).not.toContain("<Footer />");
+    expect(layoutSource).not.toContain("components/layout/Footer");
   });
 });

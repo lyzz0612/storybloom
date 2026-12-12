@@ -7564,24 +7564,6 @@ img {
   }
 }
 
-/* ── Footer ── */
-.site-footer {
-  margin-top: 64px;
-  padding: 28px 36px;
-  border-top: 1px solid var(--line);
-  text-align: center;
-}
-
-.footer-inner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  flex-wrap: wrap;
-  font-size: 0.86rem;
-  color: var(--muted);
-}
-
 /* ── Library (/library 绘本馆) ── */
 .library-page {
   width: min(1080px, calc(100% - 32px));
@@ -11048,10 +11030,6 @@ a.library-book-card:hover {
     width: 22px;
     height: 22px;
   }
-
-  .family-platform-nav ~ .site-footer {
-    margin-bottom: 84px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -12179,16 +12157,16 @@ a.library-book-card:hover {
 @keyframes paper-cover-open { from { transform: rotateY(-16deg) rotateZ(-3deg); opacity: 1; } to { transform: rotateY(-100deg) rotateZ(-3deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .paper-cover-opening { animation: none; } }
 
-/* Gift books have their own focused presentation and footer. */
-body:has([data-gift-module]) .family-platform-nav, body:has([data-gift-module]) .site-footer, body:has([data-gift-module]) .global-mini-audio-player { display: none; }
+/* Gift books have their own focused presentation. */
+body:has([data-gift-module]) .family-platform-nav, body:has([data-gift-module]) .global-mini-audio-player { display: none; }
 
-/* Reserve bottom space so the expanded mini audio player bar never covers footer links. */
-body:has(.global-mini-audio-player-bar) .site-footer {
-  margin-bottom: 92px;
+/* Reserve bottom space so the expanded mini audio player bar never covers page content. */
+body:has(.global-mini-audio-player-bar) {
+  padding-bottom: 92px;
 }
 @media (max-width: 680px) {
-  body:has(.global-mini-audio-player-bar):has(.family-platform-nav) .site-footer {
-    margin-bottom: 164px;
+  body:has(.global-mini-audio-player-bar):has(.family-platform-nav) {
+    padding-bottom: 164px;
   }
 }
 
