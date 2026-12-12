@@ -6,15 +6,17 @@ import {
   Books,
   GearSix,
   TreeStructure,
+  UserCircle,
   UsersThree,
 } from "@phosphor-icons/react";
 import styles from "./Account.module.css";
 
 const NAV_ITEMS = [
-  { href: "/me", label: "成长记录", icon: TreeStructure, exact: true },
-  { href: "/me/books", label: "我的绘本", icon: Books },
-  { href: "/me/characters", label: "家庭角色", icon: UsersThree },
-  { href: "/me/settings", label: "数据与隐私", icon: GearSix },
+  { href: "/user", label: "我的", icon: UserCircle, exact: true },
+  { href: "/user/growth", label: "成长记录", icon: TreeStructure },
+  { href: "/user/books", label: "我的绘本", icon: Books },
+  { href: "/user/characters", label: "家庭角色", icon: UsersThree },
+  { href: "/user/settings", label: "数据与隐私", icon: GearSix },
 ];
 
 export default function AccountSidebar() {
@@ -29,7 +31,7 @@ export default function AccountSidebar() {
       <nav className={styles.nav} aria-label="个人中心导航">
         {NAV_ITEMS.map((item) => {
           const active = item.exact
-            ? pathname === item.href || (item.href === "/me" && pathname.startsWith("/me/growth"))
+            ? pathname === item.href
             : pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
           return (

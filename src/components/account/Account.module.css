@@ -1097,13 +1097,16 @@
   }
 
   .sidebar {
+    display: none;
+  }
+
+  .header {
     position: sticky;
     z-index: 20;
     top: 0;
-    height: auto;
-    padding: 12px 14px 10px;
-    border-right: 0;
-    border-bottom: 1px solid rgba(79, 57, 43, 0.11);
+    min-height: 82px;
+    padding: 16px 20px;
+    background: rgba(255, 252, 247, 0.92);
   }
 
   .brand {

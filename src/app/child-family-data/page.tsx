@@ -177,7 +177,7 @@ export default function ChildFamilyDataPage() {
               <li>不再需要时，分别检查本机、私有云和家庭声音资源是否都已处理。</li>
             </ol>
             <div className={styles.actions}>
-              <Link className={styles.primaryAction} href="/me/settings">
+              <Link className={styles.primaryAction} href="/user/settings">
                 管理数据与删除
               </Link>
               <Link className={styles.secondaryAction} href="/privacy">

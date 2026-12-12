@@ -1,7 +1,34 @@
 .menu {
   display: grid;
-  gap: 26px;
+  gap: 22px;
   max-width: 720px;
+}
+
+.profileCard {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid rgba(79, 57, 43, 0.11);
+  border-radius: 20px;
+  background: rgba(255, 253, 249, 0.82);
+  box-shadow: 0 18px 56px rgba(88, 58, 36, 0.06);
+}
+
+.bigAvatar {
+  display: grid;
+  flex: 0 0 auto;
+  width: 62px;
+  height: 62px;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff1eb;
+  color: #be5530;
+}
+
+.blankAvatar {
+  background: #efe7db;
+  color: #b6a795;
 }
 
 .groupLabel {
@@ -20,30 +47,24 @@
   box-shadow: 0 18px 56px rgba(88, 58, 36, 0.06);
 }
 
-.identity,
 .row {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 14px;
-  min-height: 56px;
+  min-height: 60px;
   padding: 12px 16px;
   border: 0;
   background: none;
   color: #493f35;
   font: inherit;
   text-align: left;
-}
-
-.row {
   text-decoration: none;
   cursor: pointer;
   transition: background 160ms ease;
 }
 
-.row + .row,
-.row + .identity,
-.identity + .row {
+.row + .row {
   border-top: 1px solid rgba(79, 57, 43, 0.08);
 }
 
@@ -52,33 +73,28 @@
 }
 
 .row:focus-visible,
-.loginLink:focus-visible {
+.switchMode:focus-visible,
+.logout:focus-visible {
   outline: 2px solid #a57d52;
   outline-offset: -2px;
 }
 
-.avatar,
 .icon {
   display: grid;
   flex: 0 0 auto;
-  place-items: center;
   width: 40px;
   height: 40px;
+  place-items: center;
   border-radius: 13px;
   background: #fff1eb;
   color: #be5530;
-}
-
-.avatar {
-  background: #f1e7d9;
-  color: #7a5b42;
 }
 
 .text {
   display: grid;
   flex: 1;
   min-width: 0;
-  gap: 2px;
+  gap: 3px;
 }
 
 .text strong {
@@ -102,36 +118,146 @@
   color: #b3a596;
 }
 
-.loginLink {
-  display: inline-flex;
-  flex: 0 0 auto;
-  min-height: 36px;
-  align-items: center;
-  padding: 0 14px;
+.loginCard {
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+  border: 1px solid rgba(79, 57, 43, 0.11);
+  border-radius: 20px;
+  background: rgba(255, 253, 249, 0.82);
+  box-shadow: 0 18px 56px rgba(88, 58, 36, 0.06);
+}
+
+.loginCard h2 {
+  margin: 0;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.loginHint {
+  margin: 0;
+  color: #8a7a6b;
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.loginForm {
+  display: grid;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  color: #6f6358;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.field input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #dcd1c1;
+  border-radius: 12px;
+  background: #fffdf9;
+  color: #2f241d;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 400;
+}
+
+.field input:focus {
+  border-color: #df6d47;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(223, 109, 71, 0.12);
+}
+
+.submit {
+  min-height: 48px;
+  border: 0;
   border-radius: 999px;
-  background: #fff1eb;
-  color: #a8492d;
-  font-size: 0.8rem;
+  background: #df6d47;
+  color: #fff;
+  font: inherit;
   font-weight: 800;
-  text-decoration: none;
+  cursor: pointer;
+}
+
+.submit:hover {
+  background: #be5530;
+}
+
+.submit:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.switchMode {
+  justify-self: start;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: #a8492d;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.logout {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(151, 58, 47, 0.24);
+  border-radius: 16px;
+  background: rgba(255, 253, 249, 0.78);
+  color: #a2402a;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.logout:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.error {
+  margin: 0;
+  color: #a2402a;
+  font-size: 0.8rem;
 }
 
 @media (max-width: 620px) {
   .menu {
-    gap: 22px;
+    gap: 20px;
   }
 
-  .group {
-    border-radius: 16px;
+  .profileCard {
+    padding: 16px;
+    border-radius: 18px;
   }
 
-  .identity,
-  .row {
-    min-height: 60px;
-    padding: 12px 14px;
+  .bigAvatar {
+    width: 54px;
+    height: 54px;
   }
 
   .text small {
     white-space: normal;
+  }
+
+  .group {
+    border-radius: 16px;
   }
 }

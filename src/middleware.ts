@@ -7,7 +7,14 @@ import { legacyStoryCreationRedirect } from "@/lib/story-creation-url";
  * pages and every API route still validate the session on the Node runtime.
  */
 const SESSION_COOKIE = "sb_session";
-const PROTECTED_PREFIXES = ["/me", "/family", "/growth"];
+const PROTECTED_PREFIXES = [
+  "/user/growth",
+  "/user/books",
+  "/user/characters",
+  "/user/settings",
+  "/family",
+  "/growth",
+];
 
 function isProtected(pathname: string) {
   return PROTECTED_PREFIXES.some(
@@ -34,5 +41,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/en", "/me/:path*", "/family/:path*", "/growth/:path*"],
+  matcher: ["/", "/en", "/user/:path*", "/family/:path*", "/growth/:path*"],
 };

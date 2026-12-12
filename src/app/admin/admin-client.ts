@@ -1,3 +1,5 @@
+"use client";
+
 export type AdminUser = {
   id: string;
   username: string;
@@ -22,7 +24,15 @@ export async function adminApi<T>(path: string, init?: RequestInit): Promise<T> 
 
 export function formatDate(value: string) {
   try {
-    return new Date(value).toLocaleDateString("zh-CN", { hour12: false });
+    return new Date(value).toLocaleString("zh-CN", { hour12: false });
+  } catch {
+    return value;
+  }
+}
+
+export function formatDay(value: string) {
+  try {
+    return new Date(value).toLocaleDateString("zh-CN");
   } catch {
     return value;
   }

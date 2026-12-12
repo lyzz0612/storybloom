@@ -48,7 +48,7 @@ describe("unified account screens", () => {
   it("groups records into one child shelf and uses account routes", () => {
     const growth = { id: "a", childKey: "child-a", childName: "小雨", story: {...story.result, pages: []}, photos: [], occurredOn: "2026-09-13", updatedAt: "2026-09-13" };
     const html = renderFile("src/components/growth/UnifiedGrowthLibrary.tsx", {growth: [growth], loading: false});
-    expect(html).not.toContain("/me/growth/child-a");
+    expect(html).not.toContain("/user/growth/child-a");
     expect(html).toContain("翻开这段成长故事");
     expect(html).not.toContain("页专属绘本");
     expect(html).toContain("成长时间轴");
@@ -63,7 +63,7 @@ describe("unified account screens", () => {
       story: story.result,
     }));
     const html = renderFile("src/components/growth/HomeGrowthRecords.tsx", { growth, loading: false });
-    expect(html).toContain("/me/growth/child-a");
+    expect(html).toContain("/user/growth/child-a");
     expect(html).toContain("成长时刻3");
     expect(html).not.toContain("成长时刻0");
     expect(html.indexOf("成长时刻3")).toBeLessThan(html.indexOf("成长时刻2"));

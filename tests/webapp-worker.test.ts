@@ -22,13 +22,13 @@ function worker() {
 describe("Web App caching boundaries", () => {
   it("does not intercept private, RSC, remote, audio range, or mutation requests", () => {
     const w = worker();
-    for (const path of ["/api/photos", "/me/books", "/library?_rsc=abc", "https://other.com/library/a.webp", "/library/a.mp3"]) expect(w.request(path)).not.toHaveBeenCalled();
+    for (const path of ["/api/photos", "/user/books", "/library?_rsc=abc", "https://other.com/library/a.webp", "/library/a.mp3"]) expect(w.request(path)).not.toHaveBeenCalled();
     expect(w.request("/library/a.webp", { method: "POST" })).not.toHaveBeenCalled();
     expect(w.request("/library/a.webp", { headers: new Headers({ range: "bytes=0-10" }) })).not.toHaveBeenCalled();
   });
   it("returns the offline shell after navigation network failure without storing pages", async () => {
     const w = worker(); w.fetch.mockRejectedValue(new Error("offline"));
-    const response = await w.request("/me/books", { mode: "navigate" }).mock.calls[0][0];
+    const response = await w.request("/user/books", { mode: "navigate" }).mock.calls[0][0];
     expect(response).toBe(w.fallback);
     expect(w.cache.put).not.toHaveBeenCalled();
   });

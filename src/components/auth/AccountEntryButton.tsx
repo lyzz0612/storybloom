@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 
 export default function AccountEntryButton({
   locale = "zh",
-  returnTo = "/me",
+  returnTo = "/user",
 }: {
   locale?: "zh" | "en";
   returnTo?: string;

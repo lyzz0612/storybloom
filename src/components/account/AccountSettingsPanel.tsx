@@ -119,7 +119,7 @@ export default function AccountSettingsPanel() {
           <h2>请先登录</h2>
           <div className={styles.loginPrompt}>
             <span>登录后可查看、导出或删除自己账号里的内容。</span>
-            <Link href={buildLoginPath("/me/settings")}>登录账户</Link>
+            <Link href={buildLoginPath("/user/settings")}>登录账户</Link>
           </div>
         </section>
       </main>

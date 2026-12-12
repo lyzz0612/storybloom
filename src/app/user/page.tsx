@@ -2,12 +2,12 @@ import AccountMenu from "@/components/account/AccountMenu";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata = pageMetadata({
-  path: "/me/account",
+  path: "/user",
   title: "我的 | StoryBloom",
-  description: "账号、绘本、家庭角色与数据设置。",
+  description: "账号、绘本、成长记录与设置。",
   noindex: true,
 });
 
-export default function MyAccountPage() {
+export default function UserHomePage() {
   return <AccountMenu />;
 }

@@ -1,0 +1,21 @@
+.publicShell {
+  min-height: 100dvh;
+  padding: 28px 16px calc(96px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 100% 0, rgba(241, 174, 118, 0.16), transparent 28%),
+    linear-gradient(180deg, #fffaf5 0%, #f4ece3 100%);
+  color: #3d332d;
+}
+
+.publicShell > * {
+  width: min(560px, 100%);
+  margin: 0 auto;
+}
+
+@media (min-width: 861px) {
+  .publicShell {
+    display: grid;
+    align-items: center;
+    padding: 48px 24px;
+  }
+}

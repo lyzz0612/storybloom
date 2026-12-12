@@ -103,10 +103,10 @@ describe("growth record source model", () => {
 
   it("keeps cloud child routes explicitly scoped to the cloud source", () => {
     expect(
-      buildGrowthChildHref("/me/growth", "profile/id", "cloud"),
-    ).toBe("/me/growth/profile%2Fid?source=cloud");
-    expect(buildGrowthChildHref("/me/growth", "local-child", "local")).toBe(
-      "/me/growth/local-child",
+      buildGrowthChildHref("/user/growth", "profile/id", "cloud"),
+    ).toBe("/user/growth/profile%2Fid?source=cloud");
+    expect(buildGrowthChildHref("/user/growth", "local-child", "local")).toBe(
+      "/user/growth/local-child",
     );
   });
 });

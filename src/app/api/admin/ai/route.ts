@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ADMIN_NO_STORE, adminErrorResponse, requireAdmin } from "@/lib/admin/admin-session";
 import {
   SettingsError,
+  applyStoredSettings,
   isMasterKeyConfigured,
 } from "@/lib/admin/app-settings";
 import {
@@ -24,6 +25,7 @@ function connectionsResponse() {
 export async function GET(request: Request) {
   try {
     requireAdmin(request);
+    applyStoredSettings();
     applyAiConnections();
     return connectionsResponse();
   } catch (error) {
@@ -35,6 +37,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   try {
     requireAdmin(request);
+    applyStoredSettings();
     applyAiConnections();
     const body = (await request.json().catch(() => null)) as AiConnectionInput | null;
     if (!body || typeof body !== "object") {

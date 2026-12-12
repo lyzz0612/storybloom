@@ -1,6 +1,7 @@
 import { normalizeGrowthTimelineId } from "@/lib/growth-timeline-route";
 import AccountGrowthTimeline from "@/components/growth/AccountGrowthTimeline";
 import type { GrowthDataSource } from "@/components/growth/growth-source-model";
+import { requirePageSession } from "@/lib/auth/require-page-session";
 
 interface Props {
   params: Promise<{ childKey: string }>;
@@ -12,12 +13,13 @@ export const metadata = {
 };
 
 export default async function MyGrowthTimelinePage({ params, searchParams }: Props) {
+  await requirePageSession("/user/growth");
   const { childKey } = await params;
   const query = searchParams ? await searchParams : {};
-  const rawSource = Array.isArray(query.source)
-    ? query.source[0]
-    : query.source;
+  const rawSource = Array.isArray(query.source) ? query.source[0] : query.source;
   const source: GrowthDataSource = rawSource === "cloud" ? "cloud" : "local";
-  const momentId = normalizeGrowthTimelineId(Array.isArray(query.moment) ? query.moment[0] : query.moment);
+  const momentId = normalizeGrowthTimelineId(
+    Array.isArray(query.moment) ? query.moment[0] : query.moment,
+  );
   return <AccountGrowthTimeline childKey={childKey} source={source} momentId={momentId} />;
 }

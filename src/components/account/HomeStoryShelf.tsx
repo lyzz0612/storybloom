@@ -31,7 +31,7 @@ export default function HomeStoryShelf({ records, locale, onOpen }: {
     finally { setOpening(false); }
   }
   return <section className="home-story-shelf" aria-label={zh ? "最近作品" : "Recent books"}>
-    <header className="home-record-heading"><div><h2>{zh ? "最近作品" : "Recent books"}</h2><p>{zh ? "属于你们的故事，随时翻开再读。" : "Your own stories, ready to read again."}</p></div><Link href="/me/books">{zh ? "全部作品 →" : "All books →"}</Link></header>
+    <header className="home-record-heading"><div><h2>{zh ? "最近作品" : "Recent books"}</h2><p>{zh ? "属于你们的故事，随时翻开再读。" : "Your own stories, ready to read again."}</p></div><Link href="/user/books">{zh ? "全部作品 →" : "All books →"}</Link></header>
     {recent.length ? <div className="home-shelf-books">{recent.map(record => {
       const cover = record.result.pages.find(page => page.imageStatus === "complete" && page.imageUrl && !page.imageUrl.startsWith("data:image/svg+xml"))?.imageUrl;
       return <button type="button" disabled={opening} className="home-shelf-book" key={record.storyId} onClick={() => void open(record)}>

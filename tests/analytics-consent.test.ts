@@ -64,8 +64,8 @@ describe("analytics consent boundary", () => {
     for (const path of [
       "/",
       "/growth",
-      "/me",
-      "/me/growth",
+      "/user",
+      "/user/growth",
       "/family",
       "/login",
       "/auth/callback",
@@ -81,7 +81,7 @@ describe("analytics consent boundary", () => {
     ).toBe(true);
     expect(
       isPublicAnalyticsUrl(
-        "https://storybloom.valleylmh.vip/me/growth?source=cloud",
+        "https://storybloom.valleylmh.vip/user/growth?source=cloud",
       ),
     ).toBe(false);
     expect(

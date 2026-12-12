@@ -1,9 +1,0 @@
-import UnifiedStoryLibrary from "@/components/account/UnifiedStoryLibrary";
-import { pageMetadata } from "@/lib/seo";
-export const metadata = pageMetadata({
-  path: "/me/books", title: "我的绘本 | StoryBloom",
-  description: "查看专属绘本和账号同步状态，继续阅读或管理本地绘本。", noindex: true,
-});
-export default function MyBooksPage() {
-  return <UnifiedStoryLibrary />;
-}

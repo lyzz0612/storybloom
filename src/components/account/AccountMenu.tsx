@@ -1,70 +1,90 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import {
   Books,
   CaretRight,
   GearSix,
   Info,
-  ShieldCheck,
+  SignOut,
   TreeStructure,
   UserCircle,
   UsersThree,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
-import { buildLoginPath } from "@/lib/auth/return-to";
+import AccountLogin from "./AccountLogin";
 import styles from "./AccountMenu.module.css";
 
 export default function AccountMenu() {
-  const { session, loading } = useAuth();
-  const [adminAuthenticated, setAdminAuthenticated] = useState(false);
+  const { session, loading, signOut } = useAuth();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/admin/session", { credentials: "same-origin" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: { authenticated?: boolean } | null) => {
-        if (!cancelled) setAdminAuthenticated(Boolean(body?.authenticated));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  async function handleSignOut() {
+    setBusy(true);
+    setError("");
+    try {
+      await signOut();
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "退出失败，请稍后重试");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className={styles.menu}>
+        <section className={styles.profileCard}>
+          <span className={styles.bigAvatar}>
+            <UserCircle size={40} aria-hidden="true" />
+          </span>
+          <div className={styles.text}>
+            <strong>正在读取账号</strong>
+            <small>请稍候</small>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className={styles.menu}>
+        <section className={styles.profileCard}>
+          <span className={`${styles.bigAvatar} ${styles.blankAvatar}`}>
+            <UserCircle size={40} aria-hidden="true" />
+          </span>
+          <div className={styles.text}>
+            <strong>未登录</strong>
+            <small>登录后，绘本会同步到云端，也能在其它设备继续读</small>
+          </div>
+        </section>
+        <AccountLogin />
+      </div>
+    );
+  }
 
   return (
     <div className={styles.menu}>
-      <section>
-        <p className={styles.groupLabel}>账号</p>
-        <div className={styles.group}>
-          <div className={styles.identity}>
-            <span className={styles.avatar}>
-              <UserCircle size={26} aria-hidden="true" />
-            </span>
-            <span className={styles.text}>
-              <strong>
-                {loading ? "正在读取账号" : session?.user.email || "当前设备"}
-              </strong>
-              <small>
-                {session
-                  ? "已登录，绘本会同步到云端"
-                  : "未登录，绘本只保存在这台设备"}
-              </small>
-            </span>
-            {!loading && !session ? (
-              <Link className={styles.loginLink} href={buildLoginPath("/me/account")}>
-                登录
-              </Link>
-            ) : null}
-          </div>
+      <section className={styles.profileCard}>
+        <span className={styles.bigAvatar}>
+          <UserCircle size={40} aria-hidden="true" />
+        </span>
+        <div className={styles.text}>
+          <strong>{session.user.email}</strong>
+          <small>已登录，绘本会同步到云端</small>
         </div>
       </section>
 
       <section>
         <p className={styles.groupLabel}>我的内容</p>
         <div className={styles.group}>
-          <Link className={styles.row} href="/me">
+          <Link className={styles.row} href="/user/growth">
             <span className={styles.icon}>
               <TreeStructure size={20} aria-hidden="true" />
             </span>
@@ -74,7 +94,7 @@ export default function AccountMenu() {
             </span>
             <CaretRight className={styles.caret} aria-hidden="true" />
           </Link>
-          <Link className={styles.row} href="/me/books">
+          <Link className={styles.row} href="/user/books">
             <span className={styles.icon}>
               <Books size={20} aria-hidden="true" />
             </span>
@@ -84,7 +104,7 @@ export default function AccountMenu() {
             </span>
             <CaretRight className={styles.caret} aria-hidden="true" />
           </Link>
-          <Link className={styles.row} href="/me/characters">
+          <Link className={styles.row} href="/user/characters">
             <span className={styles.icon}>
               <UsersThree size={20} aria-hidden="true" />
             </span>
@@ -100,7 +120,7 @@ export default function AccountMenu() {
       <section>
         <p className={styles.groupLabel}>设置</p>
         <div className={styles.group}>
-          <Link className={styles.row} href="/me/settings">
+          <Link className={styles.row} href="/user/settings">
             <span className={styles.icon}>
               <GearSix size={20} aria-hidden="true" />
             </span>
@@ -110,24 +130,6 @@ export default function AccountMenu() {
             </span>
             <CaretRight className={styles.caret} aria-hidden="true" />
           </Link>
-          {adminAuthenticated ? (
-            <Link className={styles.row} href="/admin">
-              <span className={styles.icon}>
-                <ShieldCheck size={20} aria-hidden="true" />
-              </span>
-              <span className={styles.text}>
-                <strong>管理后台</strong>
-                <small>用户、AI 接口与系统状态</small>
-              </span>
-              <CaretRight className={styles.caret} aria-hidden="true" />
-            </Link>
-          ) : null}
-        </div>
-      </section>
-
-      <section>
-        <p className={styles.groupLabel}>关于</p>
-        <div className={styles.group}>
           <Link className={styles.row} href="/about">
             <span className={styles.icon}>
               <Info size={20} aria-hidden="true" />
@@ -140,6 +142,12 @@ export default function AccountMenu() {
           </Link>
         </div>
       </section>
+
+      <button className={styles.logout} type="button" disabled={busy} onClick={() => void handleSignOut()}>
+        <SignOut size={18} aria-hidden="true" />
+        {busy ? "正在退出" : "退出登录"}
+      </button>
+      {error ? <p className={styles.error} role="alert">{error}</p> : null}
     </div>
   );
 }
