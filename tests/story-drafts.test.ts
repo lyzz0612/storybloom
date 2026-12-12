@@ -60,6 +60,7 @@ describe("createDraftRecord", () => {
     expect(draft.revisions[0].pages).toHaveLength(4);
     expect(draft.title).toBe("第一双鞋带");
     expect(draft.characters).toEqual([]);
+    expect(draft.style).toBe("watercolor");
     expect(draft.createdAt).toBe("2026-01-01T00:00:00.000Z");
   });
 

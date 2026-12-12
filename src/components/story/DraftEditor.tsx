@@ -15,13 +15,16 @@ import { loadFamilyData } from "@/lib/repositories/family-character-repository";
 import {
   currentRevision,
   getDraft,
+  ILLUSTRATION_STYLES,
   renameDraft,
   restoreRevision,
   saveDraftCharacters,
   saveDraftPages,
+  saveDraftStyle,
   type DraftPage,
   type StoryDraft,
 } from "@/lib/story-drafts";
+import type { IllustrationStyle } from "@/types";
 import styles from "./DraftEditor.module.css";
 
 type SaveStatus = "idle" | "saving" | "saved";
@@ -61,6 +64,9 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
   const [note, setNote] = useState("");
   const [characters, setCharacters] = useState<DraftCharacter[]>([]);
   const [characterNote, setCharacterNote] = useState("");
+  const [style, setStyle] = useState<IllustrationStyle>("watercolor");
+  const [imageBusyPage, setImageBusyPage] = useState<number | null>(null);
+  const [imageNote, setImageNote] = useState("");
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState("");
@@ -82,6 +88,7 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
         setTitle(record.title);
         setPages(currentRevision(record).pages);
         setCharacters(record.characters);
+        setStyle(record.style);
         hydratedRef.current = true;
       })
       .catch(() => {
@@ -148,6 +155,77 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
     setCharacters(next);
     const saved = await saveDraftCharacters(draftId, next);
     if (saved) setDraft(saved);
+  }
+
+  const updatePageImage = useCallback(
+    (
+      pageNumber: number,
+      patch: { imageStatus: DraftPage["imageStatus"]; imageUrl?: string },
+    ) => {
+      setPages((current) =>
+        current.map((page) => (page.page === pageNumber ? { ...page, ...patch } : page)),
+      );
+    },
+    [],
+  );
+
+  async function handleStyleChange(next: IllustrationStyle) {
+    setStyle(next);
+    const saved = await saveDraftStyle(draftId, next);
+    if (saved) setDraft(saved);
+  }
+
+  async function handleGenerateImage(page: DraftPage, innerPageCount: number) {
+    if (!draft || imageBusyPage !== null) return;
+
+    setImageBusyPage(page.page);
+    setImageNote("");
+    updatePageImage(page.page, { imageStatus: "pending" });
+    try {
+      const response = await fetch("/api/draft-illustration", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          draftId,
+          pageKind: page.kind,
+          page: page.page,
+          innerPageCount,
+          title: draft.title,
+          text: page.text,
+          description: page.description || undefined,
+          style,
+          characters: characters.map((character) => ({
+            name: character.name,
+            role: character.role,
+            appearance: character.appearance,
+            familyCharacterId: character.familyCharacterId,
+          })),
+        }),
+      });
+      const body = (await response.json().catch(() => null)) as
+        | { imageUrl?: string; error?: string }
+        | null;
+
+      if (!response.ok || !body?.imageUrl) {
+        updatePageImage(page.page, { imageStatus: "failed" });
+        setImageNote(
+          response.status === 401
+            ? "登录后才能生成插画。"
+            : body?.error || "这一页没有生成成功，请稍后再试。",
+        );
+        return;
+      }
+
+      updatePageImage(page.page, {
+        imageStatus: "complete",
+        imageUrl: body.imageUrl,
+      });
+    } catch {
+      updatePageImage(page.page, { imageStatus: "failed" });
+      setImageNote("网络中断，这一页没有生成成功。");
+    } finally {
+      setImageBusyPage(null);
+    }
   }
 
   async function handleExtractCharacters() {
@@ -244,6 +322,34 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
   const innerPages = pages.filter((page) => page.kind === "inner");
   const versions = [...draft.revisions].reverse();
 
+  function renderImage(page: DraftPage) {
+    const busy = imageBusyPage === page.page;
+    return (
+      <div className={styles.imageBlock}>
+        {page.imageUrl ? (
+          // Draft images are local data URLs, so the Next image optimizer adds nothing.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className={styles.pageImage}
+            src={page.imageUrl}
+            alt={`第 ${page.page} 页插画`}
+          />
+        ) : null}
+        <div className={styles.imageActions}>
+          <button
+            type="button"
+            className={styles.imageButton}
+            disabled={imageBusyPage !== null}
+            onClick={() => handleGenerateImage(page, innerPages.length)}
+          >
+            {busy ? "生成中…" : page.imageUrl ? "重新生成插画" : "生成插画"}
+          </button>
+          {page.imageStatus === "failed" ? <em>上次没有成功</em> : null}
+        </div>
+      </div>
+    );
+  }
+
   const statusText =
     status === "saving"
       ? "保存中…"
@@ -276,6 +382,26 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
           {innerPages.length} 页内页 · 共 {pages.length} 页 · 更新于{" "}
           {formatWhen(draft.updatedAt)}
         </p>
+
+        <div className={styles.styleBar} role="group" aria-label="插画风格">
+          <span>插画风格</span>
+          {ILLUSTRATION_STYLES.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className={styles.styleOption}
+              aria-pressed={style === item.value}
+              onClick={() => handleStyleChange(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {imageNote ? (
+          <p className={styles.note} role="status">
+            {imageNote}
+          </p>
+        ) : null}
 
         <section className={styles.section} aria-labelledby="draft-cast">
           <div className={styles.sectionHead}>
@@ -384,6 +510,7 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
                 onChange={(event) => updatePage(cover.page, event.target.value)}
                 aria-label="封面文字"
               />
+              {renderImage(cover)}
             </div>
           ) : null}
         </section>
@@ -403,6 +530,7 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
                   aria-label={`第 ${page.page} 页文字`}
                   onChange={(event) => updatePage(page.page, event.target.value)}
                 />
+                {renderImage(page)}
               </div>
             ))}
           </div>
@@ -422,6 +550,7 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
                 onChange={(event) => updatePage(back.page, event.target.value)}
                 aria-label="尾页文字"
               />
+              {renderImage(back)}
             </div>
           ) : null}
         </section>

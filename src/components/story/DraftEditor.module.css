@@ -212,6 +212,88 @@
   color: var(--accent-dark);
 }
 
+.styleBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 18px;
+}
+
+.styleBar > span {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.styleOption {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.styleOption[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.imageBlock {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.pageImage {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  display: block;
+  object-fit: cover;
+}
+
+.imageActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.imageActions em {
+  font-style: normal;
+  color: #a45544;
+  font-size: 0.72rem;
+}
+
+.imageButton {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.imageButton:hover {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.imageButton:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 .charActions {
   display: flex;
   flex-wrap: wrap;

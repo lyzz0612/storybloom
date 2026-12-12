@@ -9,6 +9,7 @@ import {
   mergeDraftCharacters,
   type DraftCharacter,
 } from "@/lib/draft-characters";
+import type { IllustrationStyle } from "@/types";
 import {
   WORKSPACE_STORE_DRAFTS,
   createWorkspaceId,
@@ -44,9 +45,21 @@ export interface StoryDraft {
   title: string;
   /** Characters chosen for this draft only; the story text is never changed. */
   characters: DraftCharacter[];
+  /** Illustration style shared by every page of this draft. */
+  style: IllustrationStyle;
   revisions: DraftRevision[];
   createdAt: string;
   updatedAt: string;
+}
+
+export const ILLUSTRATION_STYLES: Array<{ value: IllustrationStyle; label: string }> = [
+  { value: "watercolor", label: "水彩" },
+  { value: "cartoon", label: "卡通" },
+  { value: "fairytale", label: "童话" },
+];
+
+function normalizeStyle(value: unknown): IllustrationStyle {
+  return value === "cartoon" || value === "fairytale" ? value : "watercolor";
 }
 
 export const DRAFT_REVISION_LIMIT = 20;
@@ -117,6 +130,7 @@ export function createDraftRecord({
   innerTexts,
   coverText = "",
   backText = "",
+  style = "watercolor",
   now = new Date().toISOString(),
 }: {
   id?: string;
@@ -124,6 +138,7 @@ export function createDraftRecord({
   innerTexts: string[];
   coverText?: string;
   backText?: string;
+  style?: IllustrationStyle;
   now?: string;
 }): StoryDraft {
   const pages = buildDraftPages({ innerTexts, coverText, backText });
@@ -131,6 +146,7 @@ export function createDraftRecord({
     id,
     title: normalizeDraftTitle(title, FALLBACK_DRAFT_TITLE),
     characters: [],
+    style: normalizeStyle(style),
     revisions: [
       {
         revision: 1,
@@ -238,7 +254,11 @@ export function withRemovedCharacter(
 }
 
 function normalizeDraft(record: StoryDraft): StoryDraft {
-  return Array.isArray(record.characters) ? record : { ...record, characters: [] };
+  return {
+    ...record,
+    characters: Array.isArray(record.characters) ? record.characters : [],
+    style: normalizeStyle(record.style),
+  };
 }
 
 export function sortDrafts(drafts: StoryDraft[]) {
@@ -309,6 +329,18 @@ export async function saveDraftCharacters(id: string, characters: DraftCharacter
   const draft = await getDraft(id);
   if (!draft) return null;
   const next: StoryDraft = { ...draft, characters, updatedAt: new Date().toISOString() };
+  await writeWorkspaceRecord(WORKSPACE_STORE_DRAFTS, next);
+  return next;
+}
+
+export async function saveDraftStyle(id: string, style: IllustrationStyle) {
+  const draft = await getDraft(id);
+  if (!draft) return null;
+  const next: StoryDraft = {
+    ...draft,
+    style: normalizeStyle(style),
+    updatedAt: new Date().toISOString(),
+  };
   await writeWorkspaceRecord(WORKSPACE_STORE_DRAFTS, next);
   return next;
 }

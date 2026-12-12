@@ -21,14 +21,9 @@ import {
   normalizeFamilyCharacterAppearance,
 } from "@/lib/family-character-identity";
 
-export const STYLE_SPINES: Record<string, string> = {
-  watercolor:
-    "premium 3D cartoon children's storybook illustration, soft rounded clay-like materials, warm pastel palette, gentle studio lighting, polished animation character render, consistent camera, lighting, material, and color palette across the whole series",
-  cartoon:
-    "premium 3D cartoon children's storybook illustration, playful rounded shapes, expressive character animation look, clean polished materials, energetic composition, consistent camera, lighting, material, and color palette across the whole series",
-  fairytale:
-    "premium dreamy 3D cartoon fairytale illustration, whimsical lighting, magical atmosphere, rounded clay-like character materials, elegant storybook scene, consistent camera, lighting, material, and color palette across the whole series",
-};
+import { STYLE_SPINES } from "@/lib/illustration-style-spines";
+
+export { STYLE_SPINES };
 
 const AGE_GUIDELINES: Record<string, string> = {
   "2-3": "Very short sentences. Repetition is welcome. Keep ideas concrete and comforting.",
