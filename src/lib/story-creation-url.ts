@@ -1,5 +1,3 @@
-export type StoryCreationMode = "capture" | "minimal" | "full";
-
 export const STORY_CREATION_FRAGMENT = "#story-creation?";
 const CREATION_PARAMETERS = new Set(["mode", "idea", "personalize"]);
 
@@ -17,10 +15,12 @@ export function storyCreationHref({
   idea?: string;
   personalize?: string;
 } = {}) {
-  const parameters = new URLSearchParams({ mode: "minimal" });
+  const parameters = new URLSearchParams();
   if (idea) parameters.set("idea", idea);
   if (personalize) parameters.set("personalize", personalize);
-  return `${locale === "en" ? "/en" : "/"}${STORY_CREATION_FRAGMENT}${parameters}`;
+  return `${locale === "en" ? "/en" : "/"}${
+    parameters.size ? `${STORY_CREATION_FRAGMENT}${parameters}` : "#story-creation"
+  }`;
 }
 
 /** Retain query-string compatibility, including existing story/task URLs. */
@@ -32,34 +32,19 @@ export function readStoryCreationParameters(url: URL) {
   return parameters;
 }
 
-export function withStoryCreationMode(url: URL, mode: StoryCreationMode) {
-  const next = new URL(url);
-  const fragment = fragmentParameters(next);
-  if (fragment) {
-    next.searchParams.delete("mode");
-    if (mode === "capture") fragment.delete("mode");
-    else fragment.set("mode", mode);
-    next.hash = fragment.size ? `${STORY_CREATION_FRAGMENT}${fragment}` : "#story-creation";
-  } else if (mode === "capture") {
-    next.searchParams.delete("mode");
-  } else {
-    next.searchParams.set("mode", mode);
-  }
-  return next;
-}
-
-/** Only merge public creation presets; never redirect saved books or auth state. */
+/**
+ * The retired quick/full mode presets all land on the single creation entry.
+ * Anything carrying saved work, a task, or account state stays untouched.
+ */
 export function legacyStoryCreationRedirect(url: URL) {
   if (url.pathname !== "/" && url.pathname !== "/en") return null;
   if (!url.searchParams.size) return null;
   if ([...url.searchParams.keys()].some((key) => !CREATION_PARAMETERS.has(key))) return null;
-  const mode = url.searchParams.get("mode");
-  if (mode !== null && mode !== "minimal") return null;
 
   const next = new URL(url);
   const parameters = new URLSearchParams(next.search);
-  if (!parameters.has("mode")) parameters.set("mode", "minimal");
+  parameters.delete("mode");
   next.search = "";
-  next.hash = `${STORY_CREATION_FRAGMENT}${parameters}`;
+  next.hash = parameters.size ? `${STORY_CREATION_FRAGMENT}${parameters}` : "#story-creation";
   return next;
 }

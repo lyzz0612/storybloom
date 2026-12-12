@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDots, House, MagicWand, UserCircle } from "@phosphor-icons/react";
+import { CalendarDots, MagicWand, UserCircle } from "@phosphor-icons/react";
 
 export default function FamilyPlatformNav() {
   const pathname = usePathname();
@@ -15,13 +15,13 @@ export default function FamilyPlatformNav() {
 
   const inAccount =
     pathname === "/user" ||
+    pathname.startsWith("/user/books") ||
     pathname.startsWith("/user/characters") ||
     pathname.startsWith("/user/settings") ||
     pathname.startsWith("/admin");
   const items = [
     { href: "/#story-creation", label: "创作", icon: MagicWand, active: pathname === "/" },
     { href: "/user/growth", label: "成长", icon: CalendarDots, active: pathname.startsWith("/user/growth") },
-    { href: "/user/books", label: "书架", icon: House, active: pathname.startsWith("/user/books") },
     { href: "/user", label: "我的", icon: UserCircle, active: inAccount },
   ];
 
@@ -29,7 +29,6 @@ export default function FamilyPlatformNav() {
   const navigation = english ? [
     { href: "/en#story-creation", label: "Create", icon: MagicWand, active: pathname === "/en" },
     { href: "/user/growth", label: "Moments", icon: CalendarDots, active: pathname.startsWith("/user/growth") },
-    { href: "/user/books", label: "My books", icon: House, active: pathname.startsWith("/user/books") },
     { href: "/user", label: "Me", icon: UserCircle, active: inAccount },
   ] : items;
 

@@ -19,5 +19,5 @@ export async function openAccountStory(story: GenerateResponse, userId: string, 
   }));
   if (!isActiveRecordOwner(userId)) throw new Error("账号已切换，请重新选择绘本");
   await localStoryRepository.save({ result: { ...story, pages } });
-  if (isActiveRecordOwner(userId)) window.location.href = `/?mode=minimal&book=${encodeURIComponent(story.storyId)}`;
+  if (isActiveRecordOwner(userId)) window.location.href = `/?book=${encodeURIComponent(story.storyId)}`;
 }

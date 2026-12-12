@@ -41,7 +41,7 @@ export default function UnifiedStoryLibrary() {
         if (session && story.id !== story.clientStoryId) {
           await openAccountStory(story.result, session.user.id, story.id);
         } else {
-          window.location.href = `/?mode=minimal&book=${encodeURIComponent(story.result.storyId)}`;
+          window.location.href = `/?book=${encodeURIComponent(story.result.storyId)}`;
         }
         return;
       }
@@ -68,12 +68,12 @@ export default function UnifiedStoryLibrary() {
     finally { setBusy(""); }
   }
   return <main className={styles.collection}>
-    <header className={styles.hero}><div><p>每一本，都是你们的故事</p><h2>把想象，收藏成一本本绘本。</h2><span>{records.length} 本专属作品 · 随时翻开，继续创造</span></div><Link href="/?mode=minimal#story-creation">＋ 创作新绘本</Link></header>
+    <header className={styles.hero}><div><p>每一本，都是你们的故事</p><h2>把想象，收藏成一本本绘本。</h2><span>{records.length} 本专属作品 · 随时翻开，继续创造</span></div><Link href="/#story-creation">＋ 创作新绘本</Link></header>
     {session && <AccountSyncStatus />}
     <div className={styles.toolbar}><div className={styles.filters} aria-label="作品状态">{[["all","全部作品"],["complete","已完成"],["pending","待完成"]].map(([value,label])=><button key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div><input type="search" aria-label="搜索我的绘本" placeholder="搜索作品名称…" value={search} onChange={event=>setSearch(event.target.value)} /></div>
     {error ? <p role="alert">{error}</p> : null}
     {editing ? <form className={styles.edit} onSubmit={event=>{event.preventDefault();void act(editing,"rename");}}><label>绘本名称<input autoFocus maxLength={120} value={title} onChange={event=>setTitle(event.target.value)} /></label><button disabled={!!busy || !title.trim()} type="submit">保存名称</button><button disabled={!!busy} type="button" onClick={()=>setEditing(null)}>取消</button></form> : null}
-    {!records.length ? <section className={styles.empty}><span>✦</span><h3>{loading ? "正在整理你的书架…" : "第一本绘本，从一个小小的想法开始"}</h3>{!loading ? <><p>写下今天的小事，让孩子成为故事的主角。</p><Link href="/?mode=minimal#story-creation">开始创作 →</Link></> : null}</section> : !visible.length ? <p className={styles.empty}>没有找到符合条件的作品，试试其他名称或状态。</p> : null}
+    {!records.length ? <section className={styles.empty}><span>✦</span><h3>{loading ? "正在整理你的书架…" : "第一本绘本，从一个小小的想法开始"}</h3>{!loading ? <><p>写下今天的小事，让孩子成为故事的主角。</p><Link href="/#story-creation">开始创作 →</Link></> : null}</section> : !visible.length ? <p className={styles.empty}>没有找到符合条件的作品，试试其他名称或状态。</p> : null}
     <section className={styles.grid} aria-label={session ? "账号绘本" : "本机绘本"}>{visible.map(story => {
       const cover = story.result.pages.find(page=>page.imageUrl && !page.imageUrl.startsWith("data:image/svg+xml"))?.imageUrl;
       return <article className={styles.book} key={story.clientStoryId}>

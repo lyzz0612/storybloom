@@ -36,15 +36,17 @@ describe("reliable generation homepage contract", () => {
     expect(pageSource).toContain("shouldMountBookPreview(step, Boolean(result))");
   });
 
-  it("keeps anonymous quick and full creation entry modes", () => {
-    expect(pageSource).toContain('type EntryMode = "capture" | "minimal" | "full"');
-    expect(pageSource).toContain('changeEntryMode("capture")');
-    expect(pageSource).toContain('changeEntryMode("full")');
+  it("keeps one anonymous creation entry instead of quick/full modes", () => {
+    expect(pageSource).not.toContain("EntryMode");
+    expect(pageSource).not.toContain("changeEntryMode");
+    expect(pageSource).not.toContain("home-header-mode-toggle");
+    expect(pageSource.match(/<MinimalStoryEntry/g)).toHaveLength(2);
+    expect(pageSource).not.toContain("<StoryForm");
   });
 
-  it("keeps the full creator header flush with the viewport top", () => {
-    expect(pageSource).toContain('"page-shell full-creator-page-shell"');
-    expect(globalStyles).toContain(".page-shell.full-creator-page-shell");
+  it("keeps the creation entry header flush with the viewport top", () => {
+    expect(pageSource).toContain("minimal-page-shell");
+    expect(globalStyles).toContain(".minimal-page-shell");
     expect(globalStyles).toContain("padding: 0 0 72px");
   });
 

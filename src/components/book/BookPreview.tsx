@@ -232,7 +232,7 @@ export default function BookPreview({
   function handleContinueWithCharacter() {
     const draft = createStoryContinuationDraft({ ...result, pages });
     if (!draft) return;
-    window.location.href = `/?mode=minimal&continue=${encodeURIComponent(
+    window.location.href = `/?continue=${encodeURIComponent(
       result.storyId,
     )}#story-creation`;
   }

@@ -23,11 +23,11 @@ export default function GrowthJournal({ records, loading, local = false, error =
         // Do not download every illustration before opening the reader.
         const story = account.stories.find(item => item.clientStoryId === record.storyId)?.result || record.story;
         await localStoryRepository.save({ result: story });
-        window.location.href = `/?mode=minimal&book=${encodeURIComponent(story.storyId)}`;
+        window.location.href = `/?book=${encodeURIComponent(story.storyId)}`;
       } else {
         const existing = await localStoryRepository.get(record.storyId);
         if (!existing) await localStoryRepository.save({ result: record.story });
-        window.location.href = `/?mode=minimal&book=${encodeURIComponent(existing?.clientStoryId || record.story.storyId)}`;
+        window.location.href = `/?book=${encodeURIComponent(existing?.clientStoryId || record.story.storyId)}`;
       }
     } catch { setOpenError("绘本暂时没能打开，请检查网络后重试。成长记录仍然保留。"); }
     finally { setOpening(""); }
@@ -43,13 +43,13 @@ export default function GrowthJournal({ records, loading, local = false, error =
   return <div className={styles.journal}>
     <header className={styles.hero}>
       <div><p className={styles.eyebrow}>一点一滴，都是长大的模样</p><h2>把小小的今天，<br />留给长大的你。</h2><p className={styles.intro}>真实的小事、珍贵的照片，还有只属于你们的故事。</p>
-      <Link className={styles.create} href="/?mode=minimal#story-creation">＋ 记录成长时刻</Link></div>
+      <Link className={styles.create} href="/#story-creation">＋ 记录成长时刻</Link></div>
       <div className={styles.keepsake} aria-hidden="true"><span>我们的成长手记</span><strong>{records.length.toString().padStart(2,"0")}</strong><small>个值得记住的时刻</small><i>慢慢长大 · 好好收藏</i></div>
     </header>
     {local ? <p className={styles.localNote}>记录保存在当前浏览器。<Link href="/login?next=%2Fme">登录查看并同步家庭记录 →</Link></p> : null}
     {records.length > 0 ? <div className={styles.toolbar}><div className={styles.filters} aria-label="按孩子筛选"><button aria-pressed={!active} onClick={() => setSelected("")}>全部时刻 <span>{records.length}</span></button>{children.length > 1 ? children.map(child => <button key={child.childKey} aria-pressed={active === child.childKey} onClick={() => setSelected(child.childKey)}>{child.childName}</button>) : null}</div><input type="search" aria-label="搜索成长记录" placeholder="找找记忆里的小事…" value={search} onChange={event => setSearch(event.target.value)} /></div> : null}
     {openError ? <p role="alert">{openError}</p> : null}
-    {loading && !records.length ? <p className={styles.empty} role="status">正在翻开成长手记…</p> : error ? <p className={styles.empty} role="alert">暂时没能读取成长记录，请稍后重试。</p> : !records.length ? <section className={styles.empty}><span>✧</span><h3>第一篇成长手记，从今天开始</h3><p>第一次骑车、睡前的一句话、一次勇敢的尝试。<br />不用等特别的日子，平凡的小事也值得留下。</p><Link href="/?mode=minimal#story-creation">记录第一件小事 →</Link></section> : !visible.length ? <p className={styles.empty}>没有找到相关记录，试试其他关键词。</p> : <section aria-label="成长时间轴" className={styles.timeline}>{months.map(month => <section className={styles.month} key={month}><h3><strong>{Number(month.slice(5))}月</strong><span>{month.slice(0,4)}</span></h3><div className={styles.entries}>{visible.filter(record=>record.occurredOn.startsWith(month)).map(record => {
+    {loading && !records.length ? <p className={styles.empty} role="status">正在翻开成长手记…</p> : error ? <p className={styles.empty} role="alert">暂时没能读取成长记录，请稍后重试。</p> : !records.length ? <section className={styles.empty}><span>✧</span><h3>第一篇成长手记，从今天开始</h3><p>第一次骑车、睡前的一句话、一次勇敢的尝试。<br />不用等特别的日子，平凡的小事也值得留下。</p><Link href="/#story-creation">记录第一件小事 →</Link></section> : !visible.length ? <p className={styles.empty}>没有找到相关记录，试试其他关键词。</p> : <section aria-label="成长时间轴" className={styles.timeline}>{months.map(month => <section className={styles.month} key={month}><h3><strong>{Number(month.slice(5))}月</strong><span>{month.slice(0,4)}</span></h3><div className={styles.entries}>{visible.filter(record=>record.occurredOn.startsWith(month)).map(record => {
       const cover = record.story.pages.find(page=>page.imageUrl && page.imageStatus === "complete")?.imageUrl;
       return <article key={record.id} className={styles.entry}><time dateTime={record.occurredOn}>{Number(record.occurredOn.slice(8))}<small>日</small></time><button type="button" disabled={Boolean(opening)} onClick={() => void openBook(record)} className={styles.entryLink}>
         <div className={styles.cover}>{cover ? <img src={cover} alt={`${record.story.coverTitle}绘本封面`} loading="lazy" /> : <span>成长<br />手记</span>}</div>

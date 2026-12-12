@@ -33,7 +33,7 @@ export default function HomeGrowthRecords({ locale }: { locale: "zh" | "en" }) {
         <div><h3>{record.idea || record.story.coverTitle}</h3></div>
       </Link>
     </li>)}</ol> : pending ? <p role="status">{zh ? "正在读取成长记录…" : "Loading moments…"}</p> : failed ? <p role="alert">{zh ? "成长记录暂未读取成功，请稍后重试。" : "Unable to load moments. Please try again."}</p> : <div className="home-record-empty"><span aria-hidden="true">✧</span><h3>{zh ? "把今天的小事，留成成长记录" : "Keep a little moment from today"}</h3><p>{zh ? "第一次骑车、一次勇敢尝试，都是值得记住的成长。" : "A first bike ride, a brave little step — memories worth keeping."}</p></div>}
-    <footer className="home-growth-footer"><Link className="home-growth-create" href="/?mode=minimal#story-creation">{zh ? (records.length ? "记录新的成长时刻 ＋" : "记录第一件小事 ＋") : "Capture a moment +"}</Link>
+    <footer className="home-growth-footer"><Link className="home-growth-create" href="/#story-creation">{zh ? (records.length ? "记录新的成长时刻 ＋" : "记录第一件小事 ＋") : "Capture a moment +"}</Link>
     {!session && !authLoading ? <Link className="home-growth-login" href="/login?next=%2Fme">{zh ? (records.length ? "本机记录 · 登录后可跨设备保存" : "登录查看已有记录 →") : "Sign in to see and sync your moments →"}</Link> : null}</footer>
   </section>;
 }

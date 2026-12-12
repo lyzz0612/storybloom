@@ -572,7 +572,7 @@ export default function GrowthTimeline({
         await onOpenStory(record);
       } else {
         await localStoryRepository.save({ result: record.story });
-        window.location.href = `/?mode=minimal&book=${encodeURIComponent(record.storyId)}`;
+        window.location.href = `/?book=${encodeURIComponent(record.storyId)}`;
       }
     } catch {
       setBusyAction("");
@@ -693,7 +693,7 @@ export default function GrowthTimeline({
                   </span>
                 </div>
               </div>
-              <Link href="/?mode=minimal" className={styles.primaryAction}>
+              <Link href="/#story-creation" className={styles.primaryAction}>
                 <Plus /> 记录新成长
               </Link>
             </section>
