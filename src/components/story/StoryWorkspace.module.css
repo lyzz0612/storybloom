@@ -82,6 +82,7 @@
   background: var(--card);
   border-color: var(--line);
   color: var(--text);
+  text-decoration: none;
 }
 
 .ghost:hover {

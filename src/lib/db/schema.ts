@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -210,6 +210,20 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     is_secret INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
+  // v5: frozen picture books published from a draft. Pages and characters are
+  // stored as snapshots: no draft id column, so later draft edits never leak in.
+  `CREATE TABLE IF NOT EXISTS books (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    style TEXT NOT NULL,
+    page_count INTEGER NOT NULL,
+    pages_snapshot TEXT NOT NULL,
+    characters_snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS books_user_updated ON books (user_id, updated_at DESC)`,
 ];
 
 /**

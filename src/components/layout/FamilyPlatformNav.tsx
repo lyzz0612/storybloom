@@ -22,7 +22,8 @@ export default function FamilyPlatformNav() {
   const inCreation =
     pathname === "/" ||
     pathname.startsWith("/stories") ||
-    pathname.startsWith("/drafts");
+    pathname.startsWith("/drafts") ||
+    pathname.startsWith("/books");
   const items = [
     { href: "/#story-creation", label: "创作", icon: MagicWand, active: inCreation },
     { href: "/user/growth", label: "成长", icon: CalendarDots, active: pathname.startsWith("/user/growth") },

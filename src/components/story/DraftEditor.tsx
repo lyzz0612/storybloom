@@ -24,6 +24,11 @@ import {
   type DraftPage,
   type StoryDraft,
 } from "@/lib/story-drafts";
+import {
+  listPublishedBooks,
+  publishDraft,
+} from "@/lib/books/client-books";
+import type { PublishedBook } from "@/lib/books/book-model";
 import type { IllustrationStyle } from "@/types";
 import styles from "./DraftEditor.module.css";
 
@@ -73,6 +78,17 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
   const [libraryChoices, setLibraryChoices] = useState<
     Array<LibraryCharacter & { photoUrl?: string }>
   >([]);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishBooks, setPublishBooks] = useState<PublishedBook[] | null>(null);
+  const [publishAuth, setPublishAuth] = useState<"unknown" | "signed-in" | "signed-out">(
+    "unknown",
+  );
+  const [publishTarget, setPublishTarget] = useState<"new" | string>("new");
+  const [overwriteConfirmed, setOverwriteConfirmed] = useState(false);
+  const [publishBusy, setPublishBusy] = useState(false);
+  const [publishNote, setPublishNote] = useState("");
+  const [publishError, setPublishError] = useState("");
+  const [publishedBookId, setPublishedBookId] = useState("");
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -292,6 +308,67 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
     await persistCharacters(next);
   }
 
+  async function handleTogglePublish() {
+    if (publishOpen) {
+      setPublishOpen(false);
+      return;
+    }
+    setPublishOpen(true);
+    setPublishError("");
+    setPublishNote("");
+    setOverwriteConfirmed(false);
+    if (publishBooks !== null) return;
+
+    const result = await listPublishedBooks();
+    if (result.status === "ok") {
+      setPublishBooks(result.value);
+      setPublishAuth("signed-in");
+    } else if (result.status === "signed-out") {
+      setPublishAuth("signed-out");
+    } else if (result.status === "error") {
+      setPublishError(result.message);
+    } else {
+      setPublishError("绘本列表读取失败。");
+    }
+  }
+
+  async function handlePublish() {
+    if (!draft || publishBusy) return;
+    if (publishTarget !== "new" && !overwriteConfirmed) {
+      setPublishError("覆盖已有绘本需要先确认。");
+      return;
+    }
+
+    setPublishBusy(true);
+    setPublishError("");
+    setPublishNote("");
+    const result = await publishDraft({
+      draft,
+      pages,
+      targetBookId: publishTarget === "new" ? undefined : publishTarget,
+    });
+
+    if (result.status === "ok") {
+      const book = result.value;
+      setPublishedBookId(book.id);
+      setPublishNote(`《${book.title}》已发布，草稿仍然保留在本机。`);
+      setPublishBooks((current) =>
+        current
+          ? [book, ...current.filter((item) => item.id !== book.id)]
+          : [book],
+      );
+      setPublishTarget("new");
+      setOverwriteConfirmed(false);
+    } else if (result.status === "signed-out") {
+      setPublishAuth("signed-out");
+    } else if (result.status === "error") {
+      setPublishError(result.message);
+    } else {
+      setPublishError("发布失败，请稍后再试。");
+    }
+    setPublishBusy(false);
+  }
+
   if (missing) {
     return (
       <main className={styles.page}>
@@ -321,6 +398,8 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
   const back = pages.find((page) => page.kind === "back");
   const innerPages = pages.filter((page) => page.kind === "inner");
   const versions = [...draft.revisions].reverse();
+  const overwriteTarget =
+    publishBooks?.find((book) => book.id === publishTarget) ?? null;
 
   function renderImage(page: DraftPage) {
     const busy = imageBusyPage === page.page;
@@ -551,6 +630,130 @@ export default function DraftEditor({ draftId }: { draftId: string }) {
                 aria-label="尾页文字"
               />
               {renderImage(back)}
+            </div>
+          ) : null}
+        </section>
+
+        <section className={styles.section} aria-labelledby="draft-publish">
+          <div className={styles.sectionHead}>
+            <h2 id="draft-publish">发布</h2>
+            <span>发布后成为只读绘本</span>
+          </div>
+          <p className={styles.note}>
+            发布会把当前这一版冻结成绘本书：文字、角色和已经生成的插画都会固定下来。之后再改草稿，不会影响已发布的绘本。
+          </p>
+          <div className={styles.publishActions}>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              aria-expanded={publishOpen}
+              onClick={handleTogglePublish}
+            >
+              {publishOpen ? "收起发布" : "发布绘本"}
+            </button>
+            <Link href="/books" className={styles.textLink}>
+              已发布绘本
+            </Link>
+          </div>
+
+          {publishOpen ? (
+            <div className={styles.publishPanel}>
+              {publishAuth === "signed-out" ? (
+                <p className={styles.note}>
+                  发布需要登录，草稿仍然只保存在本机。{" "}
+                  <Link
+                    href={`/login?returnTo=${encodeURIComponent(`/drafts/${draftId}`)}`}
+                  >
+                    去登录
+                  </Link>
+                </p>
+              ) : publishBooks === null && !publishError ? (
+                <p className={styles.note}>正在读取已发布绘本…</p>
+              ) : (
+                <>
+                  <fieldset className={styles.publishTargets}>
+                    <legend>发布到哪里</legend>
+                    <label>
+                      <input
+                        type="radio"
+                        name="publish-target"
+                        checked={publishTarget === "new"}
+                        onChange={() => {
+                          setPublishTarget("new");
+                          setOverwriteConfirmed(false);
+                          setPublishError("");
+                        }}
+                      />
+                      <span>新的绘本</span>
+                      <small>保留现有绘本，另外生成一本</small>
+                    </label>
+                    {publishBooks?.map((book) => (
+                      <label key={book.id}>
+                        <input
+                          type="radio"
+                          name="publish-target"
+                          checked={publishTarget === book.id}
+                          onChange={() => {
+                            setPublishTarget(book.id);
+                            setOverwriteConfirmed(false);
+                            setPublishError("");
+                          }}
+                        />
+                        <span>覆盖《{book.title}》</span>
+                        <small>更新于 {formatWhen(book.updatedAt)}</small>
+                      </label>
+                    ))}
+                  </fieldset>
+
+                  {overwriteTarget ? (
+                    <label className={styles.overwriteConfirm}>
+                      <input
+                        type="checkbox"
+                        checked={overwriteConfirmed}
+                        onChange={(event) => {
+                          setOverwriteConfirmed(event.target.checked);
+                          setPublishError("");
+                        }}
+                      />
+                      <span>
+                        我知道这会替换《{overwriteTarget.title}》现在的页面，原绘本不能恢复。
+                      </span>
+                    </label>
+                  ) : null}
+
+                  <div className={styles.publishActions}>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={
+                        publishBusy ||
+                        (publishTarget !== "new" && !overwriteConfirmed)
+                      }
+                      onClick={handlePublish}
+                    >
+                      {publishBusy
+                        ? "发布中…"
+                        : publishTarget === "new"
+                          ? "发布为新绘本"
+                          : "覆盖并发布"}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {publishError ? (
+                <p className={styles.error} role="alert">
+                  {publishError}
+                </p>
+              ) : null}
+              {publishNote ? (
+                <p className={styles.note} role="status">
+                  {publishNote}{" "}
+                  {publishedBookId ? (
+                    <Link href={`/books/${publishedBookId}`}>打开绘本</Link>
+                  ) : null}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </section>

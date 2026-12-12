@@ -16,6 +16,7 @@ import { getMediaRoot } from "@/lib/runtime/paths";
  * that would land outside the media root.
  */
 export type MediaBucket =
+  | "books"
   | "story-archive"
   | "growth-record-photos"
   | "family-photos"

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight,
+  BookOpen,
   ClipboardText,
   ClockCounterClockwise,
   PenNib,
@@ -218,6 +220,10 @@ export default function StoryWorkspace() {
                 <ClipboardText aria-hidden="true" />
                 粘贴文本
               </button>
+              <Link href="/books" className={styles.ghost}>
+                <BookOpen aria-hidden="true" />
+                已发布绘本
+              </Link>
             </div>
           ) : (
             <div className={styles.actions}>
