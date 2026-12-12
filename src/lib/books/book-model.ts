@@ -157,3 +157,21 @@ export function normalizeBookTitle(title: string) {
     ? `${trimmed.slice(0, BOOK_TITLE_MAX_LENGTH)}…`
     : trimmed;
 }
+
+/**
+ * Download name for a book archive. Forbidden file-system characters are
+ * replaced instead of dropped so two different titles rarely collapse into the
+ * same name.
+ */
+export function buildBookArchiveFileName(
+  book: Pick<PublishedBook, "id" | "title">,
+) {
+  const safe = book.title
+    .replace(/[\\/:*?"<>|]/g, "-")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 60)
+    .trim();
+  return `${safe || `book-${book.id}`}.zip`;
+}

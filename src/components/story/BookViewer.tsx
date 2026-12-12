@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, PencilSimple } from "@phosphor-icons/react";
+import { ArrowLeft, DownloadSimple, PencilSimple } from "@phosphor-icons/react";
 import {
   createDraftFromBook,
   fetchPublishedBook,
@@ -155,6 +155,14 @@ export default function BookViewer({ bookId }: { bookId: string }) {
                 <PencilSimple aria-hidden="true" />
                 {editing ? "正在创建草稿…" : "编辑这本书"}
               </button>
+              <a
+                href={`/api/books/${book.id}/export`}
+                className={styles.secondaryButton}
+                download
+              >
+                <DownloadSimple aria-hidden="true" />
+                导出绘本（ZIP）
+              </a>
               <Link href="/stories" className={styles.secondaryButton}>
                 回到故事与草稿
               </Link>
