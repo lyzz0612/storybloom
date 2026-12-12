@@ -578,6 +578,30 @@ body {
   text-align: left;
 }
 
+/* Second creation door: write or paste a story yourself. */
+.home-write-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--accent-dark);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home-write-entry:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-write-entry svg {
+  width: 17px;
+  height: 17px;
+}
+
 .minimal-entry.minimal-entry-home h1 {
   --home-title-ink: #362a24;
   --home-title-accent: #934b33;

@@ -1,0 +1,223 @@
+.page {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  padding: 24px 20px 96px;
+}
+
+.shell {
+  width: min(980px, 100%);
+  margin: 0 auto;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--accent-dark);
+}
+
+.status {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.titleInput {
+  width: 100%;
+  margin: 22px 0 6px;
+  border: 0;
+  background: transparent;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: clamp(1.6rem, 4.4vw, 2.2rem);
+  font-weight: 500;
+  color: var(--text);
+  outline: none;
+  padding: 4px 0;
+  border-bottom: 1px solid transparent;
+}
+
+.titleInput:focus {
+  border-bottom-color: var(--accent);
+}
+
+.meta {
+  margin: 0 0 26px;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.section {
+  margin-bottom: 28px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.sectionHead h2 {
+  margin: 0;
+  font-family: Georgia, "Songti SC", serif;
+  font-weight: 500;
+  font-size: 1.05rem;
+}
+
+.sectionHead span {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.pageCard {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.pageCard p {
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--accent-dark);
+}
+
+.pageText {
+  width: 100%;
+  min-height: 92px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.85;
+  color: var(--text);
+  resize: vertical;
+  outline: none;
+}
+
+.pageText:focus {
+  border-color: var(--accent);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.versions {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 14px 16px;
+}
+
+.versions summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 700;
+  min-height: 32px;
+  align-content: center;
+}
+
+.versionList {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.versionItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  font-size: 0.8rem;
+}
+
+.versionItem strong {
+  font-weight: 700;
+}
+
+.versionItem span {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.versionItem button {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 7px 13px;
+  cursor: pointer;
+}
+
+.versionItem button:hover {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+
+.current {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark) !important;
+  font-size: 0.72rem !important;
+  font-weight: 800;
+}
+
+.note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.7;
+}
+
+.missing {
+  padding: 60px 20px;
+  text-align: center;
+  color: var(--muted);
+  line-height: 1.9;
+}
+
+.missing a {
+  color: var(--accent-dark);
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 20px 16px 88px;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

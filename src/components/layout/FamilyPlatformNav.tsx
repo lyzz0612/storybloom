@@ -19,8 +19,12 @@ export default function FamilyPlatformNav() {
     pathname.startsWith("/user/characters") ||
     pathname.startsWith("/user/settings") ||
     pathname.startsWith("/admin");
+  const inCreation =
+    pathname === "/" ||
+    pathname.startsWith("/stories") ||
+    pathname.startsWith("/drafts");
   const items = [
-    { href: "/#story-creation", label: "创作", icon: MagicWand, active: pathname === "/" },
+    { href: "/#story-creation", label: "创作", icon: MagicWand, active: inCreation },
     { href: "/user/growth", label: "成长", icon: CalendarDots, active: pathname.startsWith("/user/growth") },
     { href: "/user", label: "我的", icon: UserCircle, active: inAccount },
   ];

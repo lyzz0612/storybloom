@@ -13,6 +13,7 @@ import {
   CalendarDots,
   GithubLogo,
   Gift,
+  PenNib,
   Plant,
 } from "@phosphor-icons/react";
 import HomeGiftShowcase from "@/components/gifts/HomeGiftShowcase";
@@ -1254,6 +1255,13 @@ export default function HomeExperience({ initialLocale, children }: {
                       homeHero
                       onSubmit={handleGenerate}
                     />
+                    <Link href="/stories" className="home-write-entry">
+                      <PenNib aria-hidden="true" />
+                      <span>
+                        {locale === "zh" ? "自己写 / 粘贴已经写好的故事" : "Write or paste a story yourself"}
+                      </span>
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
                   </div>
 
                   <aside className="home-library-spotlight" aria-labelledby="home-library-title">
