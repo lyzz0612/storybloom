@@ -652,7 +652,7 @@
   font-size: 0.76rem;
 }
 
-code {
+.shell :global(code) {
   padding: 1px 5px;
   border-radius: 5px;
   background: #f3ebe1;
