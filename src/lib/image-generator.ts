@@ -30,6 +30,7 @@ import {
 const MAX_IMAGE_ATTEMPTS = 3;
 const DEMO_IMAGE_MARKER = "StoryBloom%20Demo";
 const DASHSCOPE_ENDPOINT =
+  process.env.DASHSCOPE_IMAGE_ENDPOINT ||
   "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation";
 const DEFAULT_DASHSCOPE_IMAGE_MODEL = "qwen-image-2.0-pro";
 const DEFAULT_DASHSCOPE_IMAGE_SIZE = "512*512";

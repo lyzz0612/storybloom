@@ -5,6 +5,7 @@ import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { findUserByUsername, type UserRow } from "@/lib/auth/users";
 import { applyStoredSettings } from "@/lib/admin/app-settings";
+import { applyAiConnections } from "@/lib/admin/ai-settings";
 
 /**
  * Server-side sessions. The cookie holds a random token; the database stores
@@ -115,6 +116,7 @@ export async function getAuthenticatedUser(
   // Every provider-spending route authenticates first, so this is the point
   // where admin-edited model settings are guaranteed to be in process.env.
   applyStoredSettings();
+  applyAiConnections();
   const token = getSessionToken(request);
   const user = token ? resolveSessionToken(token) : null;
   requestCache.set(request, user);

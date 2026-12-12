@@ -121,6 +121,11 @@ function overlay(key: string, value: string | null) {
 
 let applied = false;
 
+/** Applies a runtime env override while remembering the container value. */
+export function overlayEnv(key: string, value: string | null) {
+  overlay(key, value);
+}
+
 /** Loads stored settings into process.env; idempotent, runs on first use. */
 export function applyStoredSettings(force = false) {
   if (applied && !force) return;
