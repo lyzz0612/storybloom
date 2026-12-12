@@ -9,16 +9,15 @@ import type { SavedStory } from "@/lib/repositories/story-repository";
  * Account data for signed-in pages.
  *
  * Books come from the server shelf (`/api/stories`, SQLite) so they are the
- * same on every device. There is no browser-side copy to reconcile, so the
- * former local-first sync engine is gone; `mutate` runs the operation and
- * reloads. Growth records are still read from this browser until they move to
- * the server.
+ * same on every device; growth records are still read from this browser.
+ * Refreshing simply reads both again, so the bookshelf never asks the visitor
+ * to "sync": there is no local copy to reconcile.
  */
 const empty: AccountSnapshot = { stories: [], growth: [] };
-type CloudCounts = { stories: number; growth: number };
 type SyncContext = AccountSnapshot & {
-  loading: boolean; message: string; needsPhotoConsent: boolean; photoRecords: number; cloudCounts?: CloudCounts;
-  refresh: () => Promise<void>; allowPhotos: () => void;
+  loading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
   mutate: (operation: () => Promise<void>) => Promise<void>;
 };
 const Context = createContext<SyncContext | null>(null);
@@ -47,25 +46,52 @@ export default function AccountSyncProvider({ children }: { children: ReactNode 
   const ownerRef = useRef(userId);
   ownerRef.current = userId;
   const [data, setData] = useState<AccountSnapshot & { owner?: string }>({ ...empty });
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const owner = userId;
     if (!owner) return;
     setLoading(true);
     try {
-      const [stories, growth] = await Promise.all([
+      const [storiesResult, growthResult] = await Promise.allSettled([
         fetchServerStories(),
-        localGrowthRepository.list().catch(() => []),
+        localGrowthRepository.list(),
       ]);
       if (ownerRef.current !== owner) return;
-      setData({ owner, stories, growth });
-      setMessage("账号书架已更新");
-    } catch {
-      if (ownerRef.current === owner) setMessage("书架暂时无法读取，请检查网络后重试。");
+      setData((previous) => ({
+        owner,
+        stories:
+          storiesResult.status === "fulfilled"
+            ? storiesResult.value
+            : previous.owner === owner
+              ? previous.stories
+              : [],
+        growth:
+          growthResult.status === "fulfilled"
+            ? growthResult.value
+            : previous.owner === owner
+              ? previous.growth
+              : [],
+      }));
+      setError(
+        storiesResult.status === "rejected"
+          ? "没能读取账号里的绘本，请检查网络后重试。"
+          : null,
+      );
+      setLoadedOwner(owner);
     } finally {
       if (ownerRef.current === owner) setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      setData({ ...empty });
+      setLoadedOwner(null);
+      setError(null);
+      setLoading(false);
     }
   }, [userId]);
 
@@ -88,15 +114,11 @@ export default function AccountSyncProvider({ children }: { children: ReactNode 
   const visible = userId && data.owner === userId ? data : empty;
   const value = useMemo<SyncContext>(() => ({
     ...visible,
-    loading: authLoading || (!!userId && (data.owner !== userId || loading)),
-    message: userId ? message || "正在读取账号书架…" : "登录后，绘本保存在你的账号里，任何设备都能看到。",
-    needsPhotoConsent: false,
-    photoRecords: 0,
-    cloudCounts: userId ? { stories: visible.stories.length, growth: visible.growth.length } : undefined,
+    loading: authLoading || (!!userId && (loadedOwner !== userId || loading)),
+    error: userId && loadedOwner === userId ? error : null,
     refresh,
-    allowPhotos: () => {},
     mutate,
-  }), [authLoading, data.owner, loading, message, mutate, refresh, userId, visible]);
+  }), [authLoading, error, loadedOwner, loading, mutate, refresh, userId, visible]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

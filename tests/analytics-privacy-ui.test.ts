@@ -42,15 +42,17 @@ describe("analytics privacy UI", () => {
     expect(managerSource).toContain(
       "isPublicAnalyticsUrl(event.url, window.location.origin)",
     );
-    expect(managerSource).toContain("clearKnownAnalyticsCookies");
-    expect(managerSource).toContain("仅必要功能");
+    // No first-visit privacy banner: an undecided device simply stays off.
+    expect(managerSource).not.toContain("是否允许匿名访问分析");
+    expect(managerSource).not.toContain("analytics-consent-banner");
   });
 
   it("provides a permanent withdrawal entry and explains the paused replay tool", () => {
     expect(privacySource).toContain("<AnalyticsPrivacyControls />");
     expect(privacySource).toContain("Microsoft Clarity 会话回放目前暂停接入");
     expect(privacySource).toContain("脚本文件可能暂时保留到刷新页面");
-    expect(footerSource).toContain('/privacy#analytics-controls');
-    expect(footerSource).toContain("分析设置");
+    // The footer is a plain copyright line, not a sitemap of policy links.
+    expect(footerSource).not.toContain('href="/privacy"');
+    expect(footerSource).not.toContain("分析设置");
   });
 });

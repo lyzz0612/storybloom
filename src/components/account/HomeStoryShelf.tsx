@@ -39,6 +39,7 @@ export default function HomeStoryShelf({ records, locale, onOpen }: {
         <strong>{record.result.coverTitle}</strong><small>{record.status === "complete" ? (zh ? "翻开故事 →" : "Read story →") : (zh ? "继续创作 →" : "Continue creating →")}</small>
       </button>;
     })}</div> : authLoading || (session && sync.loading) ? <p role="status">{zh ? "正在读取账号书架…" : "Loading your bookshelf…"}</p>
+      : session && sync.error ? <div className="home-record-empty"><span aria-hidden="true">✦</span><h3>{zh ? "账号书架暂时没能读取" : "Couldn’t load your bookshelf"}</h3><p>{zh ? "作品仍保存在账号里，请检查网络后重试。" : "Your books are still in your account. Check your connection and try again."}</p><button type="button" onClick={() => void sync.refresh()}>{zh ? "重新加载" : "Try again"}</button></div>
       : <div className="home-record-empty"><span aria-hidden="true">✦</span><h3>{zh ? "第一本故事，从今天开始" : "Your first story starts today"}</h3><p>{zh ? "写下一件小事，为孩子留下一本专属绘本。" : "Turn a little moment into a personal storybook."}</p><Link href="/#story-creation">{zh ? "创作第一本绘本 →" : "Create your first book →"}</Link></div>}
     {openError && <p role="alert">{zh ? "暂时无法打开这本云端绘本，请联网后重试。" : "Couldn’t open this cloud book. Check your connection and try again."}</p>}
   </section>;

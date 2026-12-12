@@ -70,7 +70,7 @@ export default function AnalyticsPrivacyControls() {
         </button>
       </div>
       <small>
-        设置只保存在当前浏览器；清理浏览器数据后会恢复为默认关闭并再次询问。
+        设置只保存在当前浏览器；清理浏览器数据后会恢复为默认关闭，可随时在本页重新开启。
       </small>
     </div>
   );
