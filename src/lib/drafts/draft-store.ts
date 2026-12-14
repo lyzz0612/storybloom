@@ -2,6 +2,7 @@ import "server-only";
 
 import { bookAssetName, BOOK_INNER_PAGE_MAX, isSequentialBookPages, type PublishedBookCharacter, type PublishedBookPage } from "@/lib/books/book-model";
 import { createWorkspaceId } from "@/lib/content-id";
+import { cancelAiTasksForDraft } from "@/lib/ai-tasks/ai-task-store";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import { DRAFT_CHARACTER_LIMIT, DRAFT_CHARACTER_ROLE_LABELS, type DraftCharacter } from "@/lib/draft-characters";
 import { readMediaObject } from "@/lib/media/media-store";
@@ -49,7 +50,10 @@ function validatePages(pages: DraftPage[]) {
       ["empty", "pending", "complete", "failed"].includes(p.imageStatus) &&
       (p.imageStatus !== "complete" || p.imageUrl) &&
       (p.imageUrl === undefined || (validText(p.imageUrl, 24 * 1024 * 1024) &&
-        /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(p.imageUrl)))) &&
+        /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(p.imageUrl))) &&
+      (p.imageJobId === undefined || validText(p.imageJobId, 64)) &&
+      (p.imageStartedAt === undefined || validText(p.imageStartedAt, 40)) &&
+      (p.imageError === undefined || validText(p.imageError, 200))) &&
     new Set(pages.map(p => p.id)).size === pages.length && isSequentialBookPages(pages),
     "草稿页序、内容或插画无效。",
   );
@@ -107,9 +111,13 @@ function writePages(draft: StoryDraft) {
   const latest = currentRevision(draft);
   db.prepare("DELETE FROM draft_pages WHERE draft_id = ?").run(draft.id);
   const insertPage = db.prepare(`INSERT INTO draft_pages
-    (draft_id, page, id, kind, text, description, image_url, image_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    (draft_id, page, id, kind, text, description, image_url, image_status,
+     image_job_id, image_started_at, image_error)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const p of latest.pages) {
-    insertPage.run(draft.id, p.page, p.id, p.kind, p.text, p.description, p.imageUrl ?? null, p.imageStatus);
+    insertPage.run(draft.id, p.page, p.id, p.kind, p.text, p.description,
+      p.imageUrl ?? null, p.imageStatus, p.imageJobId ?? null,
+      p.imageStartedAt ?? null, p.imageError ?? null);
   }
   db.prepare(`INSERT INTO draft_revisions (draft_id, revision, created_at, page_count, pages_snapshot)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(draft_id, revision) DO UPDATE SET
@@ -190,8 +198,137 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     db.prepare(`UPDATE drafts SET title = ?, style = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
       .run(draft.title, draft.style, JSON.stringify(draft.characters), now, userId, id);
     if (pages || snapshot || restore !== undefined) writePages(draft);
+    // Replacing the whole page list retires the pages a running task would
+    // publish into, so that task must not keep going.
+    if (pages || restore !== undefined) {
+      cancelAiTasksForDraft(id, "草稿页面已被替换，本次生成已取消。");
+    }
     return draft;
   });
+}
+
+/** Marks one page as owned by a background task. Returns the page it changed. */
+export function beginDraftPageGeneration(input: {
+  userId: string;
+  draftId: string;
+  pageId: string;
+  jobId: string;
+  now?: string;
+}) {
+  const startedAt = input.now ?? nowIso();
+  return withTransaction((db) => {
+    const row = db
+      .prepare(`${selectDraft} AND id = ?`)
+      .get(input.userId, input.draftId) as DraftRow | undefined;
+    if (!row) return null;
+    const draft = hydrate(row);
+    const latest = currentRevision(draft);
+    let started = false;
+    const pages = latest.pages.map((page) => {
+      if (page.id !== input.pageId) return page;
+      started = true;
+      return {
+        ...page,
+        imageStatus: "pending" as const,
+        imageJobId: input.jobId,
+        imageStartedAt: startedAt,
+        imageError: undefined,
+      };
+    });
+    if (!started) return null;
+    writeDraft(input.userId, draft, pages, startedAt);
+    const page = pages.find((item) => item.id === input.pageId)!;
+    return { page };
+  });
+}
+
+/**
+ * Publishes a generated image. Fenced by the job id written when the page
+ * became pending: a page replaced or restarted since then rejects the write.
+ */
+export function commitDraftPageImage(input: {
+  userId: string;
+  draftId: string;
+  pageId: string;
+  jobId: string;
+  imageUrl: string;
+  warning?: string;
+  now?: string;
+}) {
+  const completedAt = input.now ?? nowIso();
+  return withTransaction((db) => {
+    const row = db
+      .prepare(`${selectDraft} AND id = ?`)
+      .get(input.userId, input.draftId) as DraftRow | undefined;
+    if (!row) return false;
+    const draft = hydrate(row);
+    const latest = currentRevision(draft);
+    const target = latest.pages.find((page) => page.id === input.pageId);
+    if (!target || target.imageStatus !== "pending" || target.imageJobId !== input.jobId) {
+      return false;
+    }
+    const pages = latest.pages.map((page) =>
+      page.id !== input.pageId
+        ? page
+        : {
+            ...page,
+            imageUrl: input.imageUrl,
+            imageStatus: "complete" as const,
+            imageJobId: undefined,
+            imageStartedAt: undefined,
+            imageError: input.warning,
+          },
+    );
+    writeDraft(input.userId, draft, pages, completedAt);
+    return true;
+  });
+}
+
+export function failDraftPageImage(input: {
+  userId: string;
+  draftId: string;
+  pageId: string;
+  jobId?: string;
+  error: string;
+  now?: string;
+}) {
+  const failedAt = input.now ?? nowIso();
+  return withTransaction((db) => {
+    const row = db
+      .prepare(`${selectDraft} AND id = ?`)
+      .get(input.userId, input.draftId) as DraftRow | undefined;
+    if (!row) return false;
+    const draft = hydrate(row);
+    const latest = currentRevision(draft);
+    const target = latest.pages.find((page) => page.id === input.pageId);
+    if (!target) return false;
+    if (target.imageStatus !== "pending") return false;
+    // A task that no longer owns the page must not overwrite a newer attempt.
+    if (input.jobId !== undefined && target.imageJobId !== input.jobId) return false;
+    const pages = latest.pages.map((page) =>
+      page.id !== input.pageId
+        ? page
+        : {
+            ...page,
+            imageStatus: "failed" as const,
+            imageJobId: undefined,
+            imageStartedAt: undefined,
+            imageError: input.error,
+          },
+    );
+    writeDraft(input.userId, draft, pages, failedAt);
+    return true;
+  });
+}
+
+/** Shared writer for the three page-level image transitions above. */
+function writeDraft(userId: string, draft: StoryDraft, pages: DraftPage[], now: string) {
+  const next = applyDraftPages(draft, pages, now);
+  getDatabase()
+    .prepare("UPDATE drafts SET updated_at = ? WHERE user_id = ? AND id = ?")
+    .run(now, userId, draft.id);
+  writePages(next);
+  return next;
 }
 
 export function deleteDraft(userId: string, id: string) {

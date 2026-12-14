@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -253,6 +253,28 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     created_at TEXT NOT NULL, page_count INTEGER NOT NULL, pages_snapshot TEXT NOT NULL,
     PRIMARY KEY(draft_id, revision)
   )`,
+  // Background AI work outlives the request that started it. `process_id` is
+  // the authority for "did this process die mid-run"; `payload` is kept so a
+  // future change can requeue instead of failing on restart.
+  `CREATE TABLE IF NOT EXISTS ai_tasks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('draft_illustration','draft_board')),
+    target_id TEXT NOT NULL,
+    page_id TEXT,
+    status TEXT NOT NULL CHECK(status IN ('queued','running','complete','failed','cancelled')),
+    process_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    prompt_hash TEXT,
+    error TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS ai_tasks_active ON ai_tasks(user_id, status)`,
+  // One live attempt per page: the second tab joins the first instead of
+  // paying for a second generation.
+  `CREATE UNIQUE INDEX IF NOT EXISTS ai_tasks_one_active
+     ON ai_tasks(target_id, page_id) WHERE status IN ('queued','running')`,
   // Source is optional: the book owns its snapshot even after draft deletion.
   `CREATE TABLE IF NOT EXISTS books (
     id TEXT PRIMARY KEY,
@@ -281,4 +303,7 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "family_characters", column: "canonical_crop", definition: "TEXT" },
   { table: "family_characters", column: "status", definition: "TEXT NOT NULL DEFAULT 'draft'" },
   { table: "family_characters", column: "error_message", definition: "TEXT" },
+  { table: "draft_pages", column: "image_job_id", definition: "TEXT" },
+  { table: "draft_pages", column: "image_started_at", definition: "TEXT" },
+  { table: "draft_pages", column: "image_error", definition: "TEXT" },
 ];

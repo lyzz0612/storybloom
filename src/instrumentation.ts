@@ -1,0 +1,26 @@
+/**
+ * Runs once per server process.
+ *
+ * Background AI tasks live in SQLite but execute inside the process that
+ * started them, so a restart leaves rows behind that would otherwise look
+ * "generating" forever. Sweeping here (and not on first request) means the
+ * honesty cost is paid at boot, before anyone can look at the page.
+ */
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  try {
+    const { recoverInterruptedAiTasks } = await import(
+      "@/lib/ai-tasks/interrupted-recovery"
+    );
+    const { pruneFinishedAiTasks } = await import("@/lib/ai-tasks/ai-task-store");
+    const swept = recoverInterruptedAiTasks();
+    pruneFinishedAiTasks();
+    if (swept > 0) {
+      console.info(`[ai-tasks] ${swept} interrupted task(s) marked failed`);
+    }
+  } catch (error) {
+    // Never let startup reconciliation stop the server: the pages it would fix
+    // are already visible as pending, which is what the user sees anyway.
+    console.error("[ai-tasks] startup reconciliation failed", error);
+  }
+}

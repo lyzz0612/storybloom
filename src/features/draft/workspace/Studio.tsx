@@ -9,6 +9,7 @@ import { ContentError, contentRequest, drafts } from "@/lib/client-content";
 import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { mergeDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
+import { pollDraftIllustrationTask } from "@/lib/draft-task-poll";
 import { regenerate } from "../panels/board";
 import { Button, EmptyState, Field, IconButton, PageHeader, Tabs, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
@@ -22,6 +23,14 @@ const tabs = [
   { value: "cast", label: "角色" }, { value: "preview", label: "预览" },
 ] as const;
 const message = (error: unknown) => error instanceof Error ? error.message : "暂时无法操作，请重试。";
+const aborted = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
+
+/** A picture that only exists in this tab until the next load of the draft. */
+type IllustrationView = {
+  status: "pending" | "complete" | "failed";
+  imageUrl?: string;
+  error?: string;
+};
 
 export default function Studio({ id }: { id: string }) {
   const [initial, setInitial] = useState<StoryDraft>();
@@ -56,10 +65,23 @@ function Workspace({ initial }: { initial: StoryDraft }) {
   const [saving, setSaving] = useState(false);
   const [bookId, setBookId] = useState("");
   const requests = useRef(new Set<string>());
+  const [views, setViews] = useState<Record<string, IllustrationView>>({});
+  const mounted = useRef(true);
   const { pages, revision } = currentRevision(draft);
   const index = Math.max(0, pages.findIndex(p => p.id === pageId));
-  const page = pages[index];
-  const unfinished = unfinishedPages(pages);
+  const source = pages[index];
+  // The overlay only carries pixels the server already owns; it is never
+  // written back into the draft, so autosave cannot resurrect a stale image.
+  const view = (item: DraftPage): DraftPage => {
+    const job = views[item.id];
+    if (!job) return item;
+    return job.status === "complete"
+      ? { ...item, imageStatus: "complete", imageUrl: job.imageUrl, imageError: job.error }
+      : { ...item, imageStatus: job.status, imageError: job.error };
+  };
+  const shown = pages.map(view);
+  const page = view(source);
+  const unfinished = unfinishedPages(shown);
   const [queue] = useState(() => new SaveQueue(async value => {
     const changes = textChanges(persisted.current, value);
     await drafts.update(value.id, {
@@ -94,6 +116,40 @@ function Workspace({ initial }: { initial: StoryDraft }) {
       flush();
     };
   }, [queue, initial.id]);
+
+  /** Follows a task until it ends; shared by new runs and resumed ones. */
+  async function follow(pageIdValue: string, taskId: string) {
+    try {
+      const result = await pollDraftIllustrationTask(taskId, {
+        isActive: () => mounted.current && requests.current.has(pageIdValue),
+      });
+      if (!mounted.current) return;
+      setViews(current => ({
+        ...current,
+        [pageIdValue]: result.status === "complete"
+          ? { status: "complete", imageUrl: result.page.imageUrl, error: result.page.imageError }
+          : { status: "failed", error: result.error },
+      }));
+    } catch (cause) {
+      if (!mounted.current || aborted(cause)) return;
+      setViews(current => ({ ...current, [pageIdValue]: { status: "failed", error: message(cause) } }));
+      setError(message(cause));
+    }
+  }
+
+  // A page still owned by a task from this process keeps running across a
+  // reload; pick it back up instead of showing a spinner nobody drives.
+  useEffect(() => {
+    mounted.current = true;
+    for (const item of currentRevision(initial).pages) {
+      if (item.imageStatus === "pending" && item.imageJobId && !requests.current.has(item.id)) {
+        requests.current.add(item.id);
+        setViews(current => ({ ...current, [item.id]: { status: "pending" } }));
+        void follow(item.id, item.imageJobId).finally(() => requests.current.delete(item.id));
+      }
+    }
+    return () => { mounted.current = false; };
+  }, [initial]);
 
   function switchTab(next: string) {
     if (busy) return;
@@ -146,17 +202,20 @@ function Workspace({ initial }: { initial: StoryDraft }) {
     const active = requests.current;
     if (busy || active.has(target.id) || active.size >= imageLimit) return;
     active.add(target.id);
-    const input = illustrationInput(latest.current, target);
     setError("");
-    change(updatePage(latest.current, target.id, { imageStatus: "pending" }), true);
+    setViews(current => ({ ...current, [target.id]: { status: "pending" } }));
     try {
-      const { imageUrl } = await contentRequest<{ imageUrl: string }>("draft-illustration", "POST", input);
-      if (!/^data:image\/(?:png|webp|jpeg);base64,/i.test(imageUrl)) throw new Error("插画格式不支持，请重试。");
-      change(updatePage(latest.current, target.id, { imageUrl, imageStatus: "complete" }), true);
+      const { taskId } = await contentRequest<{ taskId: string }>(
+        "draft-illustration", "POST", illustrationInput(latest.current, target),
+      );
+      await follow(target.id, taskId);
     } catch (cause) {
-      change(updatePage(latest.current, target.id, { imageStatus: "failed" }), true);
+      if (!mounted.current || aborted(cause)) return;
+      setViews(current => ({ ...current, [target.id]: { status: "failed", error: message(cause) } }));
       setError(`${pageName(target)}：${message(cause)}`);
-    } finally { active.delete(target.id); }
+    } finally {
+      active.delete(target.id);
+    }
   }
 
   async function commit(action: "publish" | "snapshot" | number) {
@@ -194,7 +253,7 @@ function Workspace({ initial }: { initial: StoryDraft }) {
             onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })} />
           : <div className={preview ? styles.preview : styles.layout}>
             {!preview && <div className={styles.strip} aria-label="页面缩略图">
-              {pages.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
+              {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
                 {p.imageUrl ? <Image src={p.imageUrl} width={76} height={76} alt="" /> : <ImageSquare size={30} />}
                 <strong>{pageName(p)}</strong><small>{p.imageStatus === "pending" && !requests.current.has(p.id) ? "已中断" : imageLabel[p.imageStatus]}</small>
               </button>)}
@@ -223,8 +282,8 @@ function Workspace({ initial }: { initial: StoryDraft }) {
                 {ai === "description" ? "正在生成描述…" : "AI 生成画面描述"}
               </Button>
               <div className={styles.footer}>
-                <small role="status">{tooMany && !pending ? "已有两页正在生成" : imageLabel[status]}</small>
-                <Button busy={pending} disabled={tooMany} onClick={() => void generate(page)}>
+                <small role="status">{tooMany && !pending ? "已有两页正在生成" : page.imageError || imageLabel[status]}</small>
+                <Button busy={pending} disabled={tooMany} onClick={() => void generate(source)}>
                   {pending ? "生成中…" : status === "failed" ? "重试本页" : page.imageUrl ? "重新生成插画" : "生成插画"}
                 </Button>
               </div>

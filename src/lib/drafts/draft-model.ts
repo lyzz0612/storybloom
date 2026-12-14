@@ -38,6 +38,11 @@ export interface DraftPage {
   description: string;
   imageUrl?: string;
   imageStatus: DraftImageStatus;
+  /** Background task owning this page's current attempt; absent when idle. */
+  imageJobId?: string;
+  imageStartedAt?: string;
+  /** User-facing reason the last attempt failed or needs a look. */
+  imageError?: string;
 }
 
 export interface DraftRevision {

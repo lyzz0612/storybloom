@@ -247,7 +247,7 @@ FAMILY_VOICE_ENROLLMENT_RATE_LIMIT_PER_HOUR=12
 | 记录灵感 | `/api/inspirations` 独立保存生活记录和现场照片 |
 | 写故事 | 可选用 `/api/generate` 请求文本任务；自己写的或生成的正文均通过 `/api/story-texts` 保存 |
 | 生成分镜 | `/api/story-texts/[id]/board` 对故事分页，确认前不创建草稿；确认后用 `/api/drafts` 创建或取回该故事已有的草稿 |
-| 调整草稿 | `/api/draft-illustration` 逐页生成插图，`/api/drafts/[id]` 保存页面与修订；`/api/drafts/from-book` 从成品创建新草稿 |
+| 调整草稿 | `/api/draft-illustration` 逐页生成插图：`POST` 只返回任务号，生成在后台完成并直接写回页面，`GET ?taskId=` 查询进度，离开页面不会中断；`/api/drafts/[id]` 保存页面与修订；`/api/drafts/from-book` 从成品创建新草稿 |
 | 发布与阅读 | `/api/drafts/[id]/publish` 写入快照；`/api/books` 只列已发布成品，`/api/reading-progress` 记录阅读位置 |
 
 ## 绘本视频
