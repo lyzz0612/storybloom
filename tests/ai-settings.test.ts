@@ -104,4 +104,33 @@ describe("AI connection checks", () => {
     await ai.probeAndSaveAiConnection({ capability: "text", reset: true });
     expect(ai.getTextConnection()).toEqual({ baseUrl: "https://env.invalid/v1", apiKey: "env-key", model: "env-text", capabilities: undefined });
   });
+
+  it("stores an operator output limit, applies it as the request budget, and clears it on reset", async () => {
+    const ai = await import("@/lib/admin/ai-settings");
+    await ai.probeAndSaveAiConnection({ ...candidate, maxTokens: 6000 });
+    expect(ai.listAiConnections()[0]).toMatchObject({ maxTokens: 6000 });
+    expect(ai.getTextConnection()).toMatchObject({ maxTokens: 6000 });
+    expect(process.env.STORY_TEXT_MAX_TOKENS).toBe("6000");
+    // The probe itself must respect the same budget.
+    const sent = vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)).max_tokens);
+    expect(sent).toEqual([6000, 6000]);
+    for (const invalid of ["0", "63", "1000001", "abc", "12.5"]) {
+      await expect(ai.probeAndSaveAiConnection({ ...candidate, maxTokens: invalid })).rejects.toMatchObject({ status: 400 });
+    }
+    await ai.probeAndSaveAiConnection({ ...candidate, maxTokens: "" });
+    expect(ai.getTextConnection().maxTokens).toBeUndefined();
+    await ai.probeAndSaveAiConnection({ ...candidate, maxTokens: 4096 });
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)![1]?.body)).max_tokens).toBe(4096);
+    await ai.probeAndSaveAiConnection({ capability: "text", reset: true });
+    expect(ai.getTextConnection).toThrow(/未配置/);
+  });
+
+  it("sends no max_tokens at all when no limit is configured", async () => {
+    const ai = await import("@/lib/admin/ai-settings");
+    await ai.probeAndSaveAiConnection(candidate);
+    expect(ai.getTextConnection().maxTokens).toBeUndefined();
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(JSON.parse(String(init?.body))).not.toHaveProperty("max_tokens");
+    }
+  });
 });

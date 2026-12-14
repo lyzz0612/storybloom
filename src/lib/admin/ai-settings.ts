@@ -33,6 +33,8 @@ export type AiConnectionValues = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Explicit output budget from the console; absent means "use per-feature default". */
+  maxTokens?: number;
 };
 
 type CapabilityDefinition = {
@@ -217,6 +219,7 @@ const CAPABILITIES: readonly CapabilityDefinition[] = [
       overlayEnv("CPA_BASE_URL", values?.baseUrl || null);
       overlayEnv("CPA_API_KEY", values?.apiKey || null);
       overlayEnv("STORY_TEXT_MODEL", values?.model || null);
+      overlayEnv("STORY_TEXT_MAX_TOKENS", values?.maxTokens ? String(values.maxTokens) : null);
     },
   },
   {
@@ -295,6 +298,7 @@ export type AiConnectionView = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  maxTokens?: number;
   source: "admin" | "env" | "unset";
   decryptFailed?: boolean;
   capabilities?: JsonCapabilities;
@@ -325,6 +329,7 @@ function readStored(def: CapabilityDefinition, rows: Map<string, SettingRow>) {
   const key = rows.get(`${def.prefix}_API_KEY`);
   const model = rows.get(`${def.prefix}_MODEL`);
   const format = rows.get(`${def.prefix}_FORMAT`);
+  const limit = rows.get(`${def.prefix}_MAX_TOKENS`);
   if (!base && !key && !model && !format) return null;
   let decrypted: string | null = "";
   if (key) {
@@ -336,6 +341,7 @@ function readStored(def: CapabilityDefinition, rows: Map<string, SettingRow>) {
     apiKey: decrypted ?? "",
     decryptFailed: key ? decrypted === null : false,
     model: model?.value || def.defaultModel,
+    maxTokens: limit ? Number.parseInt(limit.value, 10) || undefined : undefined,
     format:
       storedFormat && def.formats.includes(storedFormat)
         ? storedFormat
@@ -358,6 +364,7 @@ export function listAiConnections(): AiConnectionView[] {
         baseUrl: stored.baseUrl,
         apiKey: stored.decryptFailed ? "" : stored.apiKey,
         model: stored.model,
+        maxTokens: stored.maxTokens,
         source: "admin" as const,
         decryptFailed: stored.decryptFailed,
         capabilities: def.id === "text" && !stored.decryptFailed ? readCapabilities(rows.get(TEXT_CAPABILITIES)) : undefined,
@@ -375,6 +382,7 @@ export function listAiConnections(): AiConnectionView[] {
       baseUrl: env.baseUrl,
       apiKey: env.apiKey,
       model: env.model,
+      maxTokens: def.id === "text" ? envTokenLimit() : undefined,
       source: configured ? ("env" as const) : ("unset" as const),
     };
   });
@@ -385,6 +393,7 @@ export type AiConnectionInput = {
   baseUrl?: unknown;
   apiKey?: unknown;
   model?: unknown;
+  maxTokens?: unknown;
   format?: unknown;
   reset?: unknown;
 };
@@ -393,6 +402,24 @@ function asText(value: unknown, label: string) {
   const text = typeof value === "string" ? value.trim() : "";
   if (text.length > MAX_VALUE_LENGTH) throw new SettingsError(`${label} 过长。`);
   return text;
+}
+
+const MAX_TOKEN_FLOOR = 64;
+const MAX_TOKEN_CEILING = 1_000_000;
+
+function asTokenLimit(value: unknown) {
+  const raw = typeof value === "string" ? value.trim() : value;
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < MAX_TOKEN_FLOOR || parsed > MAX_TOKEN_CEILING) {
+    throw new SettingsError(`输出上限需为 ${MAX_TOKEN_FLOOR} 至 ${MAX_TOKEN_CEILING} 之间的整数。`);
+  }
+  return parsed;
+}
+
+function envTokenLimit() {
+  const parsed = Number.parseInt(process.env.STORY_TEXT_MAX_TOKENS || "", 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 let applied = false;
@@ -413,6 +440,7 @@ export function applyAiConnections(force = false) {
       apiKey: stored.apiKey,
       model: stored.model,
       format: stored.format,
+      maxTokens: stored.maxTokens,
     });
   }
 }
@@ -429,14 +457,15 @@ function prepareConnection(input: AiConnectionInput) {
   const baseUrl = asText(input.baseUrl, "接口地址");
   const apiKey = asText(input.apiKey, "API key");
   const model = asText(input.model, "模型名") || def.defaultModel;
+  const maxTokens = def.id === "text" ? asTokenLimit(input.maxTokens) : undefined;
   if (baseUrl && !/^https?:\/\//i.test(baseUrl)) {
     throw new SettingsError("接口地址需要以 http:// 或 https:// 开头。");
   }
-  return { def, format, baseUrl, apiKey, model };
+  return { def, format, baseUrl, apiKey, model, maxTokens };
 }
 
 function storeConnection(
-  { def, format, baseUrl, apiKey, model }: ReturnType<typeof prepareConnection>,
+  { def, format, baseUrl, apiKey, model, maxTokens }: ReturnType<typeof prepareConnection>,
   capabilities?: JsonCapabilities,
 ): AiConnectionView[] {
 
@@ -454,6 +483,7 @@ function storeConnection(
     [`${def.prefix}_FORMAT`, format, false],
   ];
   if (apiKey) entries.push([`${def.prefix}_API_KEY`, encryptSecret(apiKey), true]);
+  if (maxTokens) entries.push([`${def.prefix}_MAX_TOKENS`, String(maxTokens), false]);
   if (capabilities) entries.push([TEXT_CAPABILITIES, JSON.stringify(capabilities), false]);
 
   db.transaction(() => {
@@ -461,6 +491,7 @@ function storeConnection(
       upsert.run(key, value, secret ? 1 : 0, now);
     }
     if (!apiKey) remove.run(`${def.prefix}_API_KEY`);
+    if (def.id === "text" && !maxTokens) remove.run(`${def.prefix}_MAX_TOKENS`);
     if (def.id === "text" && !capabilities) remove.run(TEXT_CAPABILITIES);
   })();
 
@@ -483,7 +514,7 @@ function isTextUrl(value: string) {
 
 export function hasStoredTextConnection() {
   return Boolean(getDatabase().prepare(`SELECT 1 FROM app_settings WHERE key IN (
-    'AI_TEXT_BASE_URL','AI_TEXT_API_KEY','AI_TEXT_MODEL','AI_TEXT_FORMAT') LIMIT 1`).get());
+    'AI_TEXT_BASE_URL','AI_TEXT_API_KEY','AI_TEXT_MODEL','AI_TEXT_FORMAT','AI_TEXT_MAX_TOKENS') LIMIT 1`).get());
 }
 
 export function getTextConnection(): AiConnectionValues & { capabilities?: JsonCapabilities } {
@@ -494,14 +525,16 @@ export function getTextConnection(): AiConnectionValues & { capabilities?: JsonC
   if (!isTextUrl(baseUrl) || !apiKey || !model || model.toLowerCase() === "mock") {
     throw new JsonChatError("未配置可用的文本模型，请联系管理员。", 503);
   }
-  return { baseUrl: trimUrl(baseUrl), apiKey, model, capabilities: stored ? readCapabilities(rows.get(TEXT_CAPABILITIES)) : undefined };
+  const limit = stored?.maxTokens ?? envTokenLimit();
+  return { baseUrl: trimUrl(baseUrl), apiKey, model, ...(limit ? { maxTokens: limit } : {}),
+    capabilities: stored ? readCapabilities(rows.get(TEXT_CAPABILITIES)) : undefined };
 }
 
 export async function probeAndSaveAiConnection(input: AiConnectionInput): Promise<AiConnectionView[]> {
   if (input.reset === true) {
     if (input.capability !== "text") throw new SettingsError("仅文本配置支持恢复默认值。");
     getDatabase().prepare(`DELETE FROM app_settings WHERE key IN (
-      'AI_TEXT_BASE_URL','AI_TEXT_API_KEY','AI_TEXT_MODEL','AI_TEXT_FORMAT',?)`).run(TEXT_CAPABILITIES);
+      'AI_TEXT_BASE_URL','AI_TEXT_API_KEY','AI_TEXT_MODEL','AI_TEXT_FORMAT','AI_TEXT_MAX_TOKENS',?)`).run(TEXT_CAPABILITIES);
     applyAiConnections(true);
     return listAiConnections();
   }
@@ -512,10 +545,10 @@ export async function probeAndSaveAiConnection(input: AiConnectionInput): Promis
   }
   if (!isMasterKeyConfigured()) throw new SettingsError("未设置 STORYBLOOM_MASTER_KEY，无法保存密钥。", 503);
   candidate.baseUrl = trimUrl(candidate.baseUrl);
-  const { baseUrl, apiKey, model } = candidate;
+  const { baseUrl, apiKey, model, maxTokens } = candidate;
   let capabilities: JsonCapabilities;
   try {
-    capabilities = await probeJsonCapabilities({ baseUrl, apiKey, model });
+    capabilities = await probeJsonCapabilities({ baseUrl, apiKey, model, ...(maxTokens ? { maxTokens } : {}) });
   } catch (error) {
     if (error instanceof JsonChatError) throw error;
     throw new JsonChatError("文本模型探测失败，请检查接口地址与模型配置。", 502);

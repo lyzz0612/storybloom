@@ -96,7 +96,6 @@ const AGNES_TEXT_BASE_URL = "https://apihub.agnes-ai.com/v1";
 const BAILIAN_TEXT_BASE_URL =
   "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1";
 const DEFAULT_STORY_TEXT_TIMEOUT_MS = 120_000;
-const DEFAULT_STORY_TEXT_MAX_TOKENS = 8192;
 const DEFAULT_STORY_TEXT_MAX_ATTEMPTS = 2;
 const MAX_STORY_TEXT_CONTRACT_ATTEMPTS = 2;
 const STORY_TEXT_REPAIR_TEMPERATURE = 0.2;
@@ -231,6 +230,16 @@ function getAgnesTextApiKey() {
 function getPositiveIntegerEnv(name: string, fallback: number) {
   const parsed = Number.parseInt(process.env[name] ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * Output budget is opt-in: without an explicit setting the request carries no
+ * max_tokens, so the provider applies the model's own ceiling (often 200K)
+ * instead of our guess.
+ */
+function getOutputTokenLimit() {
+  const parsed = Number.parseInt(process.env.STORY_TEXT_MAX_TOKENS ?? "", 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function getStoryTextTimeoutMs(provider: "cpa" | "agnes" | "bailian") {
@@ -1427,7 +1436,7 @@ async function requestConfiguredStory(connection: JsonConnection, system: string
   const story = await requestJson({
     connection, name: "story_text", schema: storySchema,
     timeoutMs: getStoryTextTimeoutMs("cpa"),
-    maxTokens: getPositiveIntegerEnv("STORY_TEXT_MAX_TOKENS", DEFAULT_STORY_TEXT_MAX_TOKENS),
+    maxTokens: getOutputTokenLimit(),
     messages: [
       { role: "system", content: `${system}\nUse empty strings for unchanged wardrobe fields required by the schema. Use an empty wardrobe array when no cast is supplied. Keep illustration prompts concise, one short scene per page. Output compact JSON only.` },
       { role: "user", content: repair ? `${user}\nPrevious story: ${repair.previousResponse}\n${repair.instruction}` : user },
@@ -1479,7 +1488,7 @@ async function requestChatCompletionStory({
   system: string;
   user: string;
   timeoutMs: number;
-  maxTokens: number;
+  maxTokens?: number;
   maxAttempts: number;
   temperature: number;
   topP: number;
@@ -1516,7 +1525,7 @@ async function requestChatCompletionStory({
           model,
           temperature,
           top_p: topP,
-          max_tokens: maxTokens,
+          ...(maxTokens ? { max_tokens: maxTokens } : {}),
           messages,
           ...extraBody,
         }),
@@ -1612,10 +1621,7 @@ export async function requestCpaStory(
     system,
     user,
     timeoutMs: getStoryTextTimeoutMs("cpa"),
-    maxTokens: getPositiveIntegerEnv(
-      "STORY_TEXT_MAX_TOKENS",
-      DEFAULT_STORY_TEXT_MAX_TOKENS,
-    ),
+    maxTokens: getOutputTokenLimit(),
     maxAttempts: getPositiveIntegerEnv(
       "STORY_TEXT_MAX_ATTEMPTS",
       DEFAULT_STORY_TEXT_MAX_ATTEMPTS,
@@ -1646,10 +1652,7 @@ async function requestAgnesStory(
     system,
     user,
     timeoutMs: getStoryTextTimeoutMs("agnes"),
-    maxTokens: getPositiveIntegerEnv(
-      "STORY_TEXT_MAX_TOKENS",
-      DEFAULT_STORY_TEXT_MAX_TOKENS,
-    ),
+    maxTokens: getOutputTokenLimit(),
     maxAttempts: getPositiveIntegerEnv(
       "STORY_TEXT_MAX_ATTEMPTS",
       DEFAULT_STORY_TEXT_MAX_ATTEMPTS,
@@ -1682,10 +1685,7 @@ async function requestBailianStory(
     system,
     user,
     timeoutMs: getStoryTextTimeoutMs("bailian"),
-    maxTokens: getPositiveIntegerEnv(
-      "STORY_TEXT_MAX_TOKENS",
-      DEFAULT_STORY_TEXT_MAX_TOKENS,
-    ),
+    maxTokens: getOutputTokenLimit(),
     maxAttempts: getPositiveIntegerEnv(
       "STORY_TEXT_MAX_ATTEMPTS",
       DEFAULT_STORY_TEXT_MAX_ATTEMPTS,

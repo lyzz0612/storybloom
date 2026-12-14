@@ -16,6 +16,7 @@ type Connection = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  maxTokens?: number;
   source: "admin" | "env" | "unset";
   decryptFailed?: boolean;
   capabilities?: JsonCapabilities;
@@ -35,7 +36,7 @@ const SOURCE_LABELS: Record<Connection["source"], string> = {
   unset: "未配置",
 };
 
-type Edit = { baseUrl?: string; apiKey?: string; model?: string; format?: string };
+type Edit = { baseUrl?: string; apiKey?: string; model?: string; format?: string; maxTokens?: string };
 
 export default function AdminAiConfig() {
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -82,6 +83,9 @@ export default function AdminAiConfig() {
             baseUrl: edits[connection.capability]?.baseUrl ?? connection.baseUrl,
             apiKey: edits[connection.capability]?.apiKey ?? connection.apiKey,
             model: edits[connection.capability]?.model ?? connection.model,
+            ...(connection.capability === "text"
+              ? { maxTokens: edits.text?.maxTokens ?? (connection.maxTokens ? String(connection.maxTokens) : "") }
+              : {}),
             format: edits[connection.capability]?.format ?? connection.format,
           }),
         },
@@ -211,6 +215,20 @@ export default function AdminAiConfig() {
                   ))}
                 </select>
               </label>
+              {text && (
+                <label className={styles.field}>
+                  输出上限（tokens）
+                  <input
+                    value={edit.maxTokens ?? (connection.maxTokens ? String(connection.maxTokens) : "")}
+                    disabled={busy}
+                    inputMode="numeric"
+                    placeholder="留空 = 不限制，用模型自身上限"
+                    autoComplete="off"
+                    onChange={(event) => update("text", "maxTokens", event.target.value)}
+                  />
+                  <small className={styles.muted}>留空时请求不带 max_tokens，由模型按自身上限（常见 128K–200K）决定；设置后所有文本功能统一使用该值。</small>
+                </label>
+              )}
             </div>
 
             <div className={styles.aiActions}>

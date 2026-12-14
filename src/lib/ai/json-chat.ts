@@ -3,7 +3,11 @@ import { jsonrepair } from "jsonrepair";
 import { recordAiCall } from "@/lib/admin/ai-audit";
 
 export type JsonCapabilities = { structured: boolean; jsonMode: boolean; checkedAt: string };
-export type JsonConnection = { baseUrl: string; apiKey: string; model: string; capabilities?: JsonCapabilities };
+export type JsonConnection = {
+  baseUrl: string; apiKey: string; model: string; capabilities?: JsonCapabilities;
+  /** Operator-set output budget; wins over the per-feature default below. */
+  maxTokens?: number;
+};
 type Mode = "json_schema" | "json_object" | "plain";
 type RequestOptions = {
   connection: JsonConnection;
@@ -39,7 +43,8 @@ function endpoint({ baseUrl, apiKey, model }: JsonConnection) {
 }
 
 async function complete(options: RequestOptions, mode: Mode, capture?: (output: string) => void) {
-  const { connection, name, schema, messages, maxTokens, signal, timeoutMs = 90000 } = options;
+  const { connection, name, schema, messages, signal, timeoutMs = 90000 } = options;
+  const maxTokens = connection.maxTokens ?? options.maxTokens;
   const url = endpoint(connection);
   const timeout = AbortSignal.timeout(timeoutMs);
   const response_format = mode === "json_schema"

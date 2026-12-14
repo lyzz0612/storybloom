@@ -25,7 +25,7 @@ export function generateBoard(connection: JsonConnection, source: BoardSource, s
   }).strict();
   const strings = { type: "array", minItems: pageCount, maxItems: pageCount, items: { type: "string" } };
   return requestJson({
-    connection, signal, name: "pages" in source ? "draft_board" : "storybook_board", timeoutMs: 120_000, maxTokens: 12_000,
+    connection, signal, name: "pages" in source ? "draft_board" : "storybook_board", timeoutMs: 120_000,
     schema: {
       type: "object", additionalProperties: false,
       required: ["pages", "descriptions", "coverDescription", "backDescription"],
