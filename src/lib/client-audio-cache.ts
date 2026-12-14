@@ -1,3 +1,4 @@
+// Disposable narration cache only; the server owns all authored content.
 export type CachedNarrationAudio = {
   key: string;
   storyId: string;

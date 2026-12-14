@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { adminApi } from "./admin-client";
+import { adminApi, formatDate } from "./admin-client";
+import type { JsonCapabilities } from "@/lib/ai/json-chat";
 import styles from "./admin.module.css";
 
 type Capability = "text" | "image" | "speech";
@@ -17,6 +18,7 @@ type Connection = {
   model: string;
   source: "admin" | "env" | "unset";
   decryptFailed?: boolean;
+  capabilities?: JsonCapabilities;
 };
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -66,7 +68,8 @@ export default function AdminAiConfig() {
     }));
   }
 
-  async function save(connection: Connection) {
+  async function save(connection: Connection, reset = false) {
+    if (reset && !window.confirm("将清除后台保存的文本连接与探测结果，恢复环境变量配置。确定继续？")) return;
     setBusyCap(connection.capability);
     setNotice(undefined);
     try {
@@ -74,7 +77,7 @@ export default function AdminAiConfig() {
         "/api/admin/ai",
         {
           method: "PUT",
-          body: JSON.stringify({
+          body: JSON.stringify(reset ? { capability: connection.capability, reset: true } : {
             capability: connection.capability,
             baseUrl: edits[connection.capability]?.baseUrl ?? connection.baseUrl,
             apiKey: edits[connection.capability]?.apiKey ?? connection.apiKey,
@@ -85,7 +88,7 @@ export default function AdminAiConfig() {
       );
       applyBody(body);
       setEdits((current) => ({ ...current, [connection.capability]: {} }));
-      setNotice({ tone: "success", text: `${connection.label}已保存，下一次生成即生效。` });
+      setNotice({ tone: "success", text: reset ? "后台文本配置已清除。" : `${connection.label}已保存，下一次生成即生效。` });
     } catch (cause) {
       setNotice({ tone: "error", text: cause instanceof Error ? cause.message : "保存失败" });
     } finally {
@@ -117,6 +120,9 @@ export default function AdminAiConfig() {
         const model = edit.model ?? connection.model;
         const format = edit.format ?? connection.format;
         const dirty = Object.keys(edit).length > 0;
+        const text = connection.capability === "text";
+        const probe = connection.capabilities;
+        const busy = busyCap === connection.capability;
         const reveal = revealed[connection.capability];
         return (
           <section className={styles.card} key={connection.capability}>
@@ -132,11 +138,23 @@ export default function AdminAiConfig() {
               <p className={styles.error}>密钥无法解密（主密钥不一致），请重新填写。</p>
             ) : null}
 
+            {text && (
+              <div className={styles.probe} aria-live="polite">
+                {probe ? <>
+                  <strong>已保存配置</strong>
+                  <span>结构化输出（JSON Schema）：{probe.structured ? "支持" : "不支持"}</span>
+                  <span>JSON 模式：{probe.jsonMode ? "支持" : "不支持"}</span>
+                  <time dateTime={probe.checkedAt}>{formatDate(probe.checkedAt)} 探测</time>
+                </> : <span>当前配置尚未探测 JSON 输出能力。</span>}
+              </div>
+            )}
+
             <div className={styles.aiGrid}>
               <label className={styles.field}>
                 接口地址
                 <input
                   value={baseUrl}
+                  disabled={busy}
                   placeholder="https://api.example.com/v1"
                   autoComplete="off"
                   spellCheck={false}
@@ -149,6 +167,7 @@ export default function AdminAiConfig() {
                   <input
                     type={reveal ? "text" : "password"}
                     value={apiKey}
+                    disabled={busy}
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(event) => update(connection.capability, "apiKey", event.target.value)}
@@ -171,6 +190,7 @@ export default function AdminAiConfig() {
                 模型
                 <input
                   value={model}
+                  disabled={busy}
                   placeholder="模型名"
                   autoComplete="off"
                   spellCheck={false}
@@ -181,6 +201,7 @@ export default function AdminAiConfig() {
                 格式
                 <select
                   value={format}
+                  disabled={busy}
                   onChange={(event) => update(connection.capability, "format", event.target.value)}
                 >
                   {connection.formats.map((item) => (
@@ -196,15 +217,21 @@ export default function AdminAiConfig() {
               <button
                 className={styles.button}
                 type="button"
-                disabled={!dirty || busyCap === connection.capability}
+                disabled={!!busyCap || (!dirty && !text)}
                 onClick={() => void save(connection)}
               >
-                {busyCap === connection.capability ? "正在保存" : "保存"}
+                {busy ? text ? "正在探测并保存…" : "正在保存" : text ? "探测并保存" : "保存"}
               </button>
+              {text && connection.source === "admin" && (
+                <button type="button" className={styles.ghost} disabled={!!busyCap} onClick={() => void save(connection, true)}>
+                  恢复环境变量
+                </button>
+              )}
               {dirty ? (
                 <button
                   className={styles.ghost}
                   type="button"
+                  disabled={busy}
                   onClick={() => setEdits((current) => ({ ...current, [connection.capability]: {} }))}
                 >
                   放弃修改

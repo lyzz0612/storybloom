@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import AdaptivePanel from "@/shell/AdaptivePanel";
+import { Button, EmptyState, PageHeader, Toast } from "@/ui";
+import styles from "./FamilyLibrary.module.css";
 import {
   Camera,
   Crop,
@@ -10,15 +12,12 @@ import {
   Microphone,
   PencilSimple,
   Plus,
-  SignOut,
   SpeakerSlash,
   SpinnerGap,
   Trash,
-  X,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
 import { preparePrivateImage } from "@/lib/client-images";
-import { recordGuardianConsent } from "@/lib/auth/guardian-consent";
 import CharacterImageCropDialog, {
   getFamilyImageCropStyle,
 } from "@/components/family/CharacterImageCropDialog";
@@ -40,11 +39,8 @@ import {
   findReusableFamilyCharacter,
 } from "@/lib/family-character-dedupe";
 import {
-  createFamilyPhotoUrls,
   deleteFamilyCharacter,
-  ensureFamilyProfile,
-  listFamilyCharacters,
-  removeFamilyPhotos,
+  loadFamilyData,
   updateFamilyCharacter,
   uploadFamilyPhoto,
   upsertFamilyCharacter,
@@ -63,6 +59,7 @@ import {
 } from "@/lib/family-voice";
 import {
   forgetPendingFamilyVoiceUpload,
+  readPendingFamilyVoiceUploads,
   reconcilePendingFamilyVoiceUploads,
   rememberPendingFamilyVoiceUpload,
 } from "@/lib/family-voice-pending-upload";
@@ -108,7 +105,7 @@ const RELATIONS = [
   "宠物",
 ];
 const STATUS_LABELS: Record<string, string> = {
-  draft: "待上传照片",
+  draft: "文字角色",
   source_uploaded: "参考照已保存",
   processing: "正在生成卡通形象",
   ready: "卡通形象已就绪",
@@ -183,8 +180,8 @@ function canAuthorizeSavedRecording(voice: FamilyCharacterVoiceSafeRow) {
     /\.(wav|mp3)$/i.test(voice.sample_audio_path);
 }
 
-export default function FamilyLibrary({ embedded = false }: { embedded?: boolean }) {
-  const { supabase, session, signOut } = useAuth();
+export default function FamilyLibrary() {
+  const { session, loading: loadingSession } = useAuth();
   const voiceCloningEnabled = isFamilyVoiceCloningEnabled();
   const [loading, setLoading] = useState(true);
   const [profileId, setProfileId] = useState<string>();
@@ -203,22 +200,13 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
   const [voiceBusy, setVoiceBusy] = useState<string>();
   const [notice, setNotice] = useState("");
 
-  async function ensureProfile(userId: string) {
-    if (!supabase) throw new Error("账户服务尚未准备好，请稍后再试");
-    const nextProfileId = await ensureFamilyProfile(supabase, userId);
-    setProfileId(nextProfileId);
-    return nextProfileId;
-  }
-
-  async function refresh(userId: string) {
-    if (!supabase) throw new Error("账户服务尚未准备好，请稍后再试");
-    const nextProfileId = await ensureProfile(userId);
-    const [characterRows, voiceRows] = await Promise.all([
-      listFamilyCharacters<Character>(supabase, { profileId: nextProfileId }),
-      listFamilyCharacterVoices(supabase, { profileId: nextProfileId }),
-    ]);
-    const rows = dedupeFamilyCharacters(characterRows);
-    setItems(rows);
+  const refresh = useCallback(async (userId: string) => {
+    const data = await loadFamilyData(true);
+    if (data.profileId !== userId) throw new Error("登录账号已变更，请刷新页面。");
+    const voiceRows = data.voices as FamilyCharacterVoiceSafeRow[];
+    setProfileId(data.profileId);
+    setItems(dedupeFamilyCharacters(data.characters as Character[]));
+    setUrls(data.urls);
     setVoicesByCharacterId(
       Object.fromEntries(
         voiceRows.map((voice) => [voice.family_character_id, voice]),
@@ -227,25 +215,16 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     const reconciliationStorage = getFamilyVoiceReconciliationStorage();
     if (reconciliationStorage) {
       void reconcilePendingFamilyVoiceUploads(
-        supabase,
+        null,
         reconciliationStorage,
         userId,
         voiceRows,
       );
     }
-    const paths = rows
-      .flatMap((item) => [item.canonical_photo_path, item.source_photo_path])
-      .filter(Boolean) as string[];
-    if (!paths.length) {
-      setUrls({});
-      return;
-    }
-
-    setUrls(await createFamilyPhotoUrls(supabase, paths));
-  }
+  }, []);
 
   useEffect(() => {
-    if (!supabase || !session) return;
+    if (!session) return;
     let active = true;
     setLoading(true);
     setNotice("");
@@ -259,7 +238,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     return () => {
       active = false;
     };
-  }, [session?.user.id, supabase]);
+  }, [session, refresh]);
 
   const hasProcessingVoices = Object.values(voicesByCharacterId).some(
     (voice) => voice.status === "processing",
@@ -273,7 +252,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     : "";
 
   useEffect(() => {
-    if (!supabase || !session || !profileId || !voiceMaintenanceCharacterIds) {
+    if (!session || !profileId || !voiceMaintenanceCharacterIds) {
       return;
     }
     let active = true;
@@ -291,9 +270,6 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
             const response = await fetch(
               `/api/family/characters/${characterId}/voice`,
               {
-                headers: {
-                  Authorization: `Bearer ${session.access_token}`,
-                },
                 signal: controller.signal,
               },
             );
@@ -304,7 +280,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
         );
         if (!active) return;
 
-        const voiceRows = await listFamilyCharacterVoices(supabase, {
+        const voiceRows = await listFamilyCharacterVoices(null, {
           userId: session.user.id,
           profileId,
         });
@@ -337,43 +313,27 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     hasProcessingVoices,
     voiceMaintenanceCharacterIds,
     profileId,
-    session?.access_token,
-    session?.user.id,
-    supabase,
+    session,
   ]);
 
   useEffect(() => {
-    if (!supabase || !session || !profileId) return;
+    if (!session || !profileId) return;
     const timer = window.setInterval(() => {
-      void listFamilyCharacterVoices(supabase, {
-        userId: session.user.id,
-        profileId,
-      })
-        .then((voiceRows) => {
-          const reconciliationStorage =
-            getFamilyVoiceReconciliationStorage();
-          if (!reconciliationStorage) return;
-          return reconcilePendingFamilyVoiceUploads(
-            supabase,
-            reconciliationStorage,
-            session.user.id,
-            voiceRows,
-          );
-        })
-        .catch(() => {
-          // A later refresh can retry private upload reconciliation.
-        });
+      const storage = getFamilyVoiceReconciliationStorage();
+      if (!storage || !readPendingFamilyVoiceUploads(storage, session.user.id).length) return;
+      void listFamilyCharacterVoices(null, { profileId })
+        .then(voices => reconcilePendingFamilyVoiceUploads(null, storage, session.user.id, voices))
+        .catch(() => { /* Retry pending uploads on the next tick. */ });
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [profileId, session?.user.id, supabase]);
+  }, [profileId, session]);
 
   async function save(form: CharacterForm) {
-    if (!supabase || !session) throw new Error("登录状态已失效，请刷新页面后重新登录");
+    if (!session || !profileId) throw new Error("登录状态已失效，请刷新页面后重新登录");
     setBusy("save");
     setNotice("");
     let autoGenerateId: string | undefined;
     try {
-      const nextProfileId = profileId || (await ensureProfile(session.user.id));
       const current =
         editing === "new"
           ? findReusableFamilyCharacter(items, form.name, form.relation) || null
@@ -411,10 +371,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
       let source = current?.source_photo_path || null;
       if (form.file) {
         const blob = await cleanPhoto(form.file);
-        if (uploadsPersonPhoto) {
-          await recordGuardianConsent(supabase, session.user.id);
-        }
-        source = await uploadFamilyPhoto(supabase, `${session.user.id}/${id}/source.webp`, blob);
+        source = await uploadFamilyPhoto(null, `${session.user.id}/${id}/source.webp`, blob);
       }
 
       const canonical = form.file ? null : current?.canonical_photo_path || null;
@@ -428,7 +385,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
 
       const payload = {
         id,
-        profile_id: nextProfileId,
+        profile_id: profileId,
         user_id: session.user.id,
         display_name: form.name.trim(),
         relationship: form.relation,
@@ -446,10 +403,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
         status,
         sort_order: current?.sort_order ?? items.length,
       };
-      await upsertFamilyCharacter(supabase, payload);
-      if (form.file && current?.canonical_photo_path) {
-        await removeFamilyPhotos(supabase, [current.canonical_photo_path]);
-      }
+      await upsertFamilyCharacter(null, payload);
       setEditing(null);
       await refresh(session.user.id);
       const newlyEnabledCartoonization =
@@ -481,7 +435,6 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     try {
       const response = await fetch(`/api/family/characters/${id}/generate`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${session?.access_token || ""}` },
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "生成失败");
@@ -495,13 +448,10 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
   }
 
   async function remove(item: Character) {
-    if (!supabase || !session || !confirm(`删除「${item.display_name}」？`)) return;
+    if (!session || !confirm(`删除「${item.display_name}」及其照片和录音？此操作不可恢复。`)) return;
     setBusy(item.id);
     setNotice("");
     try {
-      const paths = [item.source_photo_path, item.canonical_photo_path].filter(
-        Boolean,
-      ) as string[];
       const voiceSamplePath = voicesByCharacterId[item.id]?.sample_audio_path;
       if (voicesByCharacterId[item.id]) {
         await requestVoiceDeletion(item.id);
@@ -516,8 +466,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
           }
         }
       }
-      await removeFamilyPhotos(supabase, paths);
-      await deleteFamilyCharacter(supabase, session.user.id, item.id);
+      await deleteFamilyCharacter(null, session.user.id, item.id);
       await refresh(session.user.id);
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : "删除失败");
@@ -530,7 +479,6 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     if (!session) throw new Error("登录状态已失效，请刷新页面后重新登录");
     const response = await fetch(`/api/family/characters/${characterId}/voice`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${session.access_token}` },
     });
     const body = (await response.json().catch(() => null)) as
       | { error?: string; message?: string; pending?: boolean }
@@ -547,7 +495,6 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
 
   async function removeVoice(item: Character) {
     if (
-      !supabase ||
       !session ||
       !confirm(
         `删除「${item.display_name}」的真人声音？这会撤回旁白授权并删除私有录音。已创建的旧百炼音色也会一并撤销。`,
@@ -591,7 +538,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     if (!voiceCloningEnabled) {
       throw new Error("家庭真人声音功能暂未开放。");
     }
-    if (!supabase || !session || !voiceCharacter) {
+    if (!session || !voiceCharacter) {
       throw new Error("登录状态已失效，请刷新页面后重新登录");
     }
     const character = voiceCharacter;
@@ -605,7 +552,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     try {
       const reconciliationStorage = recording ? getFamilyVoiceReconciliationStorage() : null;
       if (recording) {
-        await uploadFamilyVoiceSample(supabase, sampleAudioPath, recording.blob);
+        await uploadFamilyVoiceSample(null, sampleAudioPath, recording.blob);
         if (reconciliationStorage) {
           rememberPendingFamilyVoiceUpload(reconciliationStorage, session.user.id, sampleAudioPath);
         }
@@ -615,7 +562,6 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
         response = await fetch(`/api/family/characters/${character.id}/voice`, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${session.access_token}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
@@ -641,7 +587,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
       if (!response.ok) {
         if (recording && body?.cleanupSample === true) {
           try {
-            await removeFamilyVoiceSamples(supabase, [sampleAudioPath]);
+            await removeFamilyVoiceSamples(null, [sampleAudioPath]);
             if (reconciliationStorage) {
               forgetPendingFamilyVoiceUpload(
                 reconciliationStorage,
@@ -687,14 +633,14 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
   }
 
   async function saveCrop(crop: FamilyImageCrop) {
-    if (!supabase || !session || !cropping) {
+    if (!session || !cropping) {
       throw new Error("裁剪状态已失效，请重新打开后再试");
     }
     const characterId = cropping.character.id;
     setBusy(characterId);
     setNotice("");
     try {
-      await updateFamilyCharacter(supabase, session.user.id, characterId, {
+      await updateFamilyCharacter(null, session.user.id, characterId, {
         [cropping.image.field]: normalizeFamilyImageCrop(crop),
       });
       setCropping(null);
@@ -706,53 +652,22 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
     }
   }
 
-  async function handleSignOut() {
-    setNotice("");
-    try {
-      await signOut();
-    } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : "退出失败");
-    }
+  if (!loadingSession && !session) {
+    return <EmptyState title="登录已失效" action={<a href="/login?next=/me/characters">重新登录</a>} />;
   }
 
-  if (loading) {
-    return (
-      <main className={embedded ? "family-inline-loading" : "family-page family-centered"}>
-        <SpinnerGap className="spin" size={28} />
-      </main>
-    );
-  }
+  if (loading) return <p role="status">正在读取角色…</p>;
 
   return (
-    <main className={`family-page ${embedded ? "family-page-embedded" : ""}`}>
-      {!embedded ? (
-        <header className="family-header">
-          <Link href="/" className="family-brand">
-            StoryBloom <span>家庭角色库</span>
-          </Link>
-          <button className="family-text-btn" onClick={() => void handleSignOut()}>
-            <SignOut />退出
-          </button>
-        </header>
-      ) : null}
-      <section className="family-hero">
-        <p className="family-kicker">YOUR STORY, YOUR FAMILY</p>
-        <h1>家庭角色</h1>
-        <p>
-          {voiceCloningEnabled
-            ? "为孩子、父母、长辈或宠物建立形象，也可在明确授权后为人物创建私密真人声音，让熟悉的家人走进新的绘本冒险。"
-            : "为孩子、父母、长辈或宠物建立形象，让熟悉的家人走进新的绘本冒险。"}
-        </p>
-        <button className="family-primary" onClick={() => setEditing("new")}>
-          <Plus /> 添加家庭成员
-        </button>
-      </section>
-      {notice ? (
-        <div className="family-notice">
-          {notice}<button onClick={() => setNotice("")}><X /></button>
-        </div>
-      ) : null}
-      <section className="family-grid">
+    <main className={styles.library}>
+      <PageHeader title="我的角色" description={voiceCloningEnabled
+        ? "管理家人与宠物的形象，也可为家人录制经授权的旁白。"
+        : "保存家人和宠物的特点，制作绘本时可以直接选用。"}
+        actions={<Button onClick={() => setEditing("new")} disabled={!profileId}><Plus /> 添加角色</Button>} />
+      {notice && <Toast tone="info" onClose={() => setNotice("")}>{notice}</Toast>}
+      {!profileId ? <Button variant="secondary" onClick={() => window.location.reload()}>重新加载</Button> :
+        !items.length && <EmptyState title="谁会出现在你的第一本绘本里？" description="先取个称呼、选好家庭关系。照片和角色特点都可以稍后补充。" icon={<ImageSquare size={36} />} />}
+      <section className={styles.grid} aria-label="角色列表">
         {items.map((item) => {
           const imageSelection = getCharacterImageSelection(item);
           const image = imageSelection?.path;
@@ -781,7 +696,7 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
                     alt={item.display_name}
                     style={getFamilyImageCropStyle(imageSelection?.crop)}
                   />
-                ) : <ImageSquare />}
+                ) : <span className={styles.monogram}>{Array.from(item.display_name)[0]}</span>}
                 <span className={`family-status ${item.status}`}>
                   {getCharacterStatusLabel(item)}
                 </span>
@@ -934,11 +849,6 @@ export default function FamilyLibrary({ embedded = false }: { embedded?: boolean
             </article>
           );
         })}
-        <button className="family-add-card" onClick={() => setEditing("new")}>
-          <span><Plus /></span>
-          <strong>添加新角色</strong>
-          <small>孩子、父母、长辈或宠物</small>
-        </button>
       </section>
       {editing ? (
         <CharacterDialog
@@ -1043,18 +953,8 @@ function CharacterDialog({
   }
 
   return (
-    <div
-      className="family-modal"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
-      <form className="family-dialog" onSubmit={submit}>
-        <button type="button" className="family-close" disabled={busy} onClick={onClose}>
-          <X />
-        </button>
-        <p className="family-kicker">FAMILY CHARACTER</p>
-        <h2>{existing ? "编辑角色" : "添加一位家人"}</h2>
+    <AdaptivePanel title={existing ? "编辑角色" : "添加角色"} onClose={() => { if (!busy) onClose(); }}>
+      <form className={styles.form} onSubmit={submit}>
         <label className="family-upload">
           <input
             type="file"
@@ -1115,7 +1015,7 @@ function CharacterDialog({
                   : "生成卡通绘本形象"}
               </strong>
               <small>
-                使用 CPA Nano Banana 图生图模型保留外貌特征；每个家庭角色最多生成 5 次。
+                根据参考照片生成绘本形象，每个角色最多生成 {MAX_FAMILY_CHARACTER_GENERATIONS} 次。
                 {existing
                   ? ` 已使用 ${normalizeFamilyCharacterGenerationCount(existing.canonical_generation_count)}/${MAX_FAMILY_CHARACTER_GENERATIONS} 次。`
                   : ""}
@@ -1143,10 +1043,11 @@ function CharacterDialog({
           <p className="family-consent">人物照片仅在明确授权后上传至家庭私有空间。</p>
         )}
         {error ? <p className="family-dialog-error" role="alert">{error}</p> : null}
-        <button
-          className="family-primary submit"
+        <Button
+          type="submit"
           disabled={
             busy ||
+            !name.trim() ||
             cartoonLimitReached ||
             (needsGuardianConsent && !guardianConsentConfirmed)
           }
@@ -1158,8 +1059,8 @@ function CharacterDialog({
           ) : (
             "保存角色"
           )}
-        </button>
+        </Button>
       </form>
-    </div>
+    </AdaptivePanel>
   );
 }

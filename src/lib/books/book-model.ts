@@ -1,8 +1,7 @@
 /**
  * A published book is a frozen picture book: cover, inner pages and back page
- * with the text and illustrations that existed at publish time. It keeps no
- * reference to the draft it came from, so editing the draft later never changes
- * an already published book.
+ * with the text and illustrations that existed at publish time. Reading it
+ * never depends on the source draft.
  */
 import type { DraftCharacterRole } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
@@ -33,6 +32,8 @@ export interface PublishedBookCharacter {
 
 export interface PublishedBook {
   id: string;
+  draftId?: string;
+  publishedAt?: string;
   title: string;
   style: IllustrationStyle;
   /** Inner page count; cover and back page are always additional. */
@@ -93,16 +94,18 @@ export function isSequentialBookPages(pages: BookPageLike[]) {
   );
 }
 
-/** Plain text for `story.txt`: title, inner pages, then the optional back page. */
+/** Include distinct cover copy without repeating the book title. */
 export function buildBookStoryText(book: {
   title: string;
   pages: Array<Pick<BookPageLike, "kind" | "page" | "text">>;
 }) {
   const ordered = sortPages(book.pages);
+  const cover = ordered.find(page => page.kind === "cover")?.text.trim();
   const inner = ordered.filter((page) => page.kind === "inner");
   const back = ordered.find((page) => page.kind === "back");
   const blocks = [
     book.title.trim(),
+    cover && cover !== book.title.trim() ? cover : "",
     ...inner.map((page) => page.text.trim()).filter(Boolean),
     back?.text.trim() || "",
   ].filter(Boolean);

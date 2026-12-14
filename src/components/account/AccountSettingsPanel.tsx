@@ -1,229 +1,133 @@
 "use client";
 
 import Link from "next/link";
-import { DownloadSimple, SignOut, Trash, UserCircle, WarningCircle } from "@phosphor-icons/react";
-import { useCallback, useEffect, useState } from "react";
+import { DownloadSimple, SignOut, Trash, UserCircle } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import AccountPasswordSettings from "@/components/auth/AccountPasswordSettings";
 import { buildLoginPath } from "@/lib/auth/return-to";
-import { clearCurrentDeviceData } from "@/lib/account/local-device-data";
+import { contentRequest } from "@/lib/client-content";
+import { clearCreationTask, stageInspiration } from "@/features/create/session";
+import { Button, PageHeader, Toast } from "@/ui";
+import AdaptivePanel from "@/shell/AdaptivePanel";
 import styles from "./AccountSettings.module.css";
 
-type Counts = { stories: number; characters: number; voices: number };
-type Notice = { tone: "status" | "error" | "success"; message: string };
+const categories = [
+  ["inspirations", "灵感"], ["stories", "故事"], ["drafts", "草稿"],
+  ["books", "绘本"], ["characters", "角色"], ["voices", "录音"],
+] as const;
+type Counts = Record<(typeof categories)[number][0], number>;
+type Notice = { tone: "error" | "success"; message: string };
 
 function getDownloadFileName(response: Response) {
   const disposition = response.headers.get("content-disposition") || "";
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
   if (encoded) {
-    try {
-      return decodeURIComponent(encoded);
-    } catch {
-      // fall through
-    }
+    try { return decodeURIComponent(encoded); } catch { /* Fall back to the plain filename. */ }
   }
   return /filename="?([^";]+)"?/i.exec(disposition)?.[1] || "storybloom-export.zip";
 }
 
-/** Account page: identity, password, export, delete own content, sign out. */
 export default function AccountSettingsPanel() {
   const { session, quota, loading, signOut } = useAuth();
   const [counts, setCounts] = useState<Counts>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"export" | "delete" | "logout">();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [confirmLocalClear, setConfirmLocalClear] = useState(false);
   const [notice, setNotice] = useState<Notice>();
-
-  const refreshCounts = useCallback(async () => {
-    if (!session) return setCounts(undefined);
-    const response = await fetch("/api/account/data", { credentials: "same-origin", cache: "no-store" });
-    if (response.ok) setCounts(((await response.json()) as { counts: Counts }).counts);
-  }, [session]);
+  const [retry, setRetry] = useState(0);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    void refreshCounts();
-  }, [refreshCounts]);
+    if (!session) return;
+    let current = true;
+    setLoadError(false);
+    setCounts(undefined);
+    contentRequest<{ counts: Counts }>("account/data")
+      .then(body => { if (current) setCounts(body.counts); })
+      .catch(() => { if (current) setLoadError(true); });
+    return () => { current = false; };
+  }, [session, retry]);
 
-  async function handleExport() {
-    setBusy(true);
+  async function run(action: "export" | "delete" | "logout") {
+    if (busy) return;
+    setBusy(action);
     setNotice(undefined);
     try {
-      const response = await fetch("/api/account/export", { credentials: "same-origin" });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error || "导出失败，请稍后再试。");
+      if (action === "logout") {
+        await signOut();
+        window.location.replace("/login");
+      } else if (action === "delete") {
+        const body = await contentRequest<{ counts: Counts }>("account/data", "DELETE", { confirmation: "DELETE_MY_CONTENT" });
+        clearCreationTask();
+        stageInspiration(null);
+        setCounts(body.counts);
+        setConfirmDelete(false);
+        setNotice({ tone: "success", message: "已删除全部内容，账号仍可正常使用。" });
+      } else {
+        const response = await fetch("/api/account/export", { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          throw new Error(body?.error || "导出失败，请稍后再试。");
+        }
+        const url = URL.createObjectURL(await response.blob());
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = getDownloadFileName(response);
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setNotice({ tone: "success", message: "已开始下载，请妥善保管包含家庭资料的压缩包。" });
       }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = getDownloadFileName(response);
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-      setNotice({ tone: "success", message: "数据导出已开始下载。" });
     } catch (cause) {
-      setNotice({ tone: "error", message: cause instanceof Error ? cause.message : "导出失败。" });
+      setNotice({ tone: "error", message: cause instanceof Error ? cause.message : "操作失败，请稍后重试。" });
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
-  async function handleDeleteContent() {
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      const response = await fetch("/api/account/data", {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmation: "DELETE_MY_CONTENT" }),
-      });
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (!response.ok) throw new Error(body?.error || "删除失败，请稍后再试。");
-      setConfirmDelete(false);
-      await refreshCounts();
-      window.dispatchEvent(new Event("storybloom:account-data-dirty"));
-      setNotice({ tone: "success", message: "账号中的绘本、家庭角色和录音已全部删除，账号本身保留。" });
-    } catch (cause) {
-      setNotice({ tone: "error", message: cause instanceof Error ? cause.message : "删除失败。" });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleClearLocalData() {
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      const report = await clearCurrentDeviceData(session?.user.id);
-      setConfirmLocalClear(false);
-      setNotice({
-        tone: report.errors.length ? "status" : "success",
-        message: report.errors.length
-          ? "本机缓存已尽量清理，个别浏览器数据库仍被其他页面占用，请关闭其他 StoryBloom 页面后重试。"
-          : "当前浏览器里的阅读缓存、成长记录与照片已清除。账号中的绘本不受影响。",
-      });
-    } catch (cause) {
-      setNotice({ tone: "error", message: cause instanceof Error ? cause.message : "本地数据清理失败。" });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!loading && !session) {
-    return (
-      <main className={styles.panel}>
+  if (loading) return <p role="status">正在读取账号…</p>;
+  if (!session) return <Link href={buildLoginPath("/me/settings")}>登录后管理账号</Link>;
+  const feedback = notice && <Toast tone={notice.tone} onClose={() => setNotice(undefined)}>{notice.message}</Toast>;
+  return <main className={styles.panel}>
+    <PageHeader title="设置" description="管理账号、安全与家庭资料。" />
+    <div className={styles.columns}>
+      <div className={styles.column}>
         <section className={styles.card}>
-          <h2>请先登录</h2>
-          <div className={styles.loginPrompt}>
-            <span>登录后可查看、导出或删除自己账号里的内容。</span>
-            <Link href={buildLoginPath("/user/settings")}>登录账户</Link>
-          </div>
+          <h2>我的账号</h2>
+          <div className={styles.identity}><UserCircle size={32} aria-hidden /><strong>{session.user.username}</strong></div>
+          {quota && <p>今日已生成 {quota.used} 次，剩余 {quota.remaining} 次。</p>}
+          <Button variant="secondary" disabled={!!busy} onClick={() => void run("logout")}><SignOut />退出登录</Button>
         </section>
-      </main>
-    );
-  }
-
-  return (
-    <main className={styles.panel}>
-      <section className={styles.card}>
-        <p className={styles.eyebrow}>ACCOUNT</p>
-        <h2>我的账号</h2>
-        <div className={styles.identityRow}>
-          <span>
-            <span className={styles.identityLabel}>用户名</span>
-            <strong className={styles.identityValue}>
-              {loading ? "正在读取账户状态" : session?.user.displayName || session?.user.username}
-            </strong>
-          </span>
-          <UserCircle size={28} />
+        <AccountPasswordSettings key={session.user.id} email={session.user.username} />
+      </div>
+      <div className={styles.column}>
+        <section className={styles.card}>
+          <h2>数据与隐私</h2>
+          {loadError ? <Button variant="secondary" onClick={() => setRetry(value => value + 1)}>重新读取数据统计</Button> :
+            <dl className={styles.stats}>{categories.map(([key, label]) => (
+              <div key={key}><dt>{label}</dt><dd>{counts?.[key] ?? "—"}</dd></div>
+            ))}</dl>}
+          <p>资料保存在服务器上。导出包含账号信息、灵感、故事、草稿、绘本、角色、照片与录音。</p>
+          <Button disabled={!!busy} onClick={() => void run("export")}><DownloadSimple />{busy === "export" ? "正在导出…" : "导出全部数据（ZIP）"}</Button>
+        </section>
+        {!confirmDelete && feedback}
+        <section className={`${styles.card} ${styles.danger}`}>
+          <h2>删除全部内容</h2>
+          <p>永久删除全部灵感、故事、草稿、绘本、角色及其照片、插画与录音，同时清除阅读进度与个人设置。账号本身保留。</p>
+          <Button variant="danger" disabled={!!busy} onClick={() => { setNotice(undefined); setConfirmDelete(true); }}><Trash />删除全部内容</Button>
+        </section>
+      </div>
+    </div>
+    {confirmDelete && <AdaptivePanel title="确认删除全部内容？" onClose={() => { if (!busy) setConfirmDelete(false); }}>
+      <div className={styles.column}>
+        <p>账号「{session.user.username}」的全部内容将从服务器删除，所有设备都会受影响。此操作不可恢复，建议先导出备份。</p>
+        {feedback}
+        <div className={styles.actions}>
+          <Button variant="secondary" disabled={!!busy} onClick={() => { setNotice(undefined); setConfirmDelete(false); }}>取消</Button>
+          <Button variant="danger" disabled={!!busy} onClick={() => void run("delete")}>{busy === "delete" ? "正在删除…" : "确认删除"}</Button>
         </div>
-        {quota ? (
-          <p className={styles.hint}>今日已生成 {quota.used} / {quota.limit} 本，剩余 {quota.remaining} 次。</p>
-        ) : null}
-      </section>
-
-      {session ? <AccountPasswordSettings key={session.user.id} email={session.user.username} /> : null}
-
-      <section className={styles.card}>
-        <p className={styles.eyebrow}>MY DATA</p>
-        <h2>账号中的内容</h2>
-        <div className={styles.stats}>
-          <div className={styles.stat}><span>绘本</span><strong>{counts ? `${counts.stories} 本` : "—"}</strong></div>
-          <div className={styles.stat}><span>家庭角色</span><strong>{counts ? `${counts.characters} 个` : "—"}</strong></div>
-          <div className={styles.stat}><span>家庭录音</span><strong>{counts ? `${counts.voices} 段` : "—"}</strong></div>
-        </div>
-        <div className={styles.actionRow}>
-          <button className={styles.button} disabled={busy || !session} onClick={() => void handleExport()} type="button">
-            <DownloadSimple /> {busy ? "处理中" : "导出全部数据（ZIP）"}
-          </button>
-        </div>
-        <p className={styles.smallNote}>导出包含账号信息、全部绘本（含图片）、家庭角色照片与录音。</p>
-      </section>
-
-      <section className={styles.card}>
-        <p className={styles.eyebrow}>THIS BROWSER</p>
-        <h2>当前浏览器缓存</h2>
-        <p className={styles.hint}>成长记录与阅读进度保存在当前浏览器里。清理不会影响账号中的绘本与家庭角色。</p>
-        {!confirmLocalClear ? (
-          <div className={styles.actionRow}>
-            <button className={styles.buttonSecondary} onClick={() => setConfirmLocalClear(true)} type="button">
-              <Trash /> 清除当前浏览器数据
-            </button>
-          </div>
-        ) : (
-          <div className={styles.confirmBox}>
-            <p>确认清除当前浏览器中的成长记录、照片、阅读缓存与朗读缓存？此操作不可恢复。</p>
-            <div className={styles.confirmActions}>
-              <button className={styles.buttonDanger} disabled={busy} onClick={() => void handleClearLocalData()} type="button">确认清除</button>
-              <button className={styles.buttonText} disabled={busy} onClick={() => setConfirmLocalClear(false)} type="button">取消</button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className={`${styles.card} ${styles.danger}`}>
-        <div className={styles.dangerHeader}>
-          <span>
-            <p className={styles.eyebrow}>DANGER ZONE</p>
-            <h2>删除账号中的全部内容</h2>
-          </span>
-          <WarningCircle size={28} />
-        </div>
-        <p className={styles.lead}>会永久删除账号里的全部绘本（含图片）、家庭角色照片与录音。账号本身保留；注销账号请联系管理员。</p>
-        {!confirmDelete ? (
-          <div className={styles.actionRow}>
-            <button className={styles.buttonDanger} disabled={!session} onClick={() => setConfirmDelete(true)} type="button">删除全部内容</button>
-          </div>
-        ) : (
-          <div className={styles.confirmBox}>
-            <p>此操作不可恢复。建议先导出一份备份。</p>
-            <div className={styles.confirmActions}>
-              <button className={styles.buttonDanger} disabled={busy} onClick={() => void handleDeleteContent()} type="button">确认删除</button>
-              <button className={styles.buttonText} disabled={busy} onClick={() => setConfirmDelete(false)} type="button">取消</button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className={styles.card}>
-        <p className={styles.eyebrow}>SESSION</p>
-        <h2>退出登录</h2>
-        <div className={styles.actionRow}>
-          <button
-            className={styles.buttonSecondary}
-            disabled={busy}
-            onClick={() => void signOut().then(() => window.location.assign("/"))}
-            type="button"
-          >
-            <SignOut /> 退出登录
-          </button>
-        </div>
-      </section>
-
-      {notice ? <p className={styles[notice.tone]}>{notice.message}</p> : null}
-    </main>
-  );
+      </div>
+    </AdaptivePanel>}
+  </main>;
 }

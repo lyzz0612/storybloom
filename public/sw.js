@@ -1,6 +1,7 @@
+/* Cache public assets for reading only. Private content stays on the server. */
 /* Bump the version when the offline shell or caching policy changes. */
 const PREFIX = "storybloom-pwa-";
-const CACHE = `${PREFIX}v1`;
+const CACHE = `${PREFIX}v2`;
 const OFFLINE = "/offline.html";
 const LIMIT = 100;
 self.addEventListener("install", (event) => {
@@ -22,7 +23,7 @@ function cacheable(request) {
   return request.method === "GET" && url.origin === self.location.origin &&
     !url.search && !request.headers.has("range") &&
     (url.pathname.startsWith("/_next/static/") ||
-      /^\/library\/.+\.(webp|png|jpg|jpeg|avif)$/.test(url.pathname) ||
+      /^\/(sample-books|gift-books)\/.+\.(webp|png|jpg|jpeg|avif)$/.test(url.pathname) ||
       /^\/icons\/[a-z0-9-]+\.png$/.test(url.pathname));
 }
 // Serialize writes so concurrent image loads cannot bypass the cache bound.

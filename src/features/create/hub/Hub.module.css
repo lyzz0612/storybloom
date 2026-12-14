@@ -1,0 +1,67 @@
+.entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: var(--sb-space-4);
+}
+
+.entry {
+  --tone: var(--sb-accent);
+  --wash: var(--sb-accent-soft);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  padding: clamp(var(--sb-space-4), 3vw, var(--sb-space-8));
+  gap: var(--sb-space-2);
+  min-height: clamp(9rem, 16vw, 15rem);
+  text-align: left;
+  cursor: pointer;
+  color: var(--tone);
+  background: linear-gradient(115deg, var(--sb-surface), var(--wash));
+  border: 1px solid color-mix(in srgb, var(--tone) 38%, var(--sb-surface));
+  border-radius: var(--sb-radius);
+  transition: box-shadow var(--sb-motion), border-color var(--sb-motion);
+}
+
+.entry[data-kind=draft] {
+  --tone: var(--sb-sage);
+  --wash: var(--sb-sage-soft);
+}
+
+.entry strong {
+  font: bold clamp(var(--sb-lg), 2vw, 1.75rem)/1.4 var(--sb-serif);
+  color: var(--sb-ink);
+}
+
+.entry span {
+  width: 55%;
+  font: 400 var(--sb-sm)/1.65 var(--sb-sans);
+  color: var(--sb-muted);
+}
+
+.sketch {
+  width: 40%;
+  max-height: 84%;
+  position: absolute;
+  right: 3%;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: transform var(--sb-motion);
+}
+
+.entry:focus-visible { outline: var(--sb-focus); outline-offset: var(--sb-space-1); }
+.entry:is(:hover, :focus-visible) { box-shadow: var(--sb-shadow); border-color: var(--tone); }
+.entry:is(:hover, :focus-visible) .sketch { transform: translateY(-53%) rotate(-3deg); }
+
+.recent { margin-top: clamp(var(--sb-space-6), 4vw, 3rem); }
+.recent h2 { margin: 0 0 var(--sb-space-4); font: 700 var(--sb-lg)/1.5 var(--sb-serif); }
+.meta { display: block; margin-top: var(--sb-space-1); font: 400 var(--sb-sm)/1.6 var(--sb-sans); color: var(--sb-muted); }
+.notice, .copy { color: var(--sb-muted); font: 400 var(--sb-md)/1.7 var(--sb-sans); overflow-wrap: anywhere; }
+.notice { margin-block: var(--sb-space-2); font-size: var(--sb-sm); }
+.caret { color: var(--sb-muted); pointer-events: none; }
+.symbol { color: var(--sb-accent); flex: none; }
+.picker { max-width: 52rem; margin-inline: auto; }
+.thumbnail { border-radius: var(--sb-radius-sm); object-fit: cover; flex: none; }
+.results, .actions { margin-top: var(--sb-space-5); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--sb-space-2); justify-content: flex-end; }

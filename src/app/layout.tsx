@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import AnalyticsConsentManager from "@/components/analytics/AnalyticsConsentManager";
 import TawkToChat from "@/components/analytics/TawkToChat";
-import FamilyPlatformNav from "@/components/layout/FamilyPlatformNav";
+import { shellScript } from "@/shell/nav";
 import GlobalMiniAudioPlayer from "@/components/layout/GlobalMiniAudioPlayer";
 import DocumentLanguage from "@/components/layout/DocumentLanguage";
 import { APP_METADATA_BASE } from "@/lib/site-url";
@@ -9,6 +9,7 @@ import { DEFAULT_SHARE_IMAGE, homeSearchCopy } from "@/lib/seo";
 import WebAppRuntime from "@/components/pwa/WebAppRuntime";
 import Providers from "./providers";
 import "./globals.css";
+import "@/ui/tokens.css";
 
 export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
@@ -42,6 +43,7 @@ export default function RootLayout({
   return (
     <DocumentLanguage>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: shellScript }} />
         <meta
           name="google-site-verification"
           content="q5VVkwXgzlXATGPVkfoAdsMnEVNXDytB0dVufv_eHy8"
@@ -55,7 +57,6 @@ export default function RootLayout({
         <Providers>
           {children}
           <GlobalMiniAudioPlayer />
-          <FamilyPlatformNav />
         </Providers>
         <WebAppRuntime />
         <AnalyticsConsentManager />

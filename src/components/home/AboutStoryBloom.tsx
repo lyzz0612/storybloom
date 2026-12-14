@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { HOME_SHARE_IMAGE, localizedPath, pageMetadata, PROJECT_REPOSITORY, type SiteLocale } from "@/lib/seo";
-import styles from "@/app/privacy/TrustDocument.module.css";
+import styles from "@/app/(bare)/privacy/TrustDocument.module.css";
 
 const COPY = {
   zh: {

@@ -129,7 +129,7 @@ describe("buildBookStoryText", () => {
       ],
     });
 
-    expect(text).toBe("小满的鞋带\n\n第一页\n\n第二页\n\n晚安\n");
+    expect(text).toBe("小满的鞋带\n\n封面文字\n\n第一页\n\n第二页\n\n晚安\n");
   });
 
   it("omits empty pages without leaving double blank blocks", () => {

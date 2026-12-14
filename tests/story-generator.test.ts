@@ -10,6 +10,12 @@ import {
   getStoryTextModelLabel,
 } from "@/lib/story-generator";
 import type { StoryInput, StoryPage } from "@/types";
+import { getTextConnection, hasStoredTextConnection } from "@/lib/admin/ai-settings";
+
+vi.mock("@/lib/admin/ai-settings", () => ({
+  hasStoredTextConnection: vi.fn(() => false),
+  getTextConnection: vi.fn(),
+}));
 
 const envKeys = [
   "STORY_TEXT_PROVIDER",
@@ -244,6 +250,29 @@ describe("one-sentence story input", () => {
 });
 
 describe("custom story generation", () => {
+  it("uses the stored model's probed JSON mode rather than the legacy provider", async () => {
+    process.env.STORY_TEXT_PROVIDER = "cpa";
+    vi.mocked(hasStoredTextConnection).mockReturnValueOnce(true);
+    vi.mocked(getTextConnection).mockReturnValueOnce({
+      model: "configured", baseUrl: "https://model.invalid/v1", apiKey: "test",
+      capabilities: { structured: false, jsonMode: true, checkedAt: new Date().toISOString() },
+    });
+    const mock = mockCpaStory("童童的安稳小夜晚", createModelPages("aligned"));
+    const result = await generateStoryText(soloSleepInput);
+    expect(result.pages).toHaveLength(8);
+    expect(mock.mock.calls[0][0]).toBe("https://model.invalid/v1/chat/completions");
+    expect(JSON.parse(mock.mock.calls[0][1].body)).toMatchObject({ model: "configured", response_format: { type: "json_object" } });
+  });
+
+  it("uses schema output for unprobed saved models and rejects malformed stories", async () => {
+    process.env.STORY_TEXT_PROVIDER = "cpa";
+    vi.mocked(hasStoredTextConnection).mockReturnValueOnce(true);
+    vi.mocked(getTextConnection).mockReturnValueOnce({ model: "configured", baseUrl: "https://model.invalid/v1", apiKey: "test" });
+    const mock = mockCpaStory("错误故事", []);
+    await expect(generateStoryText(soloSleepInput)).rejects.toThrow();
+    expect(JSON.parse(mock.mock.calls[0][1].body).response_format).toMatchObject({ type: "json_schema", json_schema: { name: "story_text" } });
+    expect(mock).toHaveBeenCalledOnce();
+  });
   it("keeps a selected father adult while using the 4–5 reading level and first-person narration", async () => {
     process.env.STORY_TEXT_PROVIDER = "cpa";
     process.env.CPA_API_KEY = "test-key";

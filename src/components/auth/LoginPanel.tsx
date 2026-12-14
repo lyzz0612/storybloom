@@ -129,6 +129,7 @@ export default function LoginPanel({
         <small className="family-privacy">
           <span>私</span>账号由管理员创建；忘记密码请联系管理员重置。
         </small>
+        <Link className={styles.adminLink} href="/admin" prefetch={false}>管理员登录</Link>
       </div>
       <aside className="family-login-visual" aria-hidden="true">
         <div className="family-orbit family-orbit-one" />

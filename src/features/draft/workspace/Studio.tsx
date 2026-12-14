@@ -1,0 +1,247 @@
+"use client";
+
+import Link from "next/link";
+import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phosphor-icons/react";
+import { ContentError, contentRequest, drafts } from "@/lib/client-content";
+import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type GeneratedBoard } from "@/lib/drafts/draft-model";
+import { createWorkspaceId } from "@/lib/content-id";
+import { mergeDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
+import { regenerate } from "../panels/board";
+import { Button, EmptyState, Field, IconButton, PageHeader, Tabs, Toast } from "@/ui";
+import AdaptivePanel from "@/shell/AdaptivePanel";
+import Storyboard from "../panels/Storyboard";
+import Cast from "../panels/Cast";
+import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage } from "./editing";
+import styles from "./Studio.module.css";
+
+const tabs = [
+  { value: "board", label: "分镜" }, { value: "pages", label: "页面" },
+  { value: "cast", label: "角色" }, { value: "preview", label: "预览" },
+] as const;
+const message = (error: unknown) => error instanceof Error ? error.message : "暂时无法操作，请重试。";
+
+export default function Studio({ id }: { id: string }) {
+  const [initial, setInitial] = useState<StoryDraft>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setError("");
+    drafts.get(id).then(draft => {
+      if (live) setInitial(draft);
+    }, cause => {
+      if (live) setError(cause instanceof ContentError && cause.status === 404 ? "这份草稿不存在或已删除" : message(cause));
+    });
+    return () => { live = false; };
+  }, [id]);
+  if (error) return <EmptyState title={error} action={<Link href="/me/drafts">我的草稿</Link>} />;
+  return initial?.id === id ? <Workspace key={id} initial={initial} /> : <p role="status">正在翻开草稿…</p>;
+}
+
+function Workspace({ initial }: { initial: StoryDraft }) {
+  const query = useSearchParams();
+  const tab = tabs.find(t => t.value === query.get("tab"))?.value ?? "board";
+  const [draft, setDraft] = useState(initial);
+  const latest = useRef(initial);
+  const persisted = useRef(initial);
+  const [pageId, setPageId] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [ai, setAi] = useState<"board" | "description" | "cast" | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [bookId, setBookId] = useState("");
+  const requests = useRef(new Set<string>());
+  const { pages, revision } = currentRevision(draft);
+  const index = Math.max(0, pages.findIndex(p => p.id === pageId));
+  const page = pages[index];
+  const unfinished = unfinishedPages(pages);
+  const [queue] = useState(() => new SaveQueue(async value => {
+    const changes = textChanges(persisted.current, value);
+    await drafts.update(value.id, {
+      ...(changes === null ? { pages: currentRevision(value).pages } : changes.length ? { pageTexts: changes } : {}),
+      style: value.style, characters: value.characters,
+    });
+    persisted.current = value;
+    if (latest.current === value) { setSaving(false); setSaveError(""); }
+  }, cause => { setSaving(false); setSaveError(message(cause)); }));
+
+  useEffect(() => {
+    const flush = () => { void queue.flush().catch(cause => setSaveError(message(cause))); };
+    const hide = () => {
+      if (latest.current === persisted.current) return;
+      const before = new Map(currentRevision(persisted.current).pages.map(p => [p.id, p]));
+      const pageTexts = currentRevision(latest.current).pages.filter(p => {
+        const old = before.get(p.id);
+        return old && (old.text !== p.text || old.description !== p.description);
+      }).map(({ id, text, description }) => ({ id, text, description }));
+      if (pageTexts.length) void fetch(`/api/drafts/${initial.id}`, {
+        method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageTexts }),
+      }).catch(() => undefined);
+      flush();
+    };
+    const visibility = () => { if (document.hidden) hide(); };
+    window.addEventListener("pagehide", hide);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      document.removeEventListener("visibilitychange", visibility);
+      flush();
+    };
+  }, [queue, initial.id]);
+
+  function switchTab(next: string) {
+    if (busy) return;
+    setNotice("");
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  }
+
+  function change(next: StoryDraft, immediate = false) {
+    if (next === latest.current) return;
+    latest.current = next;
+    setDraft(next);
+    setSaving(true);
+    setSaveError("");
+    queue.schedule(next, immediate ? 0 : 350);
+  }
+
+  async function assist(action: "board" | "description" | "cast", instruction = "") {
+    if (busy || requests.current.size) return;
+    setBusy(true); setAi(action); setError(""); setNotice("");
+    try {
+      await queue.flush();
+      const current = latest.current;
+      const source = currentRevision(current).pages;
+      if (action === "board") {
+        const result = await contentRequest<GeneratedBoard>(`drafts/${draft.id}/board`, "POST", {
+          pages: source.map(({ text, description, kind }) => ({ text, description, kind })), instruction,
+        });
+        change(applyDraftPages(current, regenerate(source, result)), true);
+      } else if (action === "description") {
+        const result = await contentRequest<{ description: string }>(`drafts/${draft.id}/description`, "POST", { page: page.page });
+        if (!result.description?.trim() || result.description.length > 4000) throw new Error("AI 画面描述无效，原描述已保留。");
+        change(updatePage(current, page.id, { description: result.description.trim() }), true);
+      } else {
+        const storyText = source.filter(p => p.kind === "inner").map(p => p.text).join("\n");
+        const result = await contentRequest<{ characters: Pick<DraftCharacter, "name" | "role" | "appearance">[] }>("character-recognition", "POST", { storyText });
+        const cast = mergeDraftCharacters(current.characters, result.characters.map(({ name, role, appearance }) => ({
+          name, role, appearance, id: createWorkspaceId("char"), source: "story",
+        })));
+        const added = cast.length - current.characters.length;
+        if (added) change({ ...current, characters: cast }, true);
+        setNotice(added ? `已添加 ${added} 位角色，原角色已保留。` : "没有识别到新角色。");
+      }
+    } catch (cause) { setError(message(cause)); }
+    finally { setAi(null); setBusy(false); }
+  }
+
+  async function generate(target: DraftPage) {
+    const active = requests.current;
+    if (busy || active.has(target.id) || active.size >= imageLimit) return;
+    active.add(target.id);
+    const input = illustrationInput(latest.current, target);
+    setError("");
+    change(updatePage(latest.current, target.id, { imageStatus: "pending" }), true);
+    try {
+      const { imageUrl } = await contentRequest<{ imageUrl: string }>("draft-illustration", "POST", input);
+      if (!/^data:image\/(?:png|webp|jpeg);base64,/i.test(imageUrl)) throw new Error("插画格式不支持，请重试。");
+      change(updatePage(latest.current, target.id, { imageUrl, imageStatus: "complete" }), true);
+    } catch (cause) {
+      change(updatePage(latest.current, target.id, { imageStatus: "failed" }), true);
+      setError(`${pageName(target)}：${message(cause)}`);
+    } finally { active.delete(target.id); }
+  }
+
+  async function commit(action: "publish" | "snapshot" | number) {
+    if (busy || requests.current.size || (action === "publish" && unfinished.length)) return;
+    setBusy(true); setError(""); setBookId("");
+    try {
+      await queue.flush();
+      const next = await drafts.update(draft.id, typeof action === "number" ? { restore: action } : { snapshot: true });
+      persisted.current = latest.current = next;
+      setDraft(next); setHistoryOpen(false); setSaving(false); setSaveError("");
+      if (action === "publish") setBookId((await drafts.publish(draft.id)).id);
+    } catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+
+  const preview = tab === "preview";
+  const pending = requests.current.has(page.id);
+  const status = page.imageStatus === "pending" && !pending ? "failed" : page.imageStatus;
+  const tooMany = requests.current.size >= imageLimit;
+  return <main className={styles.studio}>
+    <PageHeader title={draft.title} eyebrow={`草稿 · 第 ${revision} 版`} description={saveError ? "自动保存失败" : saving ? "正在保存…" : "已保存"}
+      actions={<Button disabled={busy || !!requests.current.size} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />
+    {saveError && <Toast tone="error">{saveError} <Button variant="ghost" onClick={() => { setSaving(true); queue.schedule(latest.current, 0); }}>重试保存</Button></Toast>}
+    {error && <Toast tone="error" onClose={() => setError("")}>{error}</Toast>}
+    {notice && <Toast onClose={() => setNotice("")}>{notice}</Toast>}
+    {bookId && <Toast tone="success" onClose={() => setBookId("")}>绘本已发布。<Link href={`/books/${bookId}`}>前往阅读</Link></Toast>}
+    <Tabs label="草稿工作区" value={tab} options={tabs} onChange={switchTab}>
+      <fieldset className={styles.body} disabled={busy}>
+        {tab === "board" ? <Storyboard pages={pages} onChange={next => change(applyDraftPages(latest.current, next))}
+          onRebuild={instruction => void assist("board", instruction)} generating={ai === "board"} disabled={!!requests.current.size}
+          onSelect={position => { setPageId(pages[position]?.id || ""); switchTab("pages"); }} />
+          : tab === "cast" ? <Cast characters={draft.characters} style={draft.style}
+            onRecognize={() => void assist("cast")} recognizing={ai === "cast"}
+            canRecognize={!requests.current.size && pages.some(p => p.kind === "inner" && p.text.trim())}
+            onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })} />
+          : <div className={preview ? styles.preview : styles.layout}>
+            {!preview && <div className={styles.strip} aria-label="页面缩略图">
+              {pages.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
+                {p.imageUrl ? <Image src={p.imageUrl} width={76} height={76} alt="" /> : <ImageSquare size={30} />}
+                <strong>{pageName(p)}</strong><small>{p.imageStatus === "pending" && !requests.current.has(p.id) ? "已中断" : imageLabel[p.imageStatus]}</small>
+              </button>)}
+            </div>}
+            <div className={styles.canvas}>
+              <figure>
+                {page.imageUrl ? <Image src={page.imageUrl} alt={pageName(page)} width={640} height={640} /> : <div className={styles.blank}>
+                  <ImageSquare size={56} weight="duotone" />{imageLabel[status]}</div>}
+                <figcaption>{page.text || (page.kind === "cover" ? draft.title : "")}</figcaption>
+              </figure>
+              <div className={styles.turn}>
+                <IconButton label="上一页" disabled={!index} onClick={() => setPageId(pages[index - 1].id)}><CaretLeft /></IconButton>
+                <strong>{pageName(page)} · {index + 1} / {pages.length}</strong>
+                <IconButton label="下一页" disabled={index === pages.length - 1} onClick={() => setPageId(pages[index + 1].id)}><CaretRight /></IconButton>
+              </div>
+            </div>
+            {preview ? <div className={styles.footer}>
+              {unfinished.length > 0 && <small>插画尚未完成：{unfinished.join("、")}</small>}
+              <Button disabled={!!unfinished.length} busy={busy} onClick={() => void commit("publish")}>发布绘本</Button>
+            </div> : <div className={styles.properties}>
+              <Field label="页面文字"><textarea rows={5} maxLength={4000} value={page.text}
+                onChange={e => change(updatePage(latest.current, page.id, { text: e.target.value }))} /></Field>
+              <Field label="画面描述"><textarea rows={4} maxLength={4000} value={page.description}
+                onChange={e => change(updatePage(latest.current, page.id, { description: e.target.value }))} /></Field>
+              <Button variant="secondary" busy={ai === "description"} disabled={!!requests.current.size} onClick={() => void assist("description")}>
+                {ai === "description" ? "正在生成描述…" : "AI 生成画面描述"}
+              </Button>
+              <div className={styles.footer}>
+                <small role="status">{tooMany && !pending ? "已有两页正在生成" : imageLabel[status]}</small>
+                <Button busy={pending} disabled={tooMany} onClick={() => void generate(page)}>
+                  {pending ? "生成中…" : status === "failed" ? "重试本页" : page.imageUrl ? "重新生成插画" : "生成插画"}
+                </Button>
+              </div>
+            </div>}
+          </div>}
+      </fieldset>
+    </Tabs>
+    {historyOpen && <AdaptivePanel title="修订历史" onClose={() => setHistoryOpen(false)}>
+      <div className={styles.history}>
+        <Button busy={busy} onClick={() => void commit("snapshot")}>保存为新版本</Button>
+        {error && <Toast tone="error">{error}</Toast>}
+        {[...draft.revisions].reverse().map(r => <details key={r.revision}>
+          <summary>第 {r.revision} 版 · {new Date(r.createdAt).toLocaleString("zh-CN")}{r.revision === revision && " · 当前"}</summary>
+          {r.pages.map(p => <div key={p.id}>{p.imageUrl && <Image alt={pageName(p)} src={p.imageUrl} width={48} height={48} />}<span>{pageName(p)} · {p.text}</span></div>)}
+          {r.revision !== revision && <Button variant="secondary" disabled={busy} onClick={() => void commit(r.revision)}>恢复为新版本</Button>}
+        </details>)}
+      </div>
+    </AdaptivePanel>}
+  </main>;
+}

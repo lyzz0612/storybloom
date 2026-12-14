@@ -8,12 +8,9 @@ import { legacyStoryCreationRedirect } from "@/lib/story-creation-url";
  */
 const SESSION_COOKIE = "sb_session";
 const PROTECTED_PREFIXES = [
-  "/user/growth",
+  "/create", "/me", "/inspirations", "/drafts", "/books",
   "/user/books",
-  "/user/characters",
-  "/user/settings",
   "/family",
-  "/growth",
 ];
 
 function isProtected(pathname: string) {
@@ -41,5 +38,6 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/en", "/user/:path*", "/family/:path*", "/growth/:path*"],
+  matcher: ["/", "/en", "/user/books", "/family",
+    "/create/:path*", "/me/:path*", "/inspirations/:path*", "/drafts/:path*", "/books/:path*"],
 };

@@ -2,7 +2,6 @@ import "server-only";
 
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import path from "node:path";
 import sharp from "sharp";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import {
@@ -37,9 +36,8 @@ import type { IllustrationStyle } from "@/types";
  *   books/<userId>/<bookId>/characters.json
  *
  * Publishing writes a staging directory first and swaps it into place with a
- * rename, so readers never observe a half-written book. Overwriting keeps the
- * old directory until the database row is committed and restores it if the
- * commit fails.
+ * rename, so readers never observe a half-written book. Each publication owns
+ * its own directory, including when based on a previously published book.
  */
 
 const BOOK_BUCKET = "books";
@@ -74,7 +72,7 @@ export type PublishBookPageInput = {
 };
 
 export type PublishBookInput = {
-  /** Present when overwriting a published book. */
+  /** Legacy source book. Never used as the destination id. */
   bookId?: string;
   title: string;
   style: IllustrationStyle;
@@ -101,6 +99,8 @@ type StoredBookPage = {
 
 type BookRow = {
   id: string;
+  draft_id: string | null;
+  published_at: string | null;
   user_id: string;
   title: string;
   style: string;
@@ -135,6 +135,8 @@ function hydrate(row: BookRow): PublishedBook {
 
   return {
     id: row.id,
+    ...(row.draft_id ? { draftId: row.draft_id } : {}),
+    publishedAt: row.published_at ?? row.created_at,
     title: row.title,
     style: normalizeStyle(row.style),
     pageCount: row.page_count,
@@ -229,10 +231,17 @@ async function readSourceImage(source: string | undefined, userId: string) {
   if (source.startsWith("data:")) return decodeImageDataUri(source);
 
   const prefix = `/api/media/${BOOK_BUCKET}/`;
-  const candidate = source.startsWith(prefix)
-    ? decodeURIComponent(source.slice(prefix.length))
-    : source;
-  if (!candidate.startsWith(`${userId}/`)) return null;
+  let candidate: string;
+  try {
+    candidate = source.startsWith(prefix)
+      ? decodeURIComponent(source.slice(prefix.length))
+      : source;
+  } catch {
+    return null;
+  }
+  const [owner, id, file, ...extra] = candidate.split("/");
+  if (owner !== userId || !id || !BOOK_ID_PATTERN.test(id) || extra.length ||
+      !/^(cover|back|page-\d{2})\.webp$/.test(file) || !selectRowById(userId, id)) return null;
 
   const object = await readMediaObject(BOOK_BUCKET, candidate);
   return object?.data ?? null;
@@ -251,16 +260,6 @@ async function toWebp(bytes: Buffer) {
     .toBuffer();
 }
 
-async function pathExists(target: string) {
-  try {
-    await fs.stat(target);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-}
-
 export function listBooks(userId: string) {
   const rows = getDatabase()
     .prepare("SELECT * FROM books WHERE user_id = ? ORDER BY updated_at DESC")
@@ -276,38 +275,28 @@ export function getBook(userId: string, id: string) {
 export async function publishBook(
   userId: string,
   rawInput: PublishBookInput,
+  draftId?: string,
 ): Promise<PublishedBook> {
   const input = validateInput(rawInput);
 
-  if (rawInput.bookId && !BOOK_ID_PATTERN.test(rawInput.bookId)) {
-    throw new BookStoreError("BOOK_NOT_FOUND", "没有找到要覆盖的绘本。");
-  }
-  const existing = rawInput.bookId
-    ? selectRowById(userId, rawInput.bookId)
-    : undefined;
-  if (rawInput.bookId && !existing) {
-    // An id owned by somebody else must look exactly like a missing id.
-    throw new BookStoreError("BOOK_NOT_FOUND", "没有找到要覆盖的绘本。");
+  if (rawInput.bookId && !selectRowById(userId, rawInput.bookId)) {
+    throw new BookStoreError("BOOK_NOT_FOUND", "没有找到原绘本。");
   }
 
-  const bookId = existing?.id ?? crypto.randomUUID();
+  const bookId = crypto.randomUUID();
   const directory = bookDirectory(userId, bookId);
   const now = nowIso();
   const orderedPages = [...input.pages].sort((a, b) => a.page - b.page);
 
-  // Bytes are read before anything is moved: overwriting reads from the very
-  // directory that is about to be replaced.
   const images = new Map<number, Buffer>();
   for (const page of orderedPages) {
     const source = await readSourceImage(page.imageUrl, userId);
-    if (!source || source.length === 0 || source.length > MAX_SOURCE_IMAGE_BYTES) {
-      continue;
+    if (source?.length && source.length <= MAX_SOURCE_IMAGE_BYTES) {
+      const image = await toWebp(source).catch(() => null);
+      if (image) images.set(page.page, image);
     }
-    try {
-      images.set(page.page, await toWebp(source));
-    } catch {
-      // A corrupted upload must not block publishing the rest of the book;
-      // the page simply stays text-only, like a page whose image failed.
+    if (draftId && !images.has(page.page)) {
+      throw new BookStoreError("BOOK_INPUT_INVALID", `页面 ${page.page} 的插画不可用。`);
     }
   }
 
@@ -323,6 +312,37 @@ export async function publishBook(
   const storedCharacters: PublishedBookCharacter[] = input.characters;
 
   const stagingDirectory = `${userId}/.staging-${bookId}-${crypto.randomUUID()}`;
+  const target = resolveMediaPath(BOOK_BUCKET, directory).absolutePath;
+  const staging = resolveMediaPath(BOOK_BUCKET, stagingDirectory).absolutePath;
+  let moved = false;
+  try {
+    await stageBook(stagingDirectory, orderedPages, images, input.title, storedCharacters);
+    await fs.rename(staging, target);
+    moved = true;
+    withTransaction((db) => {
+      db.prepare(
+        `INSERT INTO books (id, user_id, title, style, page_count, pages_snapshot,
+                            characters_snapshot, created_at, updated_at, draft_id, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        bookId, userId, input.title, input.style, countBookInnerPages(orderedPages),
+        JSON.stringify(storedPages), JSON.stringify(storedCharacters), now, now, draftId ?? null, now,
+      );
+    });
+  } catch (error) {
+    await fs.rm(moved ? target : staging, { recursive: true, force: true });
+    throw error;
+  }
+  return hydrate(selectRowById(userId, bookId)!);
+}
+
+async function stageBook(
+  stagingDirectory: string,
+  orderedPages: PublishBookPageInput[],
+  images: Map<number, Buffer>,
+  title: string,
+  storedCharacters: PublishedBookCharacter[],
+) {
   for (const page of orderedPages) {
     const image = images.get(page.page);
     if (!image) continue;
@@ -337,7 +357,7 @@ export async function publishBook(
     bucket: BOOK_BUCKET,
     path: `${stagingDirectory}/story.txt`,
     data: Buffer.from(
-      buildBookStoryText({ title: input.title, pages: orderedPages }),
+      buildBookStoryText({ title, pages: orderedPages }),
       "utf8",
     ),
     contentType: "text/plain; charset=utf-8",
@@ -348,63 +368,4 @@ export async function publishBook(
     data: Buffer.from(buildBookCharactersJson(storedCharacters), "utf8"),
     contentType: "application/json; charset=utf-8",
   });
-
-  const target = resolveMediaPath(BOOK_BUCKET, directory).absolutePath;
-  const staging = resolveMediaPath(BOOK_BUCKET, stagingDirectory).absolutePath;
-  const backupDirectory = `${userId}/.backup-${bookId}-${crypto.randomUUID()}`;
-  const backup = resolveMediaPath(BOOK_BUCKET, backupDirectory).absolutePath;
-
-  const hadExistingDirectory = existing ? await pathExists(target) : false;
-  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-
-  try {
-    if (hadExistingDirectory) await fs.rename(target, backup);
-    await fs.rename(staging, target);
-  } catch (error) {
-    if (hadExistingDirectory && !(await pathExists(target))) {
-      await fs.rename(backup, target).catch(() => undefined);
-    }
-    await fs.rm(staging, { recursive: true, force: true });
-    throw error;
-  }
-
-  try {
-    withTransaction((db) => {
-      db.prepare(
-        `INSERT INTO books (id, user_id, title, style, page_count, pages_snapshot, characters_snapshot, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           title = excluded.title,
-           style = excluded.style,
-           page_count = excluded.page_count,
-           pages_snapshot = excluded.pages_snapshot,
-           characters_snapshot = excluded.characters_snapshot,
-           updated_at = excluded.updated_at`,
-      ).run(
-        bookId,
-        userId,
-        input.title,
-        input.style,
-        countBookInnerPages(orderedPages),
-        JSON.stringify(storedPages),
-        JSON.stringify(storedCharacters),
-        existing?.created_at || now,
-        now,
-      );
-    });
-  } catch (error) {
-    // Put the previous book back so the database never points at files that
-    // belong to a different publish attempt.
-    await fs.rm(target, { recursive: true, force: true });
-    if (hadExistingDirectory) {
-      await fs.rename(backup, target).catch(() => undefined);
-    }
-    throw error;
-  }
-
-  if (hadExistingDirectory) {
-    await fs.rm(backup, { recursive: true, force: true });
-  }
-
-  return hydrate(selectRowById(userId, bookId)!);
 }

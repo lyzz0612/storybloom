@@ -1,0 +1,33 @@
+.stack, .card, .columns, .board { display: grid; min-width: 0; gap: var(--sb-space-4); }
+.stack { grid-template-columns: minmax(0, 1fr); }
+.columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; }
+.card, .row {
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  border: 1px solid var(--sb-line);
+  border-radius: var(--sb-radius);
+}
+.card { padding: var(--sb-space-5); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.card h2 { font: bold var(--sb-lg)/1.4 var(--sb-serif); margin: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sb-space-2); }
+.bar > :is(h2, strong) { margin-right: auto; }
+.note, .scene small, .person small, .person p { font-size: var(--sb-sm); color: var(--sb-muted); margin: 0; line-height: 1.65; }
+.person { display: grid; align-items: center; gap: var(--sb-space-2); grid-template-columns: minmax(0,1fr) auto auto; border-top: 1px solid var(--sb-line); padding-top: var(--sb-space-2); }
+.person p { grid-column: 1 / -1; }
+.board { margin: 0; padding: 0; list-style: none; gap: var(--sb-space-2); }
+.row { display: flex; align-items: center; min-width: 0; padding-block: var(--sb-space-2); }
+.row[data-origin="true"] { opacity: .65; }
+.row[data-target="true"] { background: var(--sb-accent-soft); border-color: var(--sb-accent); }
+.row .handle { cursor: grab; touch-action: none; user-select: none; color: var(--sb-muted); }
+.row .handle:active { cursor: grabbing; }
+.spacer { width: var(--sb-touch); }
+.scene {
+  min-width: 0; flex: 1; display: flex; align-items: center; gap: var(--sb-space-3); cursor: pointer;
+  text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: var(--sb-space-1);
+}
+.scene:focus-visible { outline: var(--sb-focus); }
+.scene:hover { color: var(--sb-accent); }
+.scene > span { min-width: 0; }
+.scene > svg { flex: none; color: var(--sb-sage); margin-inline: 11px; }
+.scene img { flex: none; object-fit: cover; border-radius: var(--sb-radius-sm); }
+.scene strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

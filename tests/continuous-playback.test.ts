@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatNextBookAnnouncement,
@@ -15,12 +14,6 @@ describe("series continuous playback", () => {
     expect(parseContinuousPlaybackPreference(null)).toBe(true);
     expect(parseContinuousPlaybackPreference("true")).toBe(true);
     expect(parseContinuousPlaybackPreference("false")).toBe(false);
-    const experienceSource = readFileSync(
-      "src/components/library/LibraryBookExperience.tsx",
-      "utf8",
-    );
-    expect(experienceSource).toContain("useState(true)");
-    expect(experienceSource).toContain("parseContinuousPlaybackPreference");
   });
   it("follows playlist order and stops after the last book", () => {
     expect(nextSeriesBook(books, "a")).toEqual({ id: "b" });

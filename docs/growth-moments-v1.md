@@ -1,5 +1,7 @@
 # GrowthMoment / StorybookVersion v1
 
+> **历史文档，已停用。** 下文记录早期本机成长档案和云端迁移方案，不是当前功能、部署或数据库操作说明。新版把成长记录统一称为「灵感」，由服务器持久保存，故事不与灵感建立永久关联。请以 [内容模型](content-model.md) 和 [自托管部署](self-host-deploy.md) 为准。
+
 StoryBloom 的本地成长档案现在把“真实发生的成长时刻”和“根据它生成的绘本”分开保存。
 
 ## 数据边界
@@ -117,4 +119,4 @@ supabase/migrations/202608140001_growth_moments_storybook_versions.sql
 - `account_settings.retention_days` 只保存保留期限偏好，并按浏览器时区生成到期预览，不创建自动删除任务；
 - 完整删除和到期删除都要求再次确认，只删除成长表关系与 `growth-record-photos` 对象，不删除当前设备、`saved_stories`、家庭角色、真实声音或公开分享。
 
-当前真实项目已经完成 migration、RLS、私有 Storage、双账户隔离，以及合成记录的双写、更新和删除边界验收；同一账户两台真实设备的完整 UI 流程仍需按 [私有云成长档案治理部署与多设备验收清单](cloud-growth-archive-deployment-checklist.md) 做最终确认。
+当时的真实项目已完成 migration、RLS、私有 Storage、双账户隔离，以及合成记录的双写、更新和删除边界验收。旧版多设备验收清单已退役。

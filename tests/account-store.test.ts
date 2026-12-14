@@ -44,6 +44,13 @@ async function seed() {
   const db = ctx.sqlite.getDatabase();
   insertStory(db, "s-mine", USER);
   insertStory(db, "s-other", OTHER);
+  const { createStoryText } = await import("@/lib/stories/story-text-store");
+  const { createDraft } = await import("@/lib/drafts/draft-store");
+  const { createInspiration } = await import("@/lib/inspirations/inspiration-store");
+  const story = createStoryText(USER, { text: "第一场雪" });
+  createStoryText(OTHER, { text: "other-private-text" });
+  createDraft(USER, { storyId: story.id, innerTexts: [story.text] });
+  await createInspiration(USER, { childName: "星星", occurredOn: "2026-12-01", statement: "first-snow" });
   await ctx.media.writeMediaObject({ bucket: "story-archive", path: `${USER}/s-mine/page-01.webp`, data: Buffer.from("img") });
   await ctx.media.writeMediaObject({ bucket: "story-archive", path: `${OTHER}/s-other/page-01.webp`, data: Buffer.from("img") });
   ctx.family.upsertFamilyCharacter(USER, { id: CHARACTER, display_name: "妈妈", relationship: "妈妈", kind: "person" });
@@ -53,8 +60,8 @@ async function seed() {
 describe("account store", () => {
   it("summarizes only the user's own content", async () => {
     const { account } = await seed();
-    expect(account.summarizeAccount(USER)).toEqual({ stories: 1, characters: 1, voices: 0 });
-    expect(account.summarizeAccount(OTHER)).toEqual({ stories: 1, characters: 0, voices: 0 });
+    expect(account.summarizeAccount(USER)).toEqual({ inspirations: 1, stories: 1, drafts: 1, books: 0, characters: 1, voices: 0 });
+    expect(account.summarizeAccount(OTHER)).toEqual({ inspirations: 0, stories: 1, drafts: 0, books: 0, characters: 0, voices: 0 });
   });
 
   it("exports account metadata, stories and the user's media only", async () => {
@@ -66,12 +73,15 @@ describe("account store", () => {
     expect(text).toContain("stories/s-mine.json");
     expect(text).toContain(`media/story-archive/${USER}/s-mine/page-01.webp`);
     expect(text).not.toContain("s-other");
+    expect(text).toContain("first-snow");
+    expect(text).not.toContain("other-private-text");
   });
 
   it("deletes the user's content and files but leaves other users untouched", async () => {
     const { account, sqlite } = await seed();
     await account.deleteAccountContent(USER);
-    expect(account.summarizeAccount(USER)).toEqual({ stories: 0, characters: 0, voices: 0 });
+    expect(account.summarizeAccount(USER)).toEqual({ inspirations: 0, stories: 0, drafts: 0, books: 0, characters: 0, voices: 0 });
+    expect(sqlite.getDatabase().prepare("SELECT count(*) FROM draft_pages").pluck().get()).toBe(0);
     expect(account.summarizeAccount(OTHER).stories).toBe(1);
     const left = (sqlite.getDatabase().prepare("SELECT id FROM stories").all() as Array<{ id: string }>).map((row) => row.id);
     expect(left).toEqual(["s-other"]);

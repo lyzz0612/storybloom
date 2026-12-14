@@ -9,7 +9,7 @@ import { withTransaction } from "@/lib/db/sqlite";
  * Per-user data export and self-service deletion on SQLite + local media.
  * Replaces the hosted Supabase export/deletion pipeline.
  */
-const USER_BUCKETS = ["story-archive", "family-photos", "family-voice-samples", "growth-record-photos"] as const;
+const USER_BUCKETS = ["story-archive", "family-photos", "family-voice-samples", "growth-record-photos", "inspiration-photos", "books"] as const;
 
 type Row = Record<string, unknown>;
 
@@ -35,7 +35,10 @@ export function summarizeAccount(userId: string) {
   const count = (sql: string) =>
     (getDatabase().prepare(sql).get(userId) as { count: number }).count;
   return {
-    stories: count("SELECT COUNT(*) AS count FROM stories WHERE user_id = ?"),
+    inspirations: count("SELECT COUNT(*) AS count FROM inspirations WHERE user_id = ?"),
+    stories: count("SELECT COUNT(*) AS count FROM story_texts WHERE user_id = ?"),
+    drafts: count("SELECT COUNT(*) AS count FROM drafts WHERE user_id = ?"),
+    books: count("SELECT COUNT(*) AS count FROM books WHERE user_id = ?"),
     characters: count("SELECT COUNT(*) AS count FROM family_characters WHERE user_id = ?"),
     voices: count("SELECT COUNT(*) AS count FROM family_character_voices WHERE user_id = ?"),
   };
@@ -67,6 +70,13 @@ export async function createAccountExportZip(user: { id: string; username: strin
           account: { id: user.id, username: user.username, displayName: user.displayName },
           characters,
           voices,
+          inspirations: rows("SELECT * FROM inspirations WHERE user_id = ?", user.id),
+          photos: rows("SELECT p.* FROM inspiration_photos p JOIN inspirations i ON i.id=p.inspiration_id WHERE i.user_id=?", user.id),
+          storyTexts: rows("SELECT * FROM story_texts WHERE user_id = ?", user.id),
+          drafts: rows("SELECT * FROM drafts WHERE user_id = ?", user.id).map(row => parseJsonFields(row, ["characters"])),
+          revisions: rows("SELECT r.* FROM draft_revisions r JOIN drafts d ON d.id=r.draft_id WHERE d.user_id=?", user.id)
+            .map(row => parseJsonFields(row, ["pages_snapshot"])),
+          books: rows("SELECT * FROM books WHERE user_id = ?", user.id).map(row => parseJsonFields(row, ["pages_snapshot", "characters_snapshot"])),
           stories: stories.map(({ story_snapshot: _snapshot, ...rest }) => rest),
         },
         null,
@@ -101,6 +111,10 @@ export async function deleteAccountContent(userId: string) {
   withTransaction((db) => {
     db.prepare("DELETE FROM story_assets WHERE story_id IN (SELECT id FROM stories WHERE user_id = ?)").run(userId);
     for (const table of [
+      "books",
+      "drafts",
+      "story_texts",
+      "inspirations",
       "stories",
       "family_character_voices",
       "family_characters",

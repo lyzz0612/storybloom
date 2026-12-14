@@ -1,0 +1,231 @@
+import "server-only";
+
+import { bookAssetName, BOOK_INNER_PAGE_MAX, isSequentialBookPages, type PublishedBookCharacter, type PublishedBookPage } from "@/lib/books/book-model";
+import { createWorkspaceId } from "@/lib/content-id";
+import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
+import { DRAFT_CHARACTER_LIMIT, DRAFT_CHARACTER_ROLE_LABELS, type DraftCharacter } from "@/lib/draft-characters";
+import { readMediaObject } from "@/lib/media/media-store";
+import {
+  appendDraftRevision, applyDraftPages, createDraftRecord, currentRevision,
+  ILLUSTRATION_STYLES, renameDraftRecord, restoreDraftRevision,
+  type DraftPage, type SceneDescriptions, type StoryDraft,
+} from "./draft-model";
+
+export type CreateDraftInput = Partial<SceneDescriptions> & {
+  storyId?: string;
+  title?: string;
+  innerTexts: string[];
+  coverText?: string;
+  backText?: string;
+};
+
+export type UpdateDraftInput = Partial<Pick<StoryDraft, "title" | "style" | "characters">> & {
+  pages?: DraftPage[];
+  pageTexts?: Pick<DraftPage, "id" | "text" | "description">[];
+  snapshot?: boolean;
+  restore?: number;
+};
+
+export class DraftStoreError extends Error {
+  readonly code = "DRAFT_INPUT_INVALID";
+}
+
+function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new DraftStoreError(message);
+}
+
+function validText(value: unknown, limit = 4000): value is string {
+  return typeof value === "string" && value.length <= limit;
+}
+
+function validId(value: unknown): value is string {
+  return validText(value, 128) && /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
+function validatePages(pages: DraftPage[]) {
+  check(Array.isArray(pages) && pages.length <= BOOK_INNER_PAGE_MAX + 2 &&
+    pages.every((p, index) => p && p.page === index && validId(p.id) &&
+      validText(p.text) && validText(p.description) &&
+      ["empty", "pending", "complete", "failed"].includes(p.imageStatus) &&
+      (p.imageStatus !== "complete" || p.imageUrl) &&
+      (p.imageUrl === undefined || (validText(p.imageUrl, 24 * 1024 * 1024) &&
+        /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(p.imageUrl)))) &&
+    new Set(pages.map(p => p.id)).size === pages.length && isSequentialBookPages(pages),
+    "草稿页序、内容或插画无效。",
+  );
+}
+
+function validateCharacters(characters: DraftCharacter[]) {
+  check(Array.isArray(characters) && characters.length <= DRAFT_CHARACTER_LIMIT &&
+    characters.every(c => c && validId(c.id) && validText(c.name, 40) && c.name.trim() &&
+      typeof c.role === "string" && Object.prototype.hasOwnProperty.call(DRAFT_CHARACTER_ROLE_LABELS, c.role) &&
+      ["manual", "story", "library"].includes(c.source) &&
+      (c.appearance === undefined || validText(c.appearance, 300)) &&
+      (c.familyCharacterId === undefined || validId(c.familyCharacterId))) &&
+    new Set(characters.map(c => c.id)).size === characters.length, "草稿角色无效。",
+  );
+}
+
+type DraftRow = Pick<StoryDraft, "id" | "title" | "style" | "createdAt" | "updatedAt"> & { characters: string };
+const selectDraft = `SELECT id, title, style, characters, created_at AS createdAt, updated_at AS updatedAt
+                     FROM drafts WHERE user_id = ?`;
+
+function hydrate(row: DraftRow): StoryDraft {
+  const revisions = getDatabase().prepare(`SELECT revision, created_at AS createdAt, page_count AS pageCount,
+    pages_snapshot AS pages FROM draft_revisions WHERE draft_id = ? ORDER BY revision`).all(row.id) as
+    Array<{ revision: number; createdAt: string; pageCount: number; pages: string }>;
+  return {
+    ...row,
+    characters: JSON.parse(row.characters),
+    revisions: revisions.map(r => ({ ...r, pages: JSON.parse(r.pages) })),
+  };
+}
+
+export function listDraftSummaries(userId: string) {
+  const rows = getDatabase().prepare(`SELECT d.id, d.title, d.updated_at AS updatedAt,
+    COUNT(*) - 2 AS pageCount, SUM(p.image_status = 'complete') AS completePages,
+    EXISTS(SELECT 1 FROM books b WHERE b.user_id = d.user_id AND b.draft_id = d.id) AS published
+    FROM drafts d JOIN draft_pages p ON p.draft_id = d.id
+    WHERE d.user_id = ? GROUP BY d.id ORDER BY d.updated_at DESC, d.id`).all(userId) as
+    Array<{ id: string; title: string; updatedAt: string; pageCount: number; completePages: number; published: number }>;
+  return rows.map(row => ({ ...row, published: Boolean(row.published) }));
+}
+
+export function listDrafts(userId: string) {
+  const rows = getDatabase().prepare(`${selectDraft} ORDER BY updated_at DESC, id`).all(userId) as DraftRow[];
+  return rows.map(hydrate);
+}
+
+export function getDraft(userId: string, id: string) {
+  const row = getDatabase().prepare(`${selectDraft} AND id = ?`).get(userId, id) as DraftRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
+// The editable pages and newest revision always change in the same transaction.
+function writePages(draft: StoryDraft) {
+  const db = getDatabase();
+  const latest = currentRevision(draft);
+  db.prepare("DELETE FROM draft_pages WHERE draft_id = ?").run(draft.id);
+  const insertPage = db.prepare(`INSERT INTO draft_pages
+    (draft_id, page, id, kind, text, description, image_url, image_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const p of latest.pages) {
+    insertPage.run(draft.id, p.page, p.id, p.kind, p.text, p.description, p.imageUrl ?? null, p.imageStatus);
+  }
+  db.prepare(`INSERT INTO draft_revisions (draft_id, revision, created_at, page_count, pages_snapshot)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(draft_id, revision) DO UPDATE SET
+    page_count = excluded.page_count, pages_snapshot = excluded.pages_snapshot`)
+    .run(draft.id, latest.revision, latest.createdAt, latest.pageCount, JSON.stringify(latest.pages));
+  db.prepare("DELETE FROM draft_revisions WHERE draft_id = ? AND revision < ?")
+    .run(draft.id, draft.revisions[0].revision);
+}
+
+function insertDraft(userId: string, draft: StoryDraft, storyId?: string) {
+  getDatabase().prepare(`INSERT INTO drafts (id, user_id, story_id, title, style, characters, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(draft.id, userId, storyId ?? null, draft.title, draft.style,
+      JSON.stringify(draft.characters), draft.createdAt, draft.updatedAt);
+  writePages(draft);
+  return draft;
+}
+
+export function createDraft(userId: string, input: CreateDraftInput) {
+  check(input && Array.isArray(input.innerTexts) && input.innerTexts.length >= 1 &&
+    input.innerTexts.length <= BOOK_INNER_PAGE_MAX && input.innerTexts.every(t => validText(t)) &&
+    [input.title, input.coverText, input.backText, input.coverDescription, input.backDescription].every(t => t === undefined || validText(t)) &&
+    (input.descriptions === undefined || (Array.isArray(input.descriptions) && input.descriptions.length === input.innerTexts.length && input.descriptions.every(t => validText(t)))) &&
+    (input.storyId === undefined || validId(input.storyId)), "草稿分镜输入无效。" );
+  const { title, innerTexts, coverText, backText, storyId, descriptions, coverDescription, backDescription } = input;
+  return withTransaction(db => {
+    if (storyId) {
+      if (!db.prepare("SELECT 1 FROM story_texts WHERE user_id = ? AND id = ?").get(userId, storyId)) return null;
+      const row = db.prepare(`${selectDraft} AND story_id = ?`).get(userId, storyId) as DraftRow | undefined;
+      if (row) return hydrate(row);
+    }
+    return insertDraft(userId, createDraftRecord({ title, innerTexts, coverText, backText, descriptions, coverDescription, backDescription }), storyId);
+  });
+}
+
+export function updateDraft(userId: string, id: string, patch: UpdateDraftInput) {
+  return withTransaction(db => {
+    let draft = getDraft(userId, id);
+    if (!draft) return null;
+    check(patch && typeof patch === "object" && !Array.isArray(patch), "草稿更新无效。");
+    const { title, style, characters, pageTexts, restore, snapshot } = patch;
+    let { pages } = patch;
+    if (pageTexts !== undefined) {
+      check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 && pageTexts.length <= 18 &&
+        pageTexts.every(p => p && validId(p.id) && validText(p.text) && validText(p.description)), "页面文字无效。");
+      const changes = new Map(pageTexts.map(p => [p.id, p]));
+      pages = currentRevision(draft).pages.map(page => {
+        const change = changes.get(page.id);
+        if (!change) return page;
+        changes.delete(page.id);
+        return { ...page, text: change.text, description: change.description };
+      });
+      check(!changes.size, "页面已变更，请刷新后再修改。");
+    }
+    const now = nowIso();
+    if (title !== undefined) {
+      check(validText(title), "标题无效。");
+      draft = renameDraftRecord(draft, title, now);
+    }
+    if (style !== undefined) {
+      check(ILLUSTRATION_STYLES.some(s => s.value === style), "画风无效。");
+      draft.style = style;
+    }
+    if (characters !== undefined) {
+      validateCharacters(characters);
+      draft.characters = characters;
+    }
+    check(snapshot === undefined || typeof snapshot === "boolean", "修订参数无效。");
+    if (pages !== undefined) validatePages(pages);
+    if (restore !== undefined) {
+      check(!pages && !snapshot && draft.revisions.some(r => r.revision === restore), "恢复的修订无效。");
+      draft = restoreDraftRevision(draft, restore, now);
+    } else if (snapshot) {
+      draft = appendDraftRevision(draft, pages, now);
+    } else if (pages) {
+      draft = applyDraftPages(draft, pages, now);
+    }
+    draft.updatedAt = now;
+    db.prepare(`UPDATE drafts SET title = ?, style = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
+      .run(draft.title, draft.style, JSON.stringify(draft.characters), now, userId, id);
+    if (pages || snapshot || restore !== undefined) writePages(draft);
+    return draft;
+  });
+}
+
+export function deleteDraft(userId: string, id: string) {
+  return getDatabase().prepare("DELETE FROM drafts WHERE user_id = ? AND id = ?").run(userId, id).changes > 0;
+}
+
+export async function createDraftFromBook(userId: string, bookId: string) {
+  check(validId(userId) && validId(bookId), "绘本标识无效。");
+  const row = getDatabase().prepare(`SELECT title, style, pages_snapshot, characters_snapshot
+    FROM books WHERE user_id = ? AND id = ?`).get(userId, bookId) as
+    { title: string; style: StoryDraft["style"]; pages_snapshot: string; characters_snapshot: string } | undefined;
+  if (!row) return null;
+  const pages: (PublishedBookPage & { imagePath?: string })[] = JSON.parse(row.pages_snapshot);
+  check(isSequentialBookPages(pages), "绘本页序无效。");
+  pages.sort((a, b) => a.page - b.page);
+  const draft = createDraftRecord({
+    title: row.title, style: row.style, coverText: pages[0].text, backText: pages[pages.length - 1].text,
+    innerTexts: pages.slice(1, -1).map(p => p.text),
+  });
+  const characters: PublishedBookCharacter[] = JSON.parse(row.characters_snapshot);
+  draft.characters = characters.map(c => ({
+    ...c, id: createWorkspaceId("char"), source: c.familyCharacterId ? "library" : "manual",
+  }));
+  validateCharacters(draft.characters);
+  for (const page of currentRevision(draft).pages) {
+    const source = pages[page.page];
+    page.text = source.text;
+    if (source.imagePath === undefined) continue;
+    const expected = `${userId}/${bookId}/${bookAssetName(page)}`;
+    check(source.imagePath === expected, "绘本插画路径无效。");
+    const image = await readMediaObject("books", expected);
+    check(image?.data.length, "原绘本插画缺失。");
+    page.imageUrl = `data:image/webp;base64,${image.data.toString("base64")}`;
+    page.imageStatus = "complete";
+  }
+  return withTransaction(() => insertDraft(userId, draft));
+}

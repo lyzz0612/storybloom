@@ -148,12 +148,18 @@ export function setUserDailyLimit(id: string, dailyLimit: number | null) {
 const USER_MEDIA_BUCKETS = [
   "story-archive",
   "growth-record-photos",
+  "inspiration-photos",
+  "books",
   "family-photos",
   "family-voice-samples",
 ] as const;
 
 /** Tables that carry a `user_id` column without a cascading foreign key. */
 const USER_SCOPED_TABLES = [
+  "books",
+  "drafts",
+  "story_texts",
+  "inspirations",
   "story_assets_via_stories",
   "stories",
   "child_profiles",

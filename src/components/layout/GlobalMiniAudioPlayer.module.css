@@ -578,7 +578,7 @@
   }
 }
 
-@media (hover: hover) {
+@media (width >= 1024px) {
   .primaryBtn:hover:not(:disabled) {
     background: var(--accent-dark);
     transform: scale(1.03);
@@ -611,7 +611,7 @@
   }
 }
 
-@media (max-width: 680px) {
+@media (width < 1024px) {
   .dockWrap {
     left: 12px;
     right: 12px;
@@ -620,21 +620,19 @@
     width: auto;
   }
 
-  :global(body:has(.family-platform-nav)) .dockWrap {
-    bottom: calc(86px + env(safe-area-inset-bottom));
-  }
-
   .bubbleWrap {
     right: max(14px, env(safe-area-inset-right));
     bottom: max(18px, env(safe-area-inset-bottom));
   }
 
-  :global(body:has(.family-platform-nav)) .bubbleWrap {
-    bottom: calc(88px + env(safe-area-inset-bottom));
-  }
 }
 
-@media (max-width: 479px) {
+:global(html[data-shell="mobile"] body:has([data-workspace])) .dockWrap,
+:global(html[data-shell="mobile"] body:has([data-workspace])) .bubbleWrap {
+  bottom: calc(var(--sb-tab-height) + 12px);
+}
+
+@media (width < 1024px) {
   .prevBtn,
   .desktopOnlyClose,
   .mobileHideNextWhenIdle {

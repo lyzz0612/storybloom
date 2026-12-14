@@ -1,5 +1,5 @@
 const DEFAULT_RETURN_TO = "/";
-export const ACCOUNT_PASSWORD_PATH = "/user/settings#account-password";
+export const ACCOUNT_PASSWORD_PATH = "/me/settings#account-password";
 const LOCAL_ORIGIN = "https://storybloom.local";
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
@@ -35,4 +35,3 @@ export function buildLoginPath(returnTo: string) {
   const params = new URLSearchParams({ next: sanitizeReturnTo(returnTo) });
   return `/login?${params.toString()}`;
 }
-

@@ -1,7 +1,0 @@
-"use client";
-import { useAccountSync } from "@/components/sync/AccountSyncProvider";
-import GrowthJournal from "./GrowthJournal";
-export default function UnifiedGrowthLibrary() {
-  const sync = useAccountSync();
-  return <main><GrowthJournal records={sync.growth} loading={sync.loading} /></main>;
-}

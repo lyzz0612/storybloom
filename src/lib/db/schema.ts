@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -10,6 +10,13 @@ export const SCHEMA_VERSION = 5;
  *   readable and testable without a database round trip.
  */
 export const SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS ai_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL, model TEXT NOT NULL, mode TEXT NOT NULL,
+    created_at TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+    messages TEXT NOT NULL, output TEXT NOT NULL, error TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS ai_audit_recent ON ai_audit(category, id DESC)`,
   `CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -210,8 +217,43 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     is_secret INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
-  // v5: frozen picture books published from a draft. Pages and characters are
-  // stored as snapshots: no draft id column, so later draft edits never leak in.
+  `CREATE TABLE IF NOT EXISTS inspirations (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+    child_name TEXT NOT NULL, child_key TEXT NOT NULL, occurred_on TEXT NOT NULL,
+    statement TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', facts TEXT NOT NULL DEFAULT '',
+    allowed_imaginations TEXT NOT NULL DEFAULT '', reading_stage TEXT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS inspirations_date ON inspirations(user_id, occurred_on DESC)`,
+  `CREATE TABLE IF NOT EXISTS inspiration_photos (
+    id TEXT PRIMARY KEY, inspiration_id TEXT NOT NULL REFERENCES inspirations(id) ON DELETE CASCADE,
+    rel_path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, position INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS inspiration_photo_order ON inspiration_photos(inspiration_id, position)`,
+  `CREATE TABLE IF NOT EXISTS story_texts (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL,
+    source TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS story_texts_updated ON story_texts(user_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS drafts (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, story_id TEXT REFERENCES story_texts(id) ON DELETE SET NULL,
+    title TEXT NOT NULL, style TEXT NOT NULL, characters TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS drafts_story ON drafts(user_id, story_id)`,
+  `CREATE INDEX IF NOT EXISTS drafts_updated ON drafts(user_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS draft_pages (
+    draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE, page INTEGER NOT NULL,
+    id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, description TEXT NOT NULL,
+    image_url TEXT, image_status TEXT NOT NULL CHECK(image_status IN ('empty','pending','complete','failed')),
+    PRIMARY KEY(draft_id, page), UNIQUE(draft_id, id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS draft_revisions (
+    draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE, revision INTEGER NOT NULL,
+    created_at TEXT NOT NULL, page_count INTEGER NOT NULL, pages_snapshot TEXT NOT NULL,
+    PRIMARY KEY(draft_id, revision)
+  )`,
+  // Source is optional: the book owns its snapshot even after draft deletion.
   `CREATE TABLE IF NOT EXISTS books (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -232,6 +274,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
  * never changes an existing table).
  */
 export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; definition: string }> = [
+  { table: "books", column: "draft_id", definition: "TEXT REFERENCES drafts(id) ON DELETE SET NULL" },
+  { table: "books", column: "published_at", definition: "TEXT" },
   { table: "family_characters", column: "kind", definition: "TEXT NOT NULL DEFAULT 'person'" },
   { table: "family_characters", column: "source_crop", definition: "TEXT" },
   { table: "family_characters", column: "canonical_crop", definition: "TEXT" },

@@ -1,0 +1,51 @@
+.library, .form {
+  display: grid;
+  gap: var(--sb-space-5);
+  font-family: var(--sb-sans);
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--sb-space-5);
+}
+
+.grid :global(.family-card) {
+  border: 1px solid var(--sb-line);
+  border-radius: var(--sb-radius);
+  background: var(--sb-surface);
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+
+.grid :global(.family-photo) {
+  background: var(--sb-accent-soft);
+  height: auto;
+  aspect-ratio: 3/2;
+  color: var(--sb-accent);
+}
+
+.grid :global(.family-photo) img { position: absolute; inset: 0; }
+.grid :global(.family-card):nth-child(even) :global(.family-photo) {
+  background: var(--sb-sage-soft);
+  color: var(--sb-sage);
+}
+
+.monogram {
+  font: 600 3.5rem var(--sb-serif);
+  padding-bottom: var(--sb-space-3);
+}
+
+.grid :global(.family-photo-action) { width: var(--sb-touch); height: var(--sb-touch); }
+.grid :global(.family-card-body) h2 { font: 600 var(--sb-lg) var(--sb-serif); color: var(--sb-ink); }
+.grid :global(.family-description) { color: var(--sb-muted); min-height: 0; }
+.form :global(.family-fields) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.form :global(.family-fields) :global(.wide) { grid-column: 1 / -1; }
+.form :global(.family-upload) { background: var(--sb-paper); border-color: var(--sb-line); }
+.form :global(.family-fields) :is(input, select, textarea) {
+  background: var(--sb-surface);
+  border-color: var(--sb-line);
+  color: var(--sb-ink);
+  font-size: var(--sb-md);
+}

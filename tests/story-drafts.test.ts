@@ -30,11 +30,17 @@ describe("buildDraftPages", () => {
     expect(countInnerPages(pages)).toBe(3);
   });
 
-  it("derives an illustration hint for inner pages only", () => {
+  it("does not substitute story sentences for missing descriptions", () => {
     const pages = buildDraftPages({ innerTexts: ["小满系好了鞋带。第二句。"] });
 
-    expect(pages[1].description).toBe("小满系好了鞋带");
+    expect(pages[1].description).toBe("");
     expect(pages[0].description).toBe("");
+  });
+
+  it("preserves the supplied scene direction for every page in the first revision", () => {
+    const draft = createDraftRecord({ innerTexts: ["早晨。", "夜晚。"], descriptions: ["朝阳远景", "窗边特写"],
+      coverDescription: "一间木屋", backDescription: "熄灯后的天空" });
+    expect(currentRevision(draft).pages.map(p => p.description)).toEqual(["一间木屋", "朝阳远景", "窗边特写", "熄灯后的天空"]);
   });
 
   it("starts every page without an image", () => {

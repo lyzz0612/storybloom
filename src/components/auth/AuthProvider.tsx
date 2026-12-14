@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { setActiveRecordOwner } from "@/lib/sync/account-ownership";
+import { clearCreationTask, stageInspiration } from "@/features/create/session";
 
 /**
  * Signed-in state for the browser. The session itself is an httpOnly
@@ -87,7 +87,6 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       });
       const body = (await response.json()) as MeResponse;
       const next = body.user ? toSession(body.user) : null;
-      setActiveRecordOwner(next?.user.id || null);
       setSession(next);
       setQuota(body.quota);
       setError(null);
@@ -121,7 +120,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
-    setActiveRecordOwner(null);
+    clearCreationTask();
+    stageInspiration(null);
     setSession(null);
     setQuota(null);
   }, []);

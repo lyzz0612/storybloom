@@ -1,14 +1,14 @@
-# StoryBloom — AI 儿童绘本生成器
+# StoryBloom — 家庭绘本创作室
 
 > **让每个家庭都有一本会说话的专属故事书。**
 
-StoryBloom 是一个开源的中英双语儿童绘本站点：
+StoryBloom 是一个可自托管的家庭绘本应用。电脑和手机都使用「创作 / 灵感 / 我的」三个根标签；电脑用常驻侧栏，手机用固定底栏。
 
-- **绘本生成器**：输入孩子的名字、一件家庭小事或一个故事主题，AI 生成完整 8 页中英双语绘本，逐页配图，支持朗读、保存与视频输出。
-- **内置示例**：首页提供 3 本完整示例绘本（含朗读音频与多模型插图变体），不用登录就能翻开看效果。
+- **家庭创作**：可以先记录灵感，也可以直接写故事、继续制作草稿或从一本成品复制新草稿。发布后支持翻页、朗读、续读和导出。
+- **内置示例**：首页提供 3 本完整双语示例绘本和中文朗读，不用登录就能翻开看效果。
 - **礼物绘本**：3 本可直接阅读的精品礼物绘本（毕业纪念、六一、生日）。
 
-> 本仓库是自用裁剪版：上游的 386 本静态绘本馆（`public/library/`、`content-drafts/`、`src/lib/library/`）已整体移除，只保留 3 本示例与 3 本礼物绘本。需要完整馆藏请参考上游仓库。
+> 个人创作需要登录并联网。内容归属当前账号，服务端 SQLite 是唯一业务数据源；请同时备份数据库和本地媒体，不要把浏览器缓存当作备份。
 
 <p align="center">
   <a href="docs/assets/readme/story-video-demo.mp4">
@@ -20,45 +20,24 @@ StoryBloom 是一个开源的中英双语儿童绘本站点：
 
 ## 文档导航
 
-- [绘本生成器](#一绘本生成器) · [内置示例与礼物绘本](#二内置示例与礼物绘本) · [更多能力](#更多能力)
+- [开始创作](#开始创作) · [内容模型](docs/content-model.md) · [内置示例与礼物绘本](#内置示例与礼物绘本)
 - [使用入口与实现边界](#使用入口与实现边界) · [模型调用说明](#模型调用说明) · [快速启动](#快速启动)
-- [自托管部署](docs/self-host-deploy.md) · [核心生成流程](#核心生成流程)
+- [项目结构](#项目结构) · [核心生成流程](#核心生成流程)
 - [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [路线图](ROADMAP.md)
 - [自托管部署](docs/self-host-deploy.md) · [手机 Web App](docs/webapp.md)
 
-## 产品愿景
+## 开始创作
 
-StoryBloom 正从“一句话生成一本绘本”，逐步走向一个由孩子、家长与 AI 共同创造的长期故事世界。现在，它把孩子的兴趣、家人和日常想象变成可阅读、可朗读、可分享的专属绘本；未来，每一本故事可以在家长的选择和确认下，延续熟悉的角色、地点和共同阅读的记忆。
+创作中心 `/create` 只提供两个创建动作，另有「进行中的工作」方便继续编辑或恢复生成任务。
 
-这里的“陪伴”不是让 AI 替代家长，也不是让模型给孩子打分。AI 是家长的创作助手；未来的成长档案只记录作品、阅读、兴趣和家长主动填写的事实，不对孩子作心理、情绪、性格或能力诊断。详细阶段与产品边界见 [ROADMAP.md](ROADMAP.md)。
+| 入口 | 选择 |
+|---|---|
+| 创建故事 | 选择一条灵感作为本次生成的参考，或直接写作、粘贴正文 |
+| 创建草稿 | 选择故事生成分镜，或继续已有草稿，或从已发布绘本复制新草稿 |
 
-## 一、绘本生成器
+如果只是想记下孩子今天的小事，直接在「灵感」页记录即可。故事保存后不保留灵感关联。分镜确认后自动创建草稿，草稿里可以反复调整页面、画风与角色，单页插画失败可单独重试。发布生成私有快照，再改草稿不会影响已发布的绘本。详细规则见 [内容模型](docs/content-model.md)。
 
-> 入口：`/`（首页即生成器）
-
-把一句想法变成一本以孩子为主角的专属绘本。第一次独自骑车、和朋友分享玩具、睡前冒出的一个“为什么”，都可以成为故事的开头。
-
-**怎么用**
-
-1. 写下一件小事或一个故事想法，选择主角、年龄段、插画风格和语言。
-2. 生成 8 页故事文字；需要时先审阅大纲，确认后插画逐页生成。
-3. 亲子共读、朗读，保存在本机，或导出长图、图片 ZIP、公开阅读链接和竖屏视频。
-
-**能力一览**
-
-| 能力 | 说明 |
-|------|------|
-| 年龄分级 | 2–3 / 4–5 / 6–8 岁三档，分别控制句式长度、冲突强度和情绪节奏 |
-| 故事结构 | 固定 8 页 story beat 与镜头规划，每页推进情节并对应具体可视动作，而不是自由续写 |
-| 插画风格 | 水彩柔和、卡通活泼、童话梦境三种风格；逐页异步生成，单页失败可独立重试 |
-| 语言 | 中文为主 + 英文辅助、英文为主 + 中文辅助、纯中文、纯英文 |
-| 角色一致性 | Character Bible + 逐页出场角色 + 参考图，锁定脸型、发型、年龄、服装主色与画风 |
-| 家庭角色 | 上传家人照片生成统一绘本形象，在 `/family` 中复用；照片进入私有存储并移除 EXIF |
-| 成长时刻 | 记录家长确认的真实小事，可选“温暖纪实 / 温暖想象 / 童话延展”三种处理方式，同一时刻可生成多个版本 |
-| 输出 | 网页阅读、中英文朗读、PNG 长图、图片 ZIP、浏览器本地合成竖屏 MP4 |
-| 无 Key 兜底 | 不配置任何模型也能跑通：本地 fallback 故事、SVG 演示插图与系统朗读 |
-
-## 二、内置示例与礼物绘本
+## 内置示例与礼物绘本
 
 不配置任何模型也能先看完整成品。示例与礼物都是静态资源，不需要数据库。
 
@@ -74,16 +53,10 @@ StoryBloom 正从“一句话生成一本绘本”，逐步走向一个由孩子
 
 《把夏天装进口袋》（毕业纪念）、《今天，快乐最大》（六一）、《你是今天的小星星》（生日）：可在 `/gifts` 打开，支持翻页阅读与礼品文案。
 
-- 页面：`src/app/gifts/*`
+- 页面：`src/app/(bare)/gifts/*`
 - 素材：`public/gift-books/<slug>/`
 
 两者都不依赖模型服务，游客无需登录即可阅读。
-
-## 更多能力
-
-- 提供家庭角色库与最近作品。
-- 提供成长时刻与绘本版本管理；成长记录与现场照片保存在当前浏览器。
-- 提供手机 Web App 安装入口，以及精品绘本与立体翻页体验样板。
 
 ## 使用入口与实现边界
 
@@ -91,24 +64,20 @@ StoryBloom 正从“一句话生成一本绘本”，逐步走向一个由孩子
 
 | 入口 | 用途与边界 |
 |------|------------|
-| `/` | 绘本生成器；右侧展示 3 本示例绘本；支持异步文本任务恢复，以及按创作流程审阅大纲后生成插图 |
-| `/en` | 英文版首页；创建流程与中文版一致 |
+| `/`、`/en` | 中文与英文首页，提供示例阅读、礼物绘本和进入创作中心的入口 |
 | `/gifts` | 3 本礼物绘本展示与阅读入口 |
 | `/gifts/summer-pocket`、`/gifts/joy-day`、`/gifts/birthday-star` | 礼物绘本阅读页 |
-| `/family` | 登录后的家庭角色库；真人声音默认关闭 |
-| `/me/books`、`/me/growth` | 账号书架（存服务器，任何设备可见）与本浏览器的成长记录 |
+| `/create`、`/create/select/[kind]` | 创作中心、来源选择；可选灵感、故事、草稿或绘本 |
+| `/create/story/new`、`/create/story/[id]` | 新建、编辑故事和生成分镜 |
+| `/inspirations`、`/inspirations/new`、`/inspirations/[id]` | 灵感时间轴、新建和详情；桌面可在列表旁打开抽屉 |
+| `/me` | 个人中心：五个平级内容入口，另有设置 |
+| `/me/inspirations`、`/me/stories`、`/me/drafts`、`/me/books`、`/me/characters` | 我的灵感、我的故事、我的草稿、我的绘本、我的角色 |
+| `/drafts/[id]` | 分镜、页面、角色、预览，支持修订恢复与发布 |
+| `/books/[id]` | 阅读发布快照、朗读、续读、导出与复制编辑 |
+| `/me/settings` | 账号、密码、数据统计、导出、删除和退出登录 |
 | `/login` | 用户名 + 密码登录；账号由管理员在 `/admin` 创建，没有自助注册 |
 | `/admin` | 管理后台：建号、重置密码、停用、删除用户，模型接口与密钥配置 |
 | `/install` | 手机添加到主屏幕指引；Service Worker 仅生产模式注册，完整离线阅读尚未实现，见 [Web App 说明](docs/webapp.md) |
-
-## 工程亮点
-
-- **故事结构不是自由续写**：生成器使用年龄规则、固定 8 页 story beat 和镜头规划，要求每页推进情节并对应具体可视动作。
-- **角色一致性贯穿文本与图片**：家庭角色先生成统一绘本形象；每页只传入实际出场人物的私有参考图，并锁定脸型、发型、年龄、服装主色和视觉风格。
-- **图片生成与文本生成解耦**：`/api/generate` 支持创建异步文本任务并轮询恢复；需要大纲审阅的流程在确认后才逐页启动 `/api/illustration`。单页失败可独立重试，不会丢失整本书。
-- **音频按需请求**：示例绘本使用仓库中的静态 MP3；带旁白视频在用户点击后逐页请求 `/api/audio`，优先使用 Token Plan 百炼 TTS；普通生成预览使用浏览器 `SpeechSynthesis`。
-- **隐私默认收敛**：上传照片先在浏览器重编码并移除 EXIF；家庭照片存在服务器本地私有目录，只对本人可读。
-- **无 Key 也能本地体验**：文本、本地图像占位和浏览器朗读都有安全兜底，部署者可以按需接入自己的模型与基础设施。
 
 ## 开源说明
 
@@ -126,7 +95,7 @@ StoryBloom 以 MIT 许可证开放应用代码。仓库只保留公开的 AI 生
 
 - 文本模型：`src/lib/story-generator.ts`。通过部署者配置的 OpenAI 兼容端点调用文本模型；默认读取 `CPA_BASE_URL`、`CPA_API_KEY` 和 `STORY_TEXT_MODEL`。将 `STORY_TEXT_PROVIDER` 设为 `agnes` 时，故事文本和角色识别两个文本调用方统一改用 Agnes 官方端点 `https://apihub.agnes-ai.com/v1`；设为 `bailian` 时改用 Token Plan 百炼兼容端点 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`，密钥优先取 `BAILIAN_TOKEN_KEY`，也兼容已有的 `DASHSCOPE_TOKEN_KEY`，可用 `BAILIAN_TEXT_BASE_URL` 覆盖，默认模型为 `qwen3.6-flash`。Agnes 密钥取 `AGNES_API_KEY` 的第一把，模型仍由 `STORY_TEXT_MODEL`（或各调用方的专用变量如 `CHARACTER_VISION_MODEL`）指定，未设置时默认 `agnes-2.5-flash`。未配置或服务不可用时使用与用户主题一致的本地兜底故事。
 - 图片模型：`src/lib/image-generator.ts`。普通角色按 `IMAGE_PROVIDER_ORDER` 使用 AGNES、OpenAI 官方（`openai`）、Orbitix 中转（`orbitix`）、DashScope、Hugging Face，或配置为 GPT Image 时使用 CPA；Pollinations 和 Cloudflare 已退出提供商分配与回退。上传参考图、家庭角色卡通形象、故事统一设定稿及包含照片角色的正文页面均使用 `IMAGE_TO_IMAGE_PROVIDER_ORDER`。设定稿按配置顺序尝试可用提供商；正文页面按权重分配，失败时仅在配置的参考图提供商之间回退，不再固定走 CPA。CPA 的 Gemini 图片模型继续使用 `chat/completions`；`gpt-image-*` 带参考图时自动使用支持多图的 `images/edits`，无参考图时使用 `images/generations`。可通过 `CPA_IMAGE_SIZE` 设置 GPT Image 输出尺寸，默认 `1024x1024`。参考图提供商可选择 `agnes`、`cpa`、`openai`、`orbitix`。`AGNES_API_KEY` 可配置多个逗号分隔的 key：绘本页面按页号稳定轮转到各 key（第 1 页用第 1 把、第 2 页用第 2 把），且每把 key 独立限流，从而并行提速并让同一页重试保持同一条生成路径。图片请求按 provider 做限流等待，未配置且允许 demo 时使用本地 SVG 演示图。
-- 音频：示例绘本直接使用静态 MP3；普通生成预览使用浏览器内置 `SpeechSynthesis`；带旁白视频在用户点击后调用 `src/app/api/audio/route.ts`，配置 `BAILIAN_TOKEN_KEY` 时优先使用 Token Plan 百炼 TTS，失败后直接回退 Edge；未配置 Token Plan 时保留 Gemini 2.5 → Gemini 3.1 → Edge 路由。家庭真人声音默认关闭，启用后使用小米 MiMo 逐页生成视频旁白。
+- 音频：示例绘本直接使用静态 MP3；阅读器按页朗读和带旁白视频按需调用 `/api/audio`。配置 `BAILIAN_TOKEN_KEY` 时优先使用 Token Plan 百炼 TTS，失败后直接回退 Edge；未配置 Token Plan 时保留 Gemini 2.5 → Gemini 3.1 → Edge 路由。家庭真人声音默认关闭。
 
 `openai` 与 `orbitix` 使用独立配置，不共用 CPA 密钥；未配置密钥时自动跳过：
 
@@ -135,7 +104,7 @@ StoryBloom 以 MIT 许可证开放应用代码。仓库只保留公开的 AI 生
 | OpenAI 官方（`openai`） | `OPENAI_API_KEY` | `https://api.openai.com/v1` |
 | Orbitix 中转（`orbitix`） | `ORBITIX_API_KEY` | `https://new.orbitix.site/v1` |
 
-两者默认 `*_IMAGE_MODEL=gpt-image-2.5-flare`、`*_IMAGE_SIZE=1024x1024`，支持独立的 `*_IMAGE_REQUEST_DELAY_MS`、`*_IMAGE_RETRY_DELAY_MS`、`*_IMAGE_MAX_ATTEMPTS`、`*_IMAGE_TIMEOUT_MS`。无参考图时使用 `images/generations`，带参考图时使用 `images/edits`（官方使用 JSON `images`，中转使用多图表单 `image[]`）。完整示例见 [`.env.example`](.env.example)。上游冷却要求超过 30 秒时会结束当前提供商尝试并按配置回退，避免等待几十分钟直到 Vercel 函数超时。
+两者默认 `*_IMAGE_MODEL=gpt-image-2.5-flare`、`*_IMAGE_SIZE=1024x1024`，支持独立的 `*_IMAGE_REQUEST_DELAY_MS`、`*_IMAGE_RETRY_DELAY_MS`、`*_IMAGE_MAX_ATTEMPTS`、`*_IMAGE_TIMEOUT_MS`。无参考图时使用 `images/generations`，带参考图时使用 `images/edits`（官方使用 JSON `images`，中转使用多图表单 `image[]`）。完整示例见 [`.env.example`](.env.example)。上游冷却要求超过 30 秒时会结束当前提供商尝试并按配置回退。
 
 ## 技术栈
 
@@ -144,9 +113,10 @@ StoryBloom 以 MIT 许可证开放应用代码。仓库只保留公开的 AI 生
 | 框架 | Next.js 15 App Router + TypeScript |
 | 故事生成 | 部署者配置的 OpenAI 兼容端点，未配置或失败时使用本地 fallback |
 | 插图生成 | AGNES、OpenAI、Orbitix、DashScope、Hugging Face、CPA；照片角色及设定稿按 `IMAGE_TO_IMAGE_PROVIDER_ORDER` 配置 |
-| 网页朗读 | 示例绘本使用静态 MP3；生成结果使用浏览器 SpeechSynthesis |
+| 网页朗读 | 示例绘本使用静态 MP3；已发布绘本按页请求 `/api/audio` |
 | 视频旁白音频 | Token Plan 百炼 TTS（失败直达 Edge）；未配置时 Gemini 2.5 → Gemini 3.1 → Edge；家庭真人声音默认关闭，启用后使用小米 MiMo |
-| 导出 | Browser Canvas 长图、图片 ZIP |
+| 导出 | 绘本 ZIP、PDF、账号数据 ZIP |
+| 存储 | SQLite + 服务端本地媒体目录 |
 | 绘本视频 | Remotion Web Renderer + WebCodecs，浏览器本地输出 MP4 |
 | 限流 | 进程内窗口（单副本） |
 
@@ -156,40 +126,39 @@ StoryBloom 以 MIT 许可证开放应用代码。仓库只保留公开的 AI 生
 storybloom/
 ├── src/
 │   ├── app/
-│   │   ├── page.tsx                         # 首页：绘本生成器 + 3 本示例
-│   │   ├── en/                              # 英文版首页
-│   │   ├── me/                              # 账号绘本、成长记录与设置
-│   │   ├── gifts/                           # 3 本礼物绘本与阅读页
-│   │   ├── install/page.tsx                 # 手机 Web App 安装指引
-│   │   ├── family/page.tsx                  # 家庭角色库
-│   │   ├── s/[shareId]/page.tsx             # 用户绘本公开阅读页
-│   │   └── api/
-│   │       ├── generate/route.ts            # 文本生成、配额与故事缓存
-│   │       ├── illustration/route.ts        # 逐页插图任务与轮询
-│   │       ├── audio/route.ts               # 视频旁白音频
-│   │       └── character-recognition/route.ts
-│   ├── components/
-│   │   ├── book/                            # 表单、生成预览与朗读
-│   │   ├── family/FamilyLibrary.tsx
-│   │   ├── library/                         # 全屏翻页阅读器与连播控件
-│   │   ├── gifts/                           # 礼物绘本阅读与礼物位
-│   │   └── video/                           # 视频配置与 Remotion Composition
+│   │   ├── (bare)/                          # 公共首页、礼物、登录、安装、隐私说明
+│   │   ├── (app)/                           # 登录后的工作区，路由组名不进入 URL
+│   │   │   ├── create/                      # 创作中心、来源选择、故事工作区
+│   │   │   ├── inspirations/                # 灵感时间轴与详情
+│   │   │   ├── me/                          # 五个个人内容列表和设置
+│   │   │   ├── drafts/[id]/                 # 草稿制作
+│   │   │   └── books/[id]/                  # 阅读器
+│   │   ├── admin/                           # 独立的管理后台
+│   │   └── api/                             # 账号、内容、生成、阅读与媒体接口
+│   ├── shell/                               # 根导航与桌面、手机外壳
+│   ├── ui/                                  # 设计令牌和通用控件
+│   ├── features/                            # 创作、灵感、个人列表、草稿与阅读器
+│   ├── components/                          # 首页、登录、角色、礼物、视频等组件
 │   ├── lib/
+│   │   ├── db/                              # SQLite 初始化、表结构与键值存储
+│   │   ├── media/                           # 私有媒体读写
+│   │   ├── inspirations/                    # 灵感记录与照片
+│   │   ├── stories/                         # 故事正文
+│   │   ├── drafts/                          # 分镜、修订、页面和角色
+│   │   ├── books/                           # 发布快照与导出
 │   │   ├── story-generator.ts               # 年龄规则、8 页结构与 Character Bible
 │   │   ├── image-generator.ts               # 多 Provider 插图与参考图生成
 │   │   ├── story-visual-bible.ts            # 画风锁与调色板锁
 │   │   ├── sample-books.ts                  # 3 本示例绘本（正文、插图、音频）
 │   │   ├── storage.ts                       # 故事缓存、临时参考图与生成配额
-│   │   ├── client-history.ts                # 浏览器最近作品
 │   │   ├── narration-audio-server.ts        # 百炼/Gemini/Edge TTS 路由与私有音频缓存
-│   │   ├── render-story-video.tsx           # 浏览器视频渲染与编码回退
-│   │   └── reader/                          # 翻页、连播与音频状态机
+│   │   └── render-story-video.tsx           # 浏览器视频渲染与编码回退
 │   └── types/index.ts
 ├── docs/                                     # 部署、Web App 与内容说明
 ├── public/characters/                        # 6 张角色画风锚点
 ├── public/sample-books/                      # 3 本示例：插图、音频、占位图
 ├── public/gift-books/                        # 3 本礼物绘本素材
-├── scripts/                                  # 生产检查、示例音频、兑换码
+├── scripts/                                  # 开发工具与示例音频脚本
 ├── tests/
 ├── ROADMAP.md
 ├── .env.example
@@ -198,19 +167,18 @@ storybloom/
 
 ## 快速启动
 
-准备 Node.js 20 或更新版本和 pnpm，在仓库根目录执行（依赖锁文件为 `pnpm-lock.yaml`）：
+建议使用 Node.js 24 和 pnpm，在仓库根目录执行（依赖锁文件为 `pnpm-lock.yaml`）：
 
 ```bash
 pnpm install
 cp .env.example .env.local
+# 先填写管理员口令、Cookie 签名密钥及模型密钥加密主密钥
 pnpm dev
 ```
 
 访问 `http://localhost:3000`。
 
-本地不配置 API key 也能跑通基础流程：首页 3 本示例与 3 本礼物绘本可以直接阅读；生成的文本会使用与主题相关的本地 fallback，插图在没有可用提供商时使用 demo SVG，朗读使用当前设备的系统语音。要看真实文本或图片，需要配置相应 provider key。带旁白视频使用独立的 `BAILIAN_TOKEN_KEY`；家庭角色旁白使用独立的服务端 `MIMO_API_KEY`。
-
-无 Key 不等于完全离线：本地图像和 Edge TTS 等仍可能需要网络，真实 AI 插图需要可用的图片服务。本地开发需要先在 `/admin` 建一个账号（`ADMIN_PASSWORD` 等见 `.env.example`），登录后才能生成；不配文本模型时可设 `STORY_TEXT_PROVIDER=mock` 使用离线示例故事。完整变量说明见 [.env.example](.env.example)，仅在本机 `.env.local` 中填写凭据。
+示例与礼物绘本无需模型凭据。首次创作前先访问 `/admin` 新建账号，在 `/login` 登录。不配置文本模型时可用 `STORY_TEXT_PROVIDER=mock` 验证故事流程；真实生成与朗读需要相应服务。开发环境配置见 [.env.example](.env.example)，凭据写入本机 `.env.local`，不要提交。
 
 ### 常用开发命令
 
@@ -224,7 +192,7 @@ pnpm dev
 
 ### 生产部署
 
-自托管形态是**一个 Docker 容器 + 一个数据目录**（SQLite + 本地媒体），不使用 Redis 或外部对象存储。完整步骤见 [自托管部署说明](docs/self-host-deploy.md)，最短路径：
+自托管形态是**一个 Docker 容器 + 一个数据目录**（SQLite + 本地媒体），不使用 Redis 或外部对象存储。先按 [自托管部署说明](docs/self-host-deploy.md) 在 Compose 同目录的 `.env` 设置 `ADMIN_PASSWORD`、`ADMIN_COOKIE_SECRET`、`STORYBLOOM_MASTER_KEY` 和正式域名 `NEXT_PUBLIC_APP_URL`，单独备份加密主密钥，再执行：
 
 ```bash
 mkdir -p data && sudo chown -R 1001:1001 data
@@ -238,7 +206,7 @@ curl -fsS localhost:3000/api/health
 
 ## 绘本朗读音频
 
-示例绘本直接使用仓库中的静态中文 MP3，不请求 TTS。新生成的绘本也不会自动请求云端 TTS：普通生成预览中的中文、英文或双语朗读继续调用当前浏览器/操作系统提供的语音；全屏翻页阅读会预取下一页音频、高亮当前文字并在读完后自动翻页。
+示例绘本使用静态中文 MP3，不请求 TTS。已发布绘本在用户开启朗读后按页请求 `/api/audio`，翻页后切换朗读内容，关闭朗读仍可手动翻页。
 
 带旁白视频需要可解码的真实音频文件，因此仍会逐页调用 `/api/audio`；选择“无旁白”不会调用 TTS。接口要求登录，只允许已配置的模型与音色，并按客户端 IP 限制请求频率。
 
@@ -262,66 +230,42 @@ npm run audio:generate-featured -- --force
 
 ## 家庭角色库
 
-已登录用户可在 `/family` 建立可复用的家庭角色。参考照片保存在服务器的 `data/media/family-photos/<用户>/<角色>/`，只对本人可读；CPA Nano Banana 会先将照片转换为统一绘本形象（每个角色最多 5 次）。上传前必须明确勾选本人或监护人授权，浏览器会缩放、转成 WebP 并移除 EXIF。
+已登录用户可在 `/me/characters` 建立可复用的家庭角色。参考照片保存在服务器的 `data/media/family-photos/<用户>/<角色>/`，只对本人可读；可选择将照片转换为统一绘本形象（每个角色最多 5 次）。上传前必须明确勾选本人或监护人授权，浏览器会缩放、转成 WebP 并移除 EXIF。
 
-声音复刻默认关闭。开启后可录制 10–60 秒的单声道 16 位 WAV，确认小米 MiMo 授权后录音存到 `data/media/family-voice-samples/`，服务端校验容器、采样率、时长并保存样本指纹；该角色作为主角的绘本视频会逐页使用此录音。删除声音或角色会同时删除录音文件。
+声音复刻默认关闭。开启后可录制 10–60 秒的单声道 16 位 WAV，确认小米 MiMo 授权后录音存到 `data/media/family-voice-samples/`，服务端校验容器、采样率、时长并保存样本指纹。制作视频时可使用已授权的家庭声音。删除声音或角色会同时删除录音文件。
 
 ```bash
 NEXT_PUBLIC_FAMILY_VOICE_CLONING_ENABLED=1
 MIMO_API_KEY=...        # 也可在 /admin 的「模型配置」里填写
 FAMILY_VOICE_ENROLLMENT_RATE_LIMIT_PER_HOUR=12
 ```
-## 本地成长时刻与绘本版本
-
-本地成长档案已将家长确认的真实时刻、备注和现场照片保存为 `GrowthMoment`，把每次 AI 绘本结果保存为独立 `StorybookVersion`。同一个时刻可以从时间轴再次发起创作，复用只读事实与现场照片，并为新版本单独选择阅读阶段、故事处理方式、插画风格和角色引用；生成任务恢复后仍会幂等归属原 Moment。同一个时刻的版本可分别切换或删除，也可单独清除现场照片；删除最后一个版本不会删除真实时刻。现场照片在浏览器重编码为 WebP 后记录 MIME、压缩后字节数和 SHA-256，同一 Moment 内按实际内容去重；界面使用当前站点的 `navigator.storage.estimate()` 显示容量快照和预警，不申请 persistent storage 权限。成长书架提供浏览器端 ZIP 导出、保存字段与用途说明、保留期限偏好及到期预览；保留期限不会自动删除内容，删除到期时刻或全部本机档案都需要家长再次确认。
-
-成长档案目前保存在当前浏览器（IndexedDB），不上传到服务器；换浏览器或清理站点数据会丢失，请用成长书架的 ZIP 导出备份。数据边界见 [docs/growth-moments-v1.md](docs/growth-moments-v1.md)。
 
 ## 核心生成流程
 
-```text
-用户提交表单
-     │
-     ▼
-POST /api/generate
-     │
-     ├─ 校验登录、参数与当前用户的每日额度
-     ├─ 异步模式返回 taskId / storyId，前端轮询文本任务并支持刷新恢复
-     ├─ 文本模型或本地 fallback → 生成并缓存 8 页故事 JSON
-     └─ 需要大纲审阅时，等待用户确认后进入插图阶段
-          │
-          ▼
-BookPreview 逐页启动插图
-          │
-          ├─ POST /api/illustration → 202 Accepted
-          │        └─ 默认由 Next.js after() 后台调用图片 Provider
-          └─ GET /api/illustration → 轮询单页状态；全部完成后 POST /api/stories 存入账号书架
-                   │
-                   ▼
-             完整阅读与导出
-                   ├─ 浏览器 SpeechSynthesis → 普通生成预览朗读
-                   ├─ Canvas / ZIP → 分享长图与逐页图片
-                   └─ POST /api/audio + Remotion Web Renderer
-                        → 带旁白或无旁白的竖屏视频
-```
+| 操作 | 接口与保存时机 |
+|---|---|
+| 记录灵感 | `/api/inspirations` 独立保存生活记录和现场照片 |
+| 写故事 | 可选用 `/api/generate` 请求文本任务；自己写的或生成的正文均通过 `/api/story-texts` 保存 |
+| 生成分镜 | `/api/story-texts/[id]/board` 对故事分页，确认前不创建草稿；确认后用 `/api/drafts` 创建或取回该故事已有的草稿 |
+| 调整草稿 | `/api/draft-illustration` 逐页生成插图，`/api/drafts/[id]` 保存页面与修订；`/api/drafts/from-book` 从成品创建新草稿 |
+| 发布与阅读 | `/api/drafts/[id]/publish` 写入快照；`/api/books` 只列已发布成品，`/api/reading-progress` 记录阅读位置 |
 
 ## 绘本视频
 
-绘本视频功能在用户自己的绘本插图全部完成后启用。渲染代码在点击按钮后才会加载，不会改变现有故事生成、朗读或 PNG 分享流程。
+绘本视频功能按配置显示在已发布绘本的阅读器内，展开后才加载制作面板。
 
 - 默认输出 720 × 1280、24 FPS 的 H.264 MP4；浏览器不支持 MP4 编码时会尝试 WebM。
-- 中文、英文和双语模式会逐页调用现有 `/api/audio`，无旁白模式不会调用 TTS。
+- 带旁白模式逐页调用 `/api/audio`，无旁白模式不会调用 TTS。
 - 推荐使用最新版 Chrome。是否可输出 MP4 取决于浏览器、系统和实际可用编码器；渲染器会按 H.264 硬件、H.264 软件、VP8/WebM 的顺序回退。
 - 可用 `NEXT_PUBLIC_STORY_VIDEO_ENABLED=0` 随时关闭入口，不影响其他功能。
 - Remotion 有独立许可条款和使用要求；正式启用前请核对官方文档，并按适用范围配置 `NEXT_PUBLIC_REMOTION_LICENSE_KEY`。
-- 用户生成绘本可通过 `/api/share` 创建持久公开阅读链接，并使用本地保存的一次性 `deleteToken` 删除。
 
 当前 Remotion 及全部 `@remotion/*` 依赖使用完全一致的固定版本。升级时应整组升级，并重新验证目标浏览器的实际编码能力。
 
 ## 下一阶段
 
-- **近期**：自助 PDF / 家庭打印版、亲子共读小问题、结构化 Character Bible 和独立安全检查。
-- **继续完善**：阅读进度、收藏与成长档案的跨设备体验，以及无绘本时刻、多版本档案的云端同步；完成手机 Web App 的真机验收。
+- **近期**：家庭打印版排版、亲子共读小问题、结构化 Character Bible 和独立安全检查。
+- **继续完善**：跨设备体验与手机 Web App 真机验收。
 - **长期**：让熟悉的角色、地点和故事线跨多本绘本延续，并支持安全、有限的共同创作选择。
 
 完整路线、验收边界和儿童隐私原则见 [ROADMAP.md](ROADMAP.md) 与 [docs/feature-roadmap-tasks.md](docs/feature-roadmap-tasks.md)。

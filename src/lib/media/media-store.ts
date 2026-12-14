@@ -19,6 +19,7 @@ export type MediaBucket =
   | "books"
   | "story-archive"
   | "growth-record-photos"
+  | "inspiration-photos"
   | "family-photos"
   | "family-voice-samples"
   | "story-audio";

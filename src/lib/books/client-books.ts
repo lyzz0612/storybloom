@@ -1,21 +1,9 @@
-/**
- * Browser-side access to published books. Drafts stay on the device; publishing
- * is the explicit moment they leave it, so every failure is reported instead of
- * silently keeping a local-only copy.
- */
-import { createWorkspaceId } from "@/lib/workspace-db";
+import { drafts } from "@/lib/client-content";
 import {
-  currentRevision,
-  createDraft,
-  saveDraftCharacters,
-  saveDraftPages,
-  saveDraftStyle,
   type DraftPage,
   type StoryDraft,
 } from "@/lib/story-drafts";
-import type { DraftCharacter } from "@/lib/draft-characters";
 import {
-  bookToDraftSeed,
   countBookInnerPages,
   type PublishedBook,
   type PublishedBookCharacter,
@@ -144,34 +132,6 @@ export async function publishDraft(input: {
   }
 }
 
-/**
- * Opening a published book to edit it creates a new local draft. The book
- * itself is never mutated: its text, cast, style and existing illustrations are
- * copied into a draft that can be changed and published again.
- */
 export async function createDraftFromBook(book: PublishedBook) {
-  const seed = bookToDraftSeed(book);
-  const draft = await createDraft({
-    title: seed.title,
-    innerTexts: seed.innerTexts,
-    coverText: seed.coverText,
-    backText: seed.backText,
-  });
-
-  const pages = currentRevision(draft).pages.map((page) => {
-    const imageUrl = seed.imagesByPage[page.page];
-    return imageUrl
-      ? { ...page, imageUrl, imageStatus: "complete" as const }
-      : page;
-  });
-  let next = (await saveDraftPages(draft.id, pages)) ?? draft;
-
-  const characters: DraftCharacter[] = seed.characters.map((character) => ({
-    ...character,
-    id: createWorkspaceId("char"),
-    source: character.familyCharacterId ? "library" : "story",
-  }));
-  next = (await saveDraftCharacters(draft.id, characters)) ?? next;
-  next = (await saveDraftStyle(draft.id, seed.style)) ?? next;
-  return next;
+  return drafts.fromBook(book.id);
 }

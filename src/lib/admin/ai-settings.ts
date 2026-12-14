@@ -1,10 +1,12 @@
 import "server-only";
 
 import { getDatabase, nowIso } from "@/lib/db/sqlite";
+import { JsonChatError, probeJsonCapabilities, type JsonCapabilities } from "@/lib/ai/json-chat";
 import {
   SettingsError,
   decryptSecret,
   encryptSecret,
+  isMasterKeyConfigured,
   overlayEnv,
 } from "@/lib/admin/app-settings";
 
@@ -86,7 +88,8 @@ function huggingfaceEndpoint(baseUrl: string) {
 /* ── env fallbacks, so existing deployments keep working unchanged ───────── */
 
 function textEnvFallback(): AiConnectionValues & { format: AiFormat } {
-  const provider = (process.env.STORY_TEXT_PROVIDER || "cpa").trim().toLowerCase();
+  const provider = (process.env.STORY_TEXT_PROVIDER || process.env.TEXT_MODEL_PROVIDER || "cpa").trim().toLowerCase();
+  if (provider === "mock") return { baseUrl: "", apiKey: "", model: "", format: "openai-chat" };
   if (provider === "agnes") {
     return {
       baseUrl: DEFAULT_AGNES_BASE_URL,
@@ -100,7 +103,7 @@ function textEnvFallback(): AiConnectionValues & { format: AiFormat } {
       baseUrl:
         trimUrl(process.env.BAILIAN_TEXT_BASE_URL) || DEFAULT_BAILIAN_BASE_URL,
       apiKey:
-        process.env.BAILIAN_TOKEN_KEY?.trim() || firstKey(process.env.DASHSCOPE_API_KEY),
+        process.env.BAILIAN_TOKEN_KEY?.trim() || process.env.DASHSCOPE_TOKEN_KEY?.trim() || firstKey(process.env.DASHSCOPE_API_KEY),
       model: process.env.STORY_TEXT_MODEL?.trim() || DEFAULT_BAILIAN_TEXT_MODEL,
       format: "openai-chat",
     };
@@ -203,7 +206,7 @@ const CAPABILITIES: readonly CapabilityDefinition[] = [
   {
     id: "text",
     label: "文本生成",
-    hint: "写故事、确认事实与识别照片。兼容 /chat/completions 的服务都填在这里。",
+    hint: "写故事、生成分镜与识别照片。保存前会向兼容 /chat/completions 的服务发送测试请求，可能产生少量费用。",
     prefix: "AI_TEXT",
     formats: ["openai-chat"],
     defaultFormat: "openai-chat",
@@ -294,8 +297,24 @@ export type AiConnectionView = {
   model: string;
   source: "admin" | "env" | "unset";
   decryptFailed?: boolean;
+  capabilities?: JsonCapabilities;
   updatedAt?: string;
 };
+
+const TEXT_CAPABILITIES = "AI_TEXT_JSON_CAPABILITIES";
+
+function readCapabilities(row?: SettingRow): JsonCapabilities | undefined {
+  if (!row) return;
+  try {
+    const { structured, jsonMode, checkedAt } = JSON.parse(row.value);
+    if (typeof structured === "boolean" && typeof jsonMode === "boolean" &&
+        typeof checkedAt === "string" && Number.isFinite(Date.parse(checkedAt))) {
+      return { structured, jsonMode, checkedAt };
+    }
+  } catch {
+    // An unreadable probe record is not evidence of format support.
+  }
+}
 
 function readRows() {
   return getDatabase().prepare("SELECT * FROM app_settings").all() as SettingRow[];
@@ -341,6 +360,7 @@ export function listAiConnections(): AiConnectionView[] {
         model: stored.model,
         source: "admin" as const,
         decryptFailed: stored.decryptFailed,
+        capabilities: def.id === "text" && !stored.decryptFailed ? readCapabilities(rows.get(TEXT_CAPABILITIES)) : undefined,
         updatedAt: stored.updatedAt,
       };
     }
@@ -366,6 +386,7 @@ export type AiConnectionInput = {
   apiKey?: unknown;
   model?: unknown;
   format?: unknown;
+  reset?: unknown;
 };
 
 function asText(value: unknown, label: string) {
@@ -396,7 +417,7 @@ export function applyAiConnections(force = false) {
   }
 }
 
-export function saveAiConnection(input: AiConnectionInput): AiConnectionView[] {
+function prepareConnection(input: AiConnectionInput) {
   const capability = String(input.capability || "") as AiCapability;
   const def = DEFINITIONS.get(capability);
   if (!def) throw new SettingsError("未知的配置项。");
@@ -411,6 +432,13 @@ export function saveAiConnection(input: AiConnectionInput): AiConnectionView[] {
   if (baseUrl && !/^https?:\/\//i.test(baseUrl)) {
     throw new SettingsError("接口地址需要以 http:// 或 https:// 开头。");
   }
+  return { def, format, baseUrl, apiKey, model };
+}
+
+function storeConnection(
+  { def, format, baseUrl, apiKey, model }: ReturnType<typeof prepareConnection>,
+  capabilities?: JsonCapabilities,
+): AiConnectionView[] {
 
   const db = getDatabase();
   const now = nowIso();
@@ -426,14 +454,71 @@ export function saveAiConnection(input: AiConnectionInput): AiConnectionView[] {
     [`${def.prefix}_FORMAT`, format, false],
   ];
   if (apiKey) entries.push([`${def.prefix}_API_KEY`, encryptSecret(apiKey), true]);
+  if (capabilities) entries.push([TEXT_CAPABILITIES, JSON.stringify(capabilities), false]);
 
   db.transaction(() => {
     for (const [key, value, secret] of entries) {
       upsert.run(key, value, secret ? 1 : 0, now);
     }
     if (!apiKey) remove.run(`${def.prefix}_API_KEY`);
+    if (def.id === "text" && !capabilities) remove.run(TEXT_CAPABILITIES);
   })();
 
   applyAiConnections(true);
   return listAiConnections();
+}
+
+export function saveAiConnection(input: AiConnectionInput): AiConnectionView[] {
+  return storeConnection(prepareConnection(input));
+}
+
+function isTextUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+export function hasStoredTextConnection() {
+  return Boolean(getDatabase().prepare(`SELECT 1 FROM app_settings WHERE key IN (
+    'AI_TEXT_BASE_URL','AI_TEXT_API_KEY','AI_TEXT_MODEL','AI_TEXT_FORMAT') LIMIT 1`).get());
+}
+
+export function getTextConnection(): AiConnectionValues & { capabilities?: JsonCapabilities } {
+  const rows = new Map(readRows().map(row => [row.key, row]));
+  const stored = readStored(DEFINITIONS.get("text")!, rows);
+  if (stored?.decryptFailed) throw new JsonChatError("文本模型密钥无法解密，请联系管理员重新配置。", 503);
+  const { baseUrl, apiKey, model } = stored ?? textEnvFallback();
+  if (!isTextUrl(baseUrl) || !apiKey || !model || model.toLowerCase() === "mock") {
+    throw new JsonChatError("未配置可用的文本模型，请联系管理员。", 503);
+  }
+  return { baseUrl: trimUrl(baseUrl), apiKey, model, capabilities: stored ? readCapabilities(rows.get(TEXT_CAPABILITIES)) : undefined };
+}
+
+export async function probeAndSaveAiConnection(input: AiConnectionInput): Promise<AiConnectionView[]> {
+  if (input.reset === true) {
+    if (input.capability !== "text") throw new SettingsError("仅文本配置支持恢复默认值。");
+    getDatabase().prepare(`DELETE FROM app_settings WHERE key IN (
+      'AI_TEXT_BASE_URL','AI_TEXT_API_KEY','AI_TEXT_MODEL','AI_TEXT_FORMAT',?)`).run(TEXT_CAPABILITIES);
+    applyAiConnections(true);
+    return listAiConnections();
+  }
+  const candidate = prepareConnection(input);
+  if (candidate.def.id !== "text") return storeConnection(candidate);
+  if (!isTextUrl(candidate.baseUrl) || !candidate.apiKey || !asText(input.model, "模型名") || candidate.model.toLowerCase() === "mock") {
+    throw new SettingsError("请填写有效文本接口地址、API Key 和真实模型名。接口地址不能包含账号、查询参数或片段。");
+  }
+  if (!isMasterKeyConfigured()) throw new SettingsError("未设置 STORYBLOOM_MASTER_KEY，无法保存密钥。", 503);
+  candidate.baseUrl = trimUrl(candidate.baseUrl);
+  const { baseUrl, apiKey, model } = candidate;
+  let capabilities: JsonCapabilities;
+  try {
+    capabilities = await probeJsonCapabilities({ baseUrl, apiKey, model });
+  } catch (error) {
+    if (error instanceof JsonChatError) throw error;
+    throw new JsonChatError("文本模型探测失败，请检查接口地址与模型配置。", 502);
+  }
+  return storeConnection(candidate, capabilities);
 }

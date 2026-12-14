@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { JsonChatError } from "@/lib/ai/json-chat";
 import { ADMIN_NO_STORE, adminErrorResponse, requireAdmin } from "@/lib/admin/admin-session";
 import {
   SettingsError,
@@ -8,7 +9,7 @@ import {
 import {
   applyAiConnections,
   listAiConnections,
-  saveAiConnection,
+  probeAndSaveAiConnection,
   type AiConnectionInput,
 } from "@/lib/admin/ai-settings";
 
@@ -43,10 +44,10 @@ export async function PUT(request: Request) {
     if (!body || typeof body !== "object") {
       throw new SettingsError("缺少配置内容。");
     }
-    saveAiConnection(body);
+    await probeAndSaveAiConnection(body);
     return connectionsResponse();
   } catch (error) {
-    if (error instanceof SettingsError) {
+    if (error instanceof SettingsError || error instanceof JsonChatError) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status, headers: ADMIN_NO_STORE },

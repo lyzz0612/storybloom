@@ -1,0 +1,42 @@
+/* Only expose namespaced values here. Public pages and /admin keep their own styles. */
+:root {
+  --sb-ink: #202f3a;
+  --sb-muted: #656963;
+  --sb-paper: #faf7ef;
+  --sb-surface: #fffefa;
+  --sb-navy: #192936;
+  --sb-line: #ded9cd;
+  --sb-accent: #ad4326;
+  --sb-accent-hover: #90351c;
+  --sb-accent-soft: #f9e8dc;
+  --sb-sage: #42624f;
+  --sb-sage-soft: #e7eee5;
+  --sb-danger: #9d302c;
+  --sb-serif: Georgia, "Source Han Serif SC", "Songti SC", SimSun, serif;
+  --sb-sans: "PingFang SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  --sb-sm: .875rem;
+  --sb-md: 1rem;
+  --sb-lg: 1.25rem;
+  --sb-xl: clamp(1.625rem, 1.25rem + 1.2vw, 2.25rem);
+  --sb-space-1: .25rem;
+  --sb-space-2: .5rem;
+  --sb-space-3: .75rem;
+  --sb-space-4: 1rem;
+  --sb-space-5: 1.25rem;
+  --sb-space-6: 1.5rem;
+  --sb-space-7: 1.75rem;
+  --sb-space-8: 2rem;
+  --sb-radius: 12px;
+  --sb-radius-sm: 8px;
+  --sb-shadow: 0 2px 5px rgb(54 42 22 / 5%), 0 14px 32px rgb(54 42 22 / 7%);
+  --sb-motion: 160ms;
+  --sb-focus: 2px solid var(--sb-accent);
+  --sb-touch: 44px;
+  --sb-safe-top: env(safe-area-inset-top, 0px);
+  --sb-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --sb-tab-height: calc(64px + var(--sb-safe-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --sb-motion: 0ms; }
+}

@@ -13,7 +13,7 @@ const managerSource = readFileSync(
   "utf8",
 );
 const privacySource = readFileSync(
-  new URL("../src/app/privacy/page.tsx", import.meta.url),
+  new URL("../src/app/(bare)/privacy/page.tsx", import.meta.url),
   "utf8",
 );
 const clarityPath = new URL(

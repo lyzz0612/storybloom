@@ -360,7 +360,7 @@
 
 .quickGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
   gap: 12px;
 }
 
@@ -583,6 +583,19 @@
   font-weight: 800;
   white-space: nowrap;
 }
+
+.probe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 12px 16px;
+  border-left: 3px solid #bd6240;
+  background: #fff7f0;
+  color: #664531;
+  font-size: .84rem;
+}
+
+.probe time { color: #705d51; }
 
 .aiGrid {
   display: grid;

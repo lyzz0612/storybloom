@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   GearSix,
+  ListMagnifyingGlass,
   SignOut,
   SlidersHorizontal,
   SquaresFour,
@@ -12,12 +13,13 @@ import {
 import { adminApi } from "./admin-client";
 import styles from "./admin.module.css";
 
-type Section = "home" | "users" | "ai" | "system";
+type Section = "home" | "users" | "ai" | "audit" | "system";
 
 const NAV = [
   { href: "/admin", label: "概览", icon: SquaresFour, key: "home" },
   { href: "/admin/users", label: "用户", icon: UsersThree, key: "users" },
   { href: "/admin/ai", label: "AI 配置", icon: SlidersHorizontal, key: "ai" },
+  { href: "/admin/audit", label: "AI 审计", icon: ListMagnifyingGlass, key: "audit" },
   { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
 ] as const;
 
@@ -104,7 +106,7 @@ export default function AdminShell({
             {busy ? "正在进入" : "进入后台"}
           </button>
           {loginError ? <p className={styles.error} role="alert">{loginError}</p> : null}
-          <Link className={styles.textLink} href="/user">返回「我的」</Link>
+          <Link className={styles.textLink} href="/me">返回「我的」</Link>
         </form>
       </main>
     );
@@ -133,7 +135,7 @@ export default function AdminShell({
             );
           })}
         </nav>
-        <Link className={styles.sideNote} href="/user">返回站点</Link>
+        <Link className={styles.sideNote} href="/me">返回站点</Link>
       </aside>
 
       <div className={styles.workspace}>

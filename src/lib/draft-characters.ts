@@ -3,7 +3,7 @@
  * with different casts. A character either comes from the story text, from the
  * family character library, or was typed by hand.
  */
-import { createWorkspaceId } from "@/lib/workspace-db";
+import { createWorkspaceId } from "@/lib/content-id";
 import { analyzeStoryProtagonist, normalizeCharacterName } from "@/lib/story-input";
 
 export type DraftCharacterRole =

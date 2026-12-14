@@ -1,75 +1,54 @@
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { createElement, type ComponentType } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
-import { describe, expect, it } from "vitest";
-import { groupGrowthRecordsByChild } from "@/lib/growth-records";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import Timeline from "@/features/inspirations/Timeline";
+import Collection from "@/features/me/Collection";
+import { books, drafts, inspirations, stories } from "@/lib/client-content";
+import InspirationsPage from "@/app/(app)/inspirations/page";
+import MyInspirationsPage from "@/app/(app)/me/inspirations/page";
 
-const requireModule = createRequire(import.meta.url);
-function renderFile(file: string, account: Record<string, unknown>) {
-  const compiled = ts.transpileModule(readFileSync(file, "utf8"), {
-    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const module = { exports: {} as { default: ComponentType } };
-  const load = (id: string): unknown => {
-    if (id === "react" || id === "react/jsx-runtime") return requireModule(id);
-    if (id === "next/link") return ({ children, href }: {children: string; href: string}) => createElement("a", { href }, children);
-    if (id === "./GrowthJournal") {
-      const childModule = { exports: {} };
-      const code = ts.transpileModule(readFileSync("src/components/growth/GrowthJournal.tsx", "utf8"), {
-        compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
-      }).outputText;
-      new Function("require", "module", "exports", code)(load, childModule, childModule.exports);
-      return childModule.exports;
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+vi.mock("next/link", () => ({ default: "a" }));
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("server-backed account screens", () => {
+  it("uses one timeline in both places and offers creation only on the inspiration tab", () => {
+    expect(InspirationsPage().type).toBe(Timeline);
+    expect(MyInspirationsPage().type).toBe(Timeline);
+    const timeline = renderToStaticMarkup(createElement(InspirationsPage));
+    const personal = renderToStaticMarkup(createElement(MyInspirationsPage));
+    expect(timeline).toContain("记录一条灵感");
+    expect(personal).not.toContain("记录一条灵感");
+    expect(personal).toContain("我的灵感");
+    for (const html of [timeline, personal]) {
+      expect(html).toContain("正在读取灵感");
+      expect(html).not.toContain("还没有灵感");
     }
-    if (id.includes("AccountSyncProvider")) return { useAccountSync: () => account };
-    if (id.includes("useAuth")) return { useAuth: () => ({ session: {user: {id: "test"}}, supabase: {} }) };
-    if (id.includes("AccountSyncStatus")) return () => createElement("p", {role: "status"}, "账号记录已同步");
-    if (id.includes("growth-records")) return { groupGrowthRecordsByChild };
-    if (id.endsWith(".css")) return new Proxy({}, { get: (_target, name) => String(name) });
-    return {};
-  };
-  new Function("require", "module", "exports", compiled)(load, module, module.exports);
-  return renderToStaticMarkup(createElement(module.exports.default));
-}
-const story = { storyId: "a", clientStoryId: "a", result: {coverTitle: "第一次种花", pages: [{imageUrl: "/flower.webp"}]} };
-describe("unified account screens", () => {
-  it("renders one book card with ordinary read/edit/delete actions", () => {
-    const html = renderFile("src/components/account/UnifiedStoryLibrary.tsx", {stories: [story], loading: false});
-    expect(html.match(/<article/g)).toHaveLength(1);
-    expect(html).toContain("第一次种花");
-    expect(html).toContain("阅读《第一次种花》");
-    expect(html).toContain("<details");
-    expect(html).toContain("搜索我的绘本");
-    expect(html).not.toContain("保存到本机并打开");
-    expect(html).not.toContain("仅删除云端");
   });
-  it("groups records into one child shelf and uses account routes", () => {
-    const growth = { id: "a", childKey: "child-a", childName: "小雨", story: {...story.result, pages: []}, photos: [], occurredOn: "2026-09-13", updatedAt: "2026-09-13" };
-    const html = renderFile("src/components/growth/UnifiedGrowthLibrary.tsx", {growth: [growth], loading: false});
-    expect(html).not.toContain("/user/growth/child-a");
-    expect(html).toContain("翻开这段成长故事");
-    expect(html).not.toContain("页专属绘本");
-    expect(html).toContain("成长时间轴");
-    expect(html).toContain("第一次种花");
-    expect(html).not.toContain('role="tablist"');
-    expect(html).not.toContain("两份独立副本");
-  });
-  it("shows recent growth moments on the homepage with child timeline links", () => {
-    const growth = Array.from({ length: 4 }, (_, index) => ({
-      id: `moment-${index}`, childKey: "child-a", childName: "小雨",
-      idea: `成长时刻${index}`, occurredOn: `2026-09-${10 + index}`,
-      story: story.result,
-    }));
-    const html = renderFile("src/components/growth/HomeGrowthRecords.tsx", { growth, loading: false });
-    expect(html).toContain("/growth/child-a");
-    expect(html).toContain("成长时刻3");
-    expect(html).not.toContain("成长时刻0");
-    expect(html.indexOf("成长时刻3")).toBeLessThan(html.indexOf("成长时刻2"));
-  });
-  it("does not present an empty archive while initial synchronization is loading", () => {
-    const html = renderFile("src/components/growth/UnifiedGrowthLibrary.tsx", {growth: [], loading: true});
-    expect(html).not.toContain("还没有成长记录");
+
+  it.each([["books", "绘本"], ["stories", "故事"], ["drafts", "草稿"]] as const)(
+    "renders the independent %s collection without showing a false empty state",
+    (kind, label) => {
+      const html = renderToStaticMarkup(createElement(Collection, { kind }));
+      expect(html).toContain(`我的${label}`);
+      expect(html).toContain(`正在读取${label}`);
+      expect(html).not.toContain(`还没有${label}`);
+    },
+  );
+
+  it("reads each list from the signed-in server without a browser-side copy", async () => {
+    const request = vi.fn(async () => Response.json({ books: [{ id: "book" }], drafts: [], stories: [], inspirations: [] }));
+    vi.stubGlobal("fetch", request);
+    expect(await books.list()).toEqual([{ id: "book" }]);
+    await drafts.summaries();
+    await stories.list();
+    await inspirations.list();
+    expect(request).toHaveBeenCalledTimes(4);
+    for (const path of ["books", "drafts?summary=1", "story-texts", "inspirations"]) {
+      expect(request).toHaveBeenCalledWith(`/api/${path}`, expect.objectContaining({ credentials: "same-origin", cache: "no-store" }));
+    }
+    request.mockResolvedValueOnce(Response.json({ error: "请重新登录" }, { status: 401 }));
+    await expect(books.list()).rejects.toMatchObject({ status: 401, message: "请重新登录" });
   });
 });

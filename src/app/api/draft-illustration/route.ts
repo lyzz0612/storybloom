@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import sharp from "sharp";
+import { getDatabase } from "@/lib/db/sqlite";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { allowIpRequest } from "@/lib/request-rate-limit";
@@ -20,8 +22,8 @@ const draftIllustrationSchema = z.object({
   page: z.number().int().min(0).max(17),
   innerPageCount: z.number().int().min(1).max(16),
   title: z.string().max(60).default(""),
-  text: z.string().max(1200).default(""),
-  description: z.string().max(200).optional(),
+  text: z.string().max(4000).default(""),
+  description: z.string().max(4000).optional(),
   style: z.enum(["watercolor", "cartoon", "fairytale"]),
   characters: z
     .array(
@@ -76,11 +78,13 @@ function selectFamilyReferences(userId: string, ids: string[]) {
   return { familyCharacters, castIds };
 }
 
-/**
- * Providers may answer with a short-lived URL. Drafts live on the device, so
- * the bytes are inlined and the browser can keep the page offline.
- */
+/** Normalize provider output before saving an independently editable page. */
 async function toDataUri(imageUrl: string) {
+  if (imageUrl.startsWith("data:image/svg+xml;charset=UTF-8,")) {
+    const svg = decodeURIComponent(imageUrl.slice(imageUrl.indexOf(",") + 1));
+    const bytes = await sharp(Buffer.from(svg), { limitInputPixels: 16_000_000 }).webp().toBuffer();
+    return `data:image/webp;base64,${bytes.toString("base64")}`;
+  }
   if (imageUrl.startsWith("data:")) return imageUrl;
 
   const response = await fetch(imageUrl, { signal: AbortSignal.timeout(45_000) });
@@ -110,6 +114,9 @@ export async function POST(request: Request) {
     return errorResponse("插画请求缺少必要信息。", 400);
   }
   const input = parsed.data;
+  if (!getDatabase().prepare("SELECT 1 FROM drafts WHERE user_id=? AND id=?").get(user.id, input.draftId)) {
+    return errorResponse("没有找到这份草稿。", 404);
+  }
 
   if (
     !(await allowIpRequest(request, {
