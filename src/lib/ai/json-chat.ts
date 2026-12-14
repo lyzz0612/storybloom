@@ -66,7 +66,9 @@ async function complete(options: RequestOptions, mode: Mode, capture?: (output: 
     const choice = body?.choices?.[0];
     const raw = choice?.message?.content ?? choice?.message?.refusal;
     if (typeof raw === "string") capture?.(raw);
-    if (choice?.finish_reason === "length") throw new JsonChatError("模型输出被截断，请缩短输入或提高输出上限。");
+    if (choice?.finish_reason === "length") {
+      throw new JsonChatError("模型输出达到上限被中断（推理模型会先消耗输出额度）。请提高输出上限或改用非推理模型。");
+    }
     if (choice?.message?.refusal || choice?.finish_reason === "content_filter") throw new JsonChatError("模型拒绝了本次生成，请调整输入。");
     const content = choice?.message?.content;
     if (typeof content !== "string" || !content.trim()) throw new JsonChatError("文本接口没有返回有效的消息内容。");

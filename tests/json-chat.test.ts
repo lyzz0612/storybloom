@@ -42,5 +42,5 @@ it.each([401, 403, 429, 500])("does not retry or expose upstream content on HTTP
 
 it("rejects an explicitly truncated response without trying to repair it", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(answer('{"count":4', "length")));
-  await expect(requestJson(input)).rejects.toThrow("截断");
+  await expect(requestJson(input)).rejects.toThrow("输出达到上限");
 });
