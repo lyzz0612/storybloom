@@ -14,6 +14,7 @@ public/gift-books/**/*.zip
 
 # next
 .next/
+.next-release/
 out/
 build/
 
