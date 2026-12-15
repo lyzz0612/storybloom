@@ -464,6 +464,42 @@
   align-items: end;
 }
 
+/* ── R2 storage configuration ──────────────────────────────────────────── */
+
+.groupStack {
+  display: grid;
+  gap: 16px;
+}
+
+.group {
+  display: grid;
+  gap: 10px;
+}
+
+.group + .group {
+  padding-top: 16px;
+  border-top: 1px dashed rgba(79, 57, 43, 0.2);
+}
+
+.groupHeader {
+  margin: 0;
+  color: #8a7a6b;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.groupGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.groupFull {
+  grid-column: 1 / -1;
+}
+
 .tableWrap {
   overflow-x: auto;
 }
@@ -737,6 +773,10 @@
   }
 
   .formGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .groupGrid {
     grid-template-columns: 1fr;
   }
 
