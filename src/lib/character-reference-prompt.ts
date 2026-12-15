@@ -1,4 +1,4 @@
-import { STYLE_SPINES } from "@/lib/illustration-style-spines";
+import { resolveStylePreset } from "@/lib/book-style-presets";
 import { resolvePromptSystem } from "@/lib/ai/prompts";
 import type { DraftCharacterRole } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
@@ -26,6 +26,6 @@ export function buildCharacterReferencePrompt(input: {
     appearanceNote: appearance
       ? `Appearance: ${appearance}.`
       : "No specific appearance notes; design a clear, friendly look that fits the role.",
-    styleSpine: STYLE_SPINES[input.style] || STYLE_SPINES.watercolor,
+    styleSpine: resolveStylePreset(input.style).spine,
   });
 }

@@ -9,6 +9,7 @@ import {
 import {
   STORY_VIDEO_AUDIO_LEAD_IN_SECONDS,
   getStoryVideoImageReveal,
+  getStoryVideoBrandLabel,
   getStoryVideoTransitionFrames,
   type StoryVideoNarrationMode,
   type StoryVideoSubtitlePair,
@@ -28,6 +29,8 @@ export type StoryVideoRenderScene = {
 
 export type StoryVideoCompositionProps = Record<string, unknown> & {
   title: string;
+  /** Cover label text; empty/absent hides the video watermark. */
+  label?: string;
   fps: number;
   narrationMode: StoryVideoNarrationMode;
   scenes: StoryVideoRenderScene[];
@@ -73,11 +76,13 @@ function getPairProgress(progress: number, index: number, total: number) {
 
 function StoryVideoScene({
   title,
+  label,
   scene,
   fps,
   narrationMode,
 }: {
   title: string;
+  label?: string;
   scene: StoryVideoRenderScene;
   fps: number;
   narrationMode: StoryVideoNarrationMode;
@@ -119,6 +124,7 @@ function StoryVideoScene({
   const zhFontSize = denseSubtitles ? 24 : compactSubtitles ? 27 : 30;
   const enFontSize = denseSubtitles ? 18 : compactSubtitles ? 20 : 22;
   const pairGap = denseSubtitles ? 12 : compactSubtitles ? 15 : 18;
+  const brand = getStoryVideoBrandLabel(label);
 
   return (
     <AbsoluteFill
@@ -164,7 +170,7 @@ function StoryVideoScene({
               lineHeight: 1,
             }}
           >
-            STORYBLOOM · PAGE {String(scene.page).padStart(2, "0")}
+            {brand ? `${brand.toUpperCase()} · ` : ""}PAGE {String(scene.page).padStart(2, "0")}
           </div>
           <div
             style={{
@@ -319,19 +325,21 @@ function StoryVideoScene({
         </div>
       </div>
 
-      <div
-        style={{
-          position: "absolute",
-          left: 48,
-          bottom: 42,
-          color: "#9a8476",
-          fontSize: 20,
-          fontWeight: 700,
-          letterSpacing: 1.2,
-        }}
-      >
-        StoryBloom
-      </div>
+      {brand ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 48,
+            bottom: 42,
+            color: "#9a8476",
+            fontSize: 20,
+            fontWeight: 700,
+            letterSpacing: 1.2,
+          }}
+        >
+          {brand}
+        </div>
+      ) : null}
 
       {scene.audioSrc && narrationMode !== "none" ? (
         <Sequence
@@ -350,6 +358,7 @@ function StoryVideoScene({
 
 export function StoryVideoComposition({
   title,
+  label,
   fps,
   narrationMode,
   scenes,
@@ -365,6 +374,7 @@ export function StoryVideoComposition({
         >
           <StoryVideoScene
             title={title}
+            label={label}
             scene={scene}
             fps={fps}
             narrationMode={narrationMode}

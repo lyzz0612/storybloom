@@ -13,9 +13,10 @@ import { readMediaObject } from "@/lib/media/media-store";
 import {
   BOOK_FONT_STACKS,
   BOOK_LAYOUT,
-  getBookTheme,
+  DEFAULT_BOOK_FONT_SIZES,
   sequenceBookPages,
-  type BookThemeTokens,
+  type BookLayoutSnapshot,
+  type BookStyleTokens,
 } from "@/lib/book-layout";
 
 /**
@@ -162,7 +163,7 @@ export function fitBookText(
 ): FittedText {
   const maxWidth = options.maxWidth ?? TEXT_MAX_WIDTH;
   const maxHeight = options.maxHeight ?? TEXT_HEIGHT;
-  const maxSize = Math.round(options.maxSize ?? BOOK_LAYOUT.bodyFontSizePt * PT_TO_PX);
+  const maxSize = Math.round(options.maxSize ?? DEFAULT_BOOK_FONT_SIZES.body * PT_TO_PX);
   const floor = Math.max(1, Math.round(options.minSize ?? 8));
   const ratio = options.lineHeightRatio ?? 1.75;
 
@@ -256,11 +257,11 @@ async function renderPage(background: string, layers: sharp.OverlayOptions[]) {
     .toBuffer();
 }
 
-async function composeBlankPage(theme: BookThemeTokens) {
+async function composeBlankPage(theme: BookStyleTokens) {
   return renderPage(theme.paper, []);
 }
 
-async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, theme: BookThemeTokens) {
+async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, theme: BookStyleTokens) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -272,6 +273,7 @@ async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, t
   const fitted = fitBookText(page.text, {
     maxWidth: TEXT_MAX_WIDTH,
     maxHeight: TEXT_HEIGHT,
+    maxSize: Math.round(PT_TO_PX * theme.sizes.body),
   });
   const totalH = fitted.lines.length * fitted.lineHeight;
   const firstCenter = TEXT_CENTER - totalH / 2 + fitted.lineHeight / 2;
@@ -287,7 +289,19 @@ async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, t
   return renderPage(theme.paper, layers);
 }
 
-async function composeCover(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null) {
+/** Cover / back-cover label text and pixel font sizes derived from a snapshot. */
+export function bookPdfLabelLayout(layout: BookLayoutSnapshot) {
+  const brandSize = Math.round(PT_TO_PX * layout.sizes.brand);
+  const noteSize = Math.round(PT_TO_PX * Math.max(6, layout.sizes.brand * 0.9));
+  return {
+    text: layout.label.text.trim(),
+    note: layout.label.note.trim(),
+    brandSize,
+    noteSize,
+  };
+}
+
+async function composeCover(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, layout: BookLayoutSnapshot) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -296,12 +310,12 @@ async function composeCover(book: PublishedBook, page: PublishedBookPage | undef
       top: 0,
     });
   }
-  const fontFamily = BOOK_FONT_STACKS.serif;
+  const fontFamily = BOOK_FONT_STACKS[layout.font];
   const titleText = page?.text.trim() || book.title;
   const title = fitBookText(titleText, {
     maxWidth: PAGE_W - MARGIN * 2,
-    maxHeight: Math.round(PT_TO_PX * BOOK_LAYOUT.coverTitleFontSizePt * 1.35 * 2),
-    maxSize: Math.round(PT_TO_PX * BOOK_LAYOUT.coverTitleFontSizePt),
+    maxHeight: Math.round(PT_TO_PX * layout.sizes.coverTitle * 1.35 * 2),
+    maxSize: Math.round(PT_TO_PX * layout.sizes.coverTitle),
   });
   const titleBlockHeight = title.lines.length * title.lineHeight;
   const titleTop = PAGE_H - MARGIN - 220 - titleBlockHeight;
@@ -312,8 +326,8 @@ async function composeCover(book: PublishedBook, page: PublishedBookPage | undef
     ? (() => {
         const fitted = fitBookText(summary, {
           maxWidth: PAGE_W - MARGIN * 2,
-          maxHeight: Math.round(PT_TO_PX * BOOK_LAYOUT.coverSummaryFontSizePt * 1.5 * 2),
-          maxSize: Math.round(PT_TO_PX * BOOK_LAYOUT.coverSummaryFontSizePt),
+          maxHeight: Math.round(PT_TO_PX * layout.sizes.coverSummary * 1.5 * 2),
+          maxSize: Math.round(PT_TO_PX * layout.sizes.coverSummary),
           lineHeightRatio: 1.5,
         });
         const first = titleTop + titleBlockHeight + fitted.lineHeight + 12;
@@ -327,7 +341,10 @@ async function composeCover(book: PublishedBook, page: PublishedBookPage | undef
       })()
     : "";
 
-  const brandSize = Math.round(PT_TO_PX * BOOK_LAYOUT.brandFontSizePt);
+  const label = bookPdfLabelLayout(layout);
+  const labelSvg = label.text
+    ? `<text x="${PAGE_W / 2}" y="${PAGE_H - MARGIN - 24}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${label.brandSize}" fill="#f3e6d2" opacity="0.65" letter-spacing="8">${escapeXml(label.text)}</text>`
+    : "";
   const overlay = `
     <defs>
       <linearGradient id="cover-fade" x1="0" y1="0" x2="0" y2="1">
@@ -345,13 +362,13 @@ async function composeCover(book: PublishedBook, page: PublishedBookPage | undef
       fontFamily,
     })}
     ${summarySvg}
-    <text x="${PAGE_W / 2}" y="${PAGE_H - MARGIN - 24}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${brandSize}" fill="#f3e6d2" opacity="0.65" letter-spacing="8">StoryBloom</text>
+    ${labelSvg}
   `;
   layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
   return renderPage("#101826", layers);
 }
 
-export async function composeBackPage(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, theme: BookThemeTokens) {
+export async function composeBackPage(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, theme: BookLayoutSnapshot) {
   const layers: sharp.OverlayOptions[] = [];
   const artSize = Math.round(IMG_W * 0.84);
   const artLeft = Math.round((PAGE_W - artSize) / 2);
@@ -370,8 +387,8 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
     ? (() => {
         const fitted = fitBookText(bodyText, {
           maxWidth: PAGE_W - MARGIN * 2,
-          maxHeight: Math.round(PT_TO_PX * BOOK_LAYOUT.backTextFontSizePt * 1.6 * 3),
-          maxSize: Math.round(PT_TO_PX * BOOK_LAYOUT.backTextFontSizePt),
+          maxHeight: Math.round(PT_TO_PX * theme.sizes.backText * 1.6 * 3),
+          maxSize: Math.round(PT_TO_PX * theme.sizes.backText),
           lineHeightRatio: 1.6,
         });
         const blockH = fitted.lines.length * fitted.lineHeight;
@@ -413,13 +430,18 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
     `;
   }
 
-  const brandSize = Math.round(PT_TO_PX * 12);
-  const noteSize = Math.round(PT_TO_PX * 9);
+  const label = bookPdfLabelLayout(theme);
+  const brandSvg = label.text
+    ? `<text x="${MARGIN}" y="${ruleY + 110}" font-family="${escapeXml(fontFamily)}" font-size="${label.brandSize}" fill="${theme.accent}" letter-spacing="4">${escapeXml(label.text)}</text>`
+    : "";
+  const noteSvg = label.note
+    ? `<text x="${MARGIN}" y="${ruleY + 152}" font-family="${escapeXml(fontFamily)}" font-size="${label.noteSize}" fill="${theme.accent}" opacity="0.8">${escapeXml(label.note)}</text>`
+    : "";
   const overlay = `
     ${body}
     <line x1="${MARGIN}" y1="${ruleY}" x2="${PAGE_W - MARGIN}" y2="${ruleY}" stroke="${theme.accent}" stroke-opacity="0.4" stroke-width="2"/>
-    <text x="${MARGIN}" y="${ruleY + 110}" font-family="${escapeXml(fontFamily)}" font-size="${brandSize}" fill="${theme.accent}" letter-spacing="4">StoryBloom</text>
-    <text x="${MARGIN}" y="${ruleY + 152}" font-family="${escapeXml(fontFamily)}" font-size="${noteSize}" fill="${theme.accent}" opacity="0.8">家庭自制绘本</text>
+    ${brandSvg}
+    ${noteSvg}
     ${isbnSvg}
   `;
   layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
@@ -442,11 +464,11 @@ export async function buildBookPdf(userId: string, bookId: string) {
   }
 
   const ordered = [...book.pages].sort((a, b) => a.page - b.page);
-  const theme = getBookTheme(book.theme);
+  const theme = book.layoutStyle;
   const pdf = await PDFDocument.create();
   pdf.setTitle(book.title);
-  pdf.setAuthor("StoryBloom");
-  pdf.setCreator("StoryBloom 家庭绘本");
+  pdf.setAuthor(book.layoutStyle.label.text.trim() || "StoryBloom");
+  pdf.setCreator("StoryBloom");
   pdf.setProducer("StoryBloom");
   const created = new Date(book.createdAt);
   if (!Number.isNaN(created.getTime())) pdf.setCreationDate(created);
@@ -458,7 +480,7 @@ export async function buildBookPdf(userId: string, bookId: string) {
     } else {
       const image = await readPageImage(userId, bookId, entry.page);
       if (entry.page.kind === "cover") {
-        jpg = await composeCover(book, entry.page, image);
+        jpg = await composeCover(book, entry.page, image, theme);
       } else if (entry.page.kind === "back") {
         jpg = await composeBackPage(book, entry.page, image, theme);
       } else {

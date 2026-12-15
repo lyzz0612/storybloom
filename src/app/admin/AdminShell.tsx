@@ -6,6 +6,7 @@ import {
   ChatText,
   GearSix,
   ListMagnifyingGlass,
+  Palette,
   SignOut,
   SlidersHorizontal,
   SquaresFour,
@@ -14,7 +15,7 @@ import {
 import { adminApi } from "./admin-client";
 import styles from "./admin.module.css";
 
-type Section = "home" | "users" | "ai" | "audit" | "prompts" | "system";
+type Section = "home" | "users" | "ai" | "audit" | "prompts" | "styles" | "system";
 
 const NAV = [
   { href: "/admin", label: "概览", icon: SquaresFour, key: "home" },
@@ -22,6 +23,7 @@ const NAV = [
   { href: "/admin/ai", label: "AI 配置", icon: SlidersHorizontal, key: "ai" },
   { href: "/admin/audit", label: "AI 审计", icon: ListMagnifyingGlass, key: "audit" },
   { href: "/admin/prompts", label: "提示词", icon: ChatText, key: "prompts" },
+  { href: "/admin/styles", label: "样式", icon: Palette, key: "styles" },
   { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
 ] as const;
 

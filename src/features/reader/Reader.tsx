@@ -155,9 +155,10 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
         touch.current = undefined;
         if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.5)) setIndex(i => Math.min(last, Math.max(0, i + (dx < 0 ? 1 : -1))));
       }}>
-      {entry.blank ? <PageFrame variant="blank" theme={book.theme} /> : <PageFrame
+      {entry.blank ? <PageFrame variant="blank" tokens={book.layoutStyle} /> : <PageFrame
         variant={entry.page.kind}
-        theme={book.theme}
+        tokens={book.layoutStyle}
+        label={book.layoutStyle.label}
         title={entry.page.kind === "cover" ? (entry.page.text.trim() || book.title) : undefined}
         summary={book.summary}
         text={entry.page.text}
@@ -183,7 +184,8 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     {process.env.NEXT_PUBLIC_STORY_VIDEO_ENABLED !== "0" && <details className={styles.video}
       onToggle={event => { if (event.currentTarget.open) setVideoOpen(true); }}>
       <summary>制作绘本视频</summary>
-      {videoOpen && <StoryVideoPanel title={book.title} disabled={false} totalPages={book.pages.length}
+      {videoOpen && <StoryVideoPanel title={book.title} label={book.layoutStyle.label.text}
+        disabled={false} totalPages={book.pages.length}
         familyCharacterId={book.characters.find(c => c.familyCharacterId)?.familyCharacterId}
         pages={book.pages.map(p => ({
           page: p.page + 1, zhText: p.text.trim() || (p.kind === "cover" ? book.title : ""), enText: "",

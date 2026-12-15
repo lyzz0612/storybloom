@@ -36,6 +36,7 @@ const FAMILY_VOICE_CLONING_ENABLED = isFamilyVoiceCloningEnabled();
 
 export default function StoryVideoPanel({
   title,
+  label,
   pages,
   totalPages,
   disabled,
@@ -43,6 +44,8 @@ export default function StoryVideoPanel({
   compact = false,
 }: {
   title: string;
+  /** Cover label text from the published book snapshot; empty hides the watermark. */
+  label?: string;
   pages: StoryPage[];
   totalPages: number;
   disabled: boolean;
@@ -314,6 +317,7 @@ export default function StoryVideoPanel({
       const { renderStoryVideo } = await import("@/lib/render-story-video");
       const rendered = await renderStoryVideo({
         title,
+        label,
         pages,
         narrationMode,
         cachedAudioAssets: activeFamilyCharacterId

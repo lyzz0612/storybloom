@@ -21,7 +21,7 @@ const inputSchema = z.object({
   name: z.string().trim().min(1).max(40),
   role: z.enum(["child", "parent", "grandparent", "sibling", "pet", "other"]),
   appearance: z.string().max(300).default(""),
-  style: z.enum(["watercolor", "cartoon", "fairytale"]),
+  style: z.string().trim().min(1).max(128),
 });
 
 function errorResponse(message: string, status: number) {

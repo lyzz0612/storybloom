@@ -1,13 +1,16 @@
 import Image from "next/image";
 import type { CSSProperties } from "react";
-import { BOOK_FONT_STACKS, getBookTheme, type BookThemeId, type BookThemeTokens } from "@/lib/book-layout";
+import { bookFrameCssVars, type BookLabel, type BookStyleTokens } from "@/lib/book-layout";
 import styles from "./PageFrame.module.css";
 
 export type PageFrameVariant = "cover" | "inner" | "back" | "blank";
 
 export type PageFrameProps = {
   variant: PageFrameVariant;
-  theme: BookThemeTokens | BookThemeId;
+  /** Resolved page style tokens (draft resolves the preset; a book uses its snapshot). */
+  tokens: BookStyleTokens;
+  /** Cover / back-cover label; an empty string hides that line. */
+  label?: BookLabel;
   title?: string;
   summary?: string;
   text?: string;
@@ -27,7 +30,8 @@ export type PageFrameProps = {
  */
 export default function PageFrame({
   variant,
-  theme,
+  tokens,
+  label,
   title = "",
   summary = "",
   text = "",
@@ -36,13 +40,9 @@ export default function PageFrame({
   imageAlt = "",
   onImageError,
 }: PageFrameProps) {
-  const tokens = typeof theme === "string" ? getBookTheme(theme) : theme;
-  const style = {
-    "--page-paper": tokens.paper,
-    "--page-ink": tokens.ink,
-    "--page-accent": tokens.accent,
-    "--page-font": BOOK_FONT_STACKS[tokens.font],
-  } as CSSProperties;
+  const style = bookFrameCssVars(tokens) as CSSProperties;
+  const brand = label?.text?.trim() ?? "";
+  const note = label?.note?.trim() ?? "";
 
   if (variant === "blank") {
     return <div className={styles.shell} style={style}>
@@ -64,7 +64,7 @@ export default function PageFrame({
         <div className={styles.coverCaption}>
           {title && <h2>{title}</h2>}
           {summary && <p>{summary}</p>}
-          <span className={styles.brand}>StoryBloom</span>
+          {brand && <span className={styles.brand}>{brand}</span>}
         </div>
       </article>
     </div>;
@@ -82,8 +82,8 @@ export default function PageFrame({
           {text && <p className={styles.backText}>{text}</p>}
           <div className={styles.backFoot}>
             <div className={styles.backMeta}>
-              <span className={styles.brandInline}>StoryBloom</span>
-              <span>家庭自制绘本</span>
+              {brand && <span className={styles.brandInline}>{brand}</span>}
+              {note && <span>{note}</span>}
             </div>
             {isbn && (
               <div className={styles.isbnBox}>

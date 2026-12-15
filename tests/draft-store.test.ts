@@ -6,11 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
 import { getBook, publishBook } from "@/lib/books/book-store";
 import { publishDraft } from "@/lib/books/book-publish-store";
+import {
+  deleteLayoutPreset,
+  deleteStylePreset,
+  updateLayoutPreset,
+  updateStylePreset,
+} from "@/lib/book-style-presets";
 import { readMediaObject, removeMediaDirectory } from "@/lib/media/media-store";
 import { currentRevision, DRAFT_REVISION_LIMIT } from "@/lib/drafts/draft-model";
 import {
   createDraft, createDraftFromBook, deleteDraft, DraftStoreError, getDraft, listDrafts, updateDraft,
 } from "@/lib/drafts/draft-store";
+import { presentDraft } from "@/lib/drafts/draft-present";
 
 let root: string;
 beforeEach(async () => {
@@ -128,11 +135,39 @@ describe("draft store", () => {
     expect(copy).toMatchObject({ theme: "warm", summary: "新简介", isbn: "" });
   });
 
-  it("falls back to the default theme for unknown values", () => {
-    const draft = createDraft("alice", { ...seed, theme: "missing" as never })!;
-    expect(draft.theme).toBe("default");
-    const updated = updateDraft("alice", draft.id, { theme: "missing" as never })!;
-    expect(updated.theme).toBe("default");
+  it("validates preset ids on save and falls back on read after a preset is deleted", () => {
+    expect(() => createDraft("alice", { ...seed, theme: "missing" as never })).toThrow(DraftStoreError);
+    const draft = createDraft("alice", { ...seed, theme: "warm" })!;
+    expect(draft.theme).toBe("warm");
+    expect(() => updateDraft("alice", draft.id, { theme: "missing" as never })).toThrow(DraftStoreError);
+    expect(() => updateDraft("alice", draft.id, { theme: "night" })).not.toThrow();
+    updateDraft("alice", draft.id, { theme: "warm" });
+    deleteLayoutPreset("warm");
+    const reopened = getDraft("alice", draft.id)!;
+    expect(reopened.theme).toBe("warm");
+    expect(presentDraft(reopened).layoutStyle.paper).toBe("#ffffff");
+  });
+
+  it("seeds a new draft from the latest preset references and falls back when they were deleted", async () => {
+    const source = createDraft("alice", { ...seed, theme: "warm" })!;
+    const book = await publishBook("alice", {
+      title: seed.title, style: "cartoon", theme: "warm", characters: [],
+      pages: currentRevision(source).pages.map(({ kind, page, text }) => ({ kind, page, text })),
+    });
+    updateLayoutPreset({
+      id: "warm", name: "暖纸", paper: "#010203", ink: "#000000", accent: "#000000", font: "sans",
+      sizes: { body: 14, coverTitle: 34, coverSummary: 11, backText: 15, brand: 10 },
+    });
+    updateStylePreset({ id: "cartoon", name: "卡通", spine: "s", styleLock: "l", palette: "p" });
+    const latest = (await createDraftFromBook("alice", book.id))!;
+    expect(latest).toMatchObject({ theme: "warm", style: "cartoon" });
+    expect(presentDraft(latest).layoutStyle.paper).toBe("#010203");
+
+    deleteLayoutPreset("warm");
+    deleteStylePreset("cartoon");
+    const fallback = (await createDraftFromBook("alice", book.id))!;
+    expect(fallback).toMatchObject({ theme: "default", style: "watercolor" });
+    expect(getBook("alice", book.id)!.layoutStyle.paper).toBe("#faf7ef");
   });
 
   it("keeps character reference images through publish and derived drafts", async () => {

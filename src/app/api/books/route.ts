@@ -30,7 +30,7 @@ const characterSchema = z.object({
 const publishSchema = z.object({
   bookId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   title: z.string().min(1).max(120),
-  style: z.enum(["watercolor", "cartoon", "fairytale"]),
+  style: z.string().trim().min(1).max(128),
   pages: z.array(pageSchema).min(3).max(18),
   characters: z.array(characterSchema).max(6).default([]),
 });

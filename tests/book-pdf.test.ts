@@ -8,8 +8,14 @@ import { closeDatabase } from "@/lib/db/sqlite";
 import { createDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { publishDraft } from "@/lib/books/book-publish-store";
-import { buildBookPdf, composeBackPage } from "@/lib/books/book-pdf";
-import { getBookTheme } from "@/lib/book-layout";
+import { getBook } from "@/lib/books/book-store";
+import { bookPdfLabelLayout, buildBookPdf, composeBackPage } from "@/lib/books/book-pdf";
+import {
+  BOOK_LAYOUT_PRESET_SEEDS,
+  bookStyleTokens,
+  type BookLayoutSnapshot,
+} from "@/lib/book-layout";
+import { saveBookLabel, updateLayoutPreset } from "@/lib/book-style-presets";
 import type { PublishedBook } from "@/lib/books/book-model";
 
 let root: string;
@@ -43,12 +49,18 @@ async function illustratedDraft() {
   return updateDraft("alice", draft.id, { pages })!;
 }
 
-function sampleBook(isbn: string): PublishedBook {
+function snapshot(overrides: Partial<BookLayoutSnapshot> = {}): BookLayoutSnapshot {
+  const seed = BOOK_LAYOUT_PRESET_SEEDS[0];
+  return { ...bookStyleTokens(seed), label: { text: "StoryBloom", note: "家庭自制绘本" }, ...overrides };
+}
+
+function sampleBook(isbn: string, layoutStyle: BookLayoutSnapshot = snapshot()): PublishedBook {
   return {
     id: "b",
     title: "小船",
     style: "watercolor",
     theme: "default",
+    layoutStyle,
     summary: "",
     isbn,
     pageCount: 1,
@@ -77,7 +89,7 @@ describe("book PDF export", () => {
   });
 
   it("renders the isbn area only when an isbn is present", async () => {
-    const theme = getBookTheme("default");
+    const theme = snapshot();
     const back = sampleBook("").pages[2];
     const without = await composeBackPage(sampleBook(""), back, null, theme);
     const withIsbn = await composeBackPage(sampleBook("978-0-000"), back, null, theme);
@@ -90,5 +102,58 @@ describe("book PDF export", () => {
     };
     expect(await read(without)).toBeGreaterThan(240);
     expect(await read(withIsbn)).toBeLessThan(120);
+  });
+
+  it("derives label text and font sizes from the snapshot and hides empty labels", () => {
+    const custom = bookPdfLabelLayout(snapshot({
+      sizes: { body: 14, coverTitle: 34, coverSummary: 11, backText: 15, brand: 16 },
+      label: { text: "我的书房", note: "" },
+    }));
+    expect(custom.text).toBe("我的书房");
+    expect(custom.note).toBe("");
+    expect(custom.brandSize).toBe(Math.round((200 / 72) * 16));
+    expect(custom.noteSize).toBe(Math.round((200 / 72) * Math.max(6, 16 * 0.9)));
+
+    const hidden = bookPdfLabelLayout(snapshot({ label: { text: "", note: "" } }));
+    expect(hidden.text).toBe("");
+    expect(hidden.note).toBe("");
+  });
+
+  it("uses the snapshot label for PDF metadata and falls back to StoryBloom when empty", async () => {
+    const draft = await illustratedDraft();
+    const book = await publishDraft("alice", draft.id);
+    saveBookLabel({ text: "我的书房", note: "" });
+    const second = await publishDraft("alice", draft.id);
+    const customPdf = await PDFDocument.load((await buildBookPdf("alice", second.id)).pdf, { updateMetadata: false });
+    expect(customPdf.getAuthor()).toBe("我的书房");
+    expect(customPdf.getCreator()).toBe("StoryBloom");
+    expect(customPdf.getProducer()).toBe("StoryBloom");
+
+    saveBookLabel({ text: "", note: "" });
+    const blank = await publishDraft("alice", draft.id);
+    const blankPdf = await PDFDocument.load((await buildBookPdf("alice", blank.id)).pdf, { updateMetadata: false });
+    expect(blankPdf.getAuthor()).toBe("StoryBloom");
+    // The first book still keeps the snapshot it was published with.
+    const firstPdf = await PDFDocument.load((await buildBookPdf("alice", book.id)).pdf, { updateMetadata: false });
+    expect(firstPdf.getAuthor()).toBe("StoryBloom");
+  });
+
+  it("keeps a published book's style snapshot after preset and label edits", async () => {
+    const draft = await illustratedDraft();
+    const book = await publishDraft("alice", draft.id);
+    saveBookLabel({ text: "", note: "" });
+    updateLayoutPreset({
+      id: "warm", name: "改过的暖纸", paper: "#000000", ink: "#000000", accent: "#000000", font: "sans",
+      sizes: { body: 20, coverTitle: 40, coverSummary: 14, backText: 20, brand: 12 },
+    });
+    const reloaded = getBook("alice", book.id)!;
+    expect(reloaded.layoutStyle).toMatchObject({
+      paper: "#faf7ef",
+      font: "serif",
+      sizes: { body: 14, coverTitle: 34, coverSummary: 11, backText: 15, brand: 10 },
+      label: { text: "StoryBloom", note: "家庭自制绘本" },
+    });
+    const parsed = await PDFDocument.load((await buildBookPdf("alice", book.id)).pdf);
+    expect(parsed.getAuthor()).toBe("StoryBloom");
   });
 });

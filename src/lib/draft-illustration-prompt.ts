@@ -2,7 +2,7 @@
  * Turns one draft page into an illustration prompt. It is deliberately pure so
  * the same text can be unit tested and reused by the API route.
  */
-import { STYLE_SPINES } from "@/lib/illustration-style-spines";
+import { resolveStylePreset } from "@/lib/book-style-presets";
 import { resolvePromptSystem } from "@/lib/ai/prompts";
 import type { DraftCharacterRole } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
@@ -110,6 +110,6 @@ export function buildDraftIllustrationPrompt(input: DraftIllustrationPromptInput
       : "",
     castLine: castLine(input.characters) ?? "",
     compositionRules: COMPOSITION_RULES,
-    styleSpine: STYLE_SPINES[input.style] || STYLE_SPINES.watercolor,
+    styleSpine: resolveStylePreset(input.style).spine,
   });
 }

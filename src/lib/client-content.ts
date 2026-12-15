@@ -1,8 +1,9 @@
 import type { Inspiration, InspirationInput } from "@/lib/inspirations/inspiration-model";
 import type { StoryText, StoryTextSource } from "@/lib/stories/story-text-model";
-import type { StoryDraft } from "@/lib/drafts/draft-model";
+import type { StoryDraftView } from "@/lib/drafts/draft-model";
 import type { CreateDraftInput, UpdateDraftInput, listDraftSummaries } from "@/lib/drafts/draft-store";
 import type { PublishedBook } from "@/lib/books/book-model";
+import type { BookStyleTokens } from "@/lib/book-layout";
 
 export class ContentError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -39,12 +40,12 @@ export const stories = {
 
 export const drafts = {
   summaries: async () => (await contentRequest<{ drafts: ReturnType<typeof listDraftSummaries> }>("drafts?summary=1")).drafts,
-  list: async () => (await contentRequest<{ drafts: StoryDraft[] }>("drafts")).drafts,
-  get: async (id: string) => (await contentRequest<{ draft: StoryDraft }>(`drafts/${idPath(id)}`)).draft,
-  create: async (data: CreateDraftInput) => (await contentRequest<{ draft: StoryDraft }>("drafts", "POST", data)).draft,
-  update: async (id: string, data: UpdateDraftInput) => (await contentRequest<{ draft: StoryDraft }>(`drafts/${idPath(id)}`, "PATCH", data)).draft,
+  list: async () => (await contentRequest<{ drafts: StoryDraftView[] }>("drafts")).drafts,
+  get: async (id: string) => (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}`)).draft,
+  create: async (data: CreateDraftInput) => (await contentRequest<{ draft: StoryDraftView }>("drafts", "POST", data)).draft,
+  update: async (id: string, data: UpdateDraftInput) => (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}`, "PATCH", data)).draft,
   remove: (id: string) => contentRequest(`drafts/${idPath(id)}`, "DELETE"),
-  fromBook: async (bookId: string) => (await contentRequest<{ draft: StoryDraft }>("drafts/from-book", "POST", { bookId })).draft,
+  fromBook: async (bookId: string) => (await contentRequest<{ draft: StoryDraftView }>("drafts/from-book", "POST", { bookId })).draft,
   publish: async (id: string) => (await contentRequest<{ book: PublishedBook }>(`drafts/${idPath(id)}/publish`, "POST")).book,
 };
 
@@ -52,4 +53,13 @@ export const books = {
   list: async () => (await contentRequest<{ books: PublishedBook[] }>("books")).books,
   get: async (id: string) => (await contentRequest<{ book: PublishedBook }>(`books/${idPath(id)}`)).book,
   remove: (id: string) => contentRequest(`books/${idPath(id)}`, "DELETE"),
+};
+
+export type BookStyleOptions = {
+  styles: Array<{ id: string; name: string }>;
+  layouts: Array<{ id: string; name: string; tokens: BookStyleTokens }>;
+};
+
+export const bookStyles = {
+  get: () => contentRequest<BookStyleOptions>("book-styles"),
 };

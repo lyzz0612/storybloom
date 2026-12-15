@@ -6,6 +6,7 @@ import {
   createStoryVideoSubtitlePairs,
   createStoryVideoTimeline,
   getStoryVideoImageReveal,
+  getStoryVideoBrandLabel,
   getStoryVideoNarrationText,
   getStoryVideoReadinessError,
   getStoryVideoTotalFrames,
@@ -175,5 +176,14 @@ describe("story video filenames", () => {
     expect(createStoryVideoFilename(' 星光/愿望: "新篇" ', "mp4")).toBe(
       "星光-愿望-新篇.mp4",
     );
+  });
+});
+
+describe("story video watermark label", () => {
+  it("trims the label and treats blank text as hidden", () => {
+    expect(getStoryVideoBrandLabel(" 我的书房 ")).toBe("我的书房");
+    expect(getStoryVideoBrandLabel("")).toBe("");
+    expect(getStoryVideoBrandLabel("   ")).toBe("");
+    expect(getStoryVideoBrandLabel(undefined)).toBe("");
   });
 });

@@ -10,9 +10,8 @@ import {
   type DraftCharacter,
   type DraftCharacterReference,
 } from "@/lib/draft-characters";
-import { ILLUSTRATION_STYLES } from "@/lib/drafts/draft-model";
 import type { IllustrationStyle } from "@/types";
-import { BOOK_THEMES, type BookThemeId } from "@/lib/book-layout";
+import type { BookStyleTokens, BookThemeId } from "@/lib/book-layout";
 import { Button, Field, IconButton, Segmented, Toast } from "@/ui";
 import styles from "./Panels.module.css";
 
@@ -21,6 +20,8 @@ type Props = {
   characters: DraftCharacter[];
   style: IllustrationStyle;
   theme: BookThemeId;
+  styleOptions?: Array<{ id: string; name: string }>;
+  layoutOptions?: Array<{ id: string; name: string; tokens: BookStyleTokens }>;
   onCharacters: (value: DraftCharacter[]) => void;
   onStyle: (value: IllustrationStyle) => void;
   onTheme: (value: BookThemeId) => void;
@@ -50,6 +51,8 @@ export default function Cast({
   characters,
   style,
   theme,
+  styleOptions,
+  layoutOptions,
   onCharacters,
   onStyle,
   onTheme,
@@ -63,6 +66,10 @@ export default function Cast({
   const [error, setError] = useState("");
   const [referenceBusy, setReferenceBusy] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const styleChoices = (styleOptions?.length ? styleOptions : [{ id: style, name: style }])
+    .map(item => ({ value: item.id, label: item.name }));
+  const layoutChoices = (layoutOptions?.length ? layoutOptions : [{ id: theme, name: theme }])
+    .map(item => ({ value: item.id, label: item.name }));
 
   useEffect(() => {
     let active = true;
@@ -139,10 +146,10 @@ export default function Cast({
   return <div className={styles.stack}>
     <section className={styles.card}>
       <div className={styles.bar}><h2>插画风格</h2>
-        <Segmented label="画风" options={ILLUSTRATION_STYLES} value={style} onChange={onStyle} />
+        <Segmented label="画风" options={styleChoices} value={style} onChange={onStyle} />
       </div>
       <div className={styles.bar}><h2>版式主题</h2>
-        <Segmented label="版式主题" options={BOOK_THEMES.map(theme => ({ value: theme.id, label: theme.label }))} value={theme} onChange={onTheme} />
+        <Segmented label="版式主题" options={layoutChoices} value={theme} onChange={onTheme} />
       </div>
       <small className={styles.note}>画风与版式主题作用于后续页面；已有插画和已发布绘本不受影响。</small>
     </section>

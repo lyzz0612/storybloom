@@ -27,11 +27,19 @@ import type { IllustrationStyle } from "@/types";
 import {
   BOOK_ISBN_MAX_LENGTH,
   BOOK_SUMMARY_MAX_LENGTH,
+  DEFAULT_BOOK_THEME_ID,
   normalizeBookIsbn,
+  normalizeBookLayoutSnapshot,
   normalizeBookSummary,
-  resolveBookThemeId,
+  type BookLayoutSnapshot,
   type BookThemeId,
 } from "@/lib/book-layout";
+import {
+  buildBookLayoutSnapshot,
+  resolveBookLayoutPresetId,
+  resolveStylePresetId,
+} from "@/lib/book-style-presets";
+import { DEFAULT_STYLE_PRESET_ID } from "@/lib/illustration-style-spines";
 import { isValidCharacterReference } from "@/lib/draft-characters";
 
 /**
@@ -66,12 +74,6 @@ const ROLE_VALUES = new Set([
   "pet",
   "other",
 ]);
-const STYLE_VALUES = new Set<IllustrationStyle>([
-  "watercolor",
-  "cartoon",
-  "fairytale",
-]);
-
 export type PublishBookPageInput = {
   kind: BookPageKind;
   page: number;
@@ -119,6 +121,7 @@ type BookRow = {
   theme: string | null;
   summary: string | null;
   isbn: string | null;
+  layout_style: string | null;
   page_count: number;
   pages_snapshot: string;
   characters_snapshot: string;
@@ -137,9 +140,7 @@ function selectRowById(userId: string, id: string) {
 }
 
 function normalizeStyle(value: string): IllustrationStyle {
-  return STYLE_VALUES.has(value as IllustrationStyle)
-    ? (value as IllustrationStyle)
-    : "watercolor";
+  return value.trim() || DEFAULT_STYLE_PRESET_ID;
 }
 
 function hydrate(row: BookRow): PublishedBook {
@@ -147,6 +148,14 @@ function hydrate(row: BookRow): PublishedBook {
   const characters = JSON.parse(
     row.characters_snapshot,
   ) as PublishedBookCharacter[];
+  let layoutStyle: BookLayoutSnapshot | null = null;
+  if (row.layout_style) {
+    try {
+      layoutStyle = normalizeBookLayoutSnapshot(JSON.parse(row.layout_style));
+    } catch {
+      layoutStyle = null;
+    }
+  }
 
   return {
     id: row.id,
@@ -154,7 +163,8 @@ function hydrate(row: BookRow): PublishedBook {
     publishedAt: row.published_at ?? row.created_at,
     title: row.title,
     style: normalizeStyle(row.style),
-    theme: resolveBookThemeId(row.theme),
+    theme: row.theme || DEFAULT_BOOK_THEME_ID,
+    layoutStyle: layoutStyle ?? buildBookLayoutSnapshot(row.theme),
     summary: normalizeBookSummary(row.summary),
     isbn: normalizeBookIsbn(row.isbn),
     pageCount: row.page_count,
@@ -178,7 +188,7 @@ function validateInput(input: PublishBookInput) {
   if (!title || title.length > BOOK_TITLE_MAX_LENGTH + 1) {
     throw new BookStoreError("BOOK_INPUT_INVALID", "绘本需要一个标题。");
   }
-  if (!STYLE_VALUES.has(input.style)) {
+  if (typeof input.style !== "string" || !input.style.trim()) {
     throw new BookStoreError("BOOK_INPUT_INVALID", "绘本画风无效。");
   }
   if (
@@ -227,8 +237,8 @@ function validateInput(input: PublishBookInput) {
 
   return {
     title,
-    style: input.style,
-    theme: resolveBookThemeId(input.theme),
+    style: resolveStylePresetId(input.style),
+    theme: resolveBookLayoutPresetId(input.theme),
     summary: normalizeBookSummary(input.summary),
     isbn: normalizeBookIsbn(input.isbn),
     pages: buildBookPages(input.pages),
@@ -329,6 +339,7 @@ export async function publishBook(
   draftId?: string,
 ): Promise<PublishedBook> {
   const input = validateInput(rawInput);
+  const layoutStyle = buildBookLayoutSnapshot(input.theme);
 
   if (rawInput.bookId && !selectRowById(userId, rawInput.bookId)) {
     throw new BookStoreError("BOOK_NOT_FOUND", "没有找到原绘本。");
@@ -373,11 +384,12 @@ export async function publishBook(
     withTransaction((db) => {
       db.prepare(
         `INSERT INTO books (id, user_id, title, style, theme, summary, isbn, page_count, pages_snapshot,
-                            characters_snapshot, created_at, updated_at, draft_id, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            characters_snapshot, layout_style, created_at, updated_at, draft_id, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         bookId, userId, input.title, input.style, input.theme, input.summary, input.isbn, countBookInnerPages(orderedPages),
-        JSON.stringify(storedPages), JSON.stringify(storedCharacters), now, now, draftId ?? null, now,
+        JSON.stringify(storedPages), JSON.stringify(storedCharacters), JSON.stringify(layoutStyle),
+        now, now, draftId ?? null, now,
       );
     });
   } catch (error) {

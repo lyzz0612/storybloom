@@ -9,7 +9,8 @@ export type StoryTheme =
   | "fear"
   | "creativity"
   | "custom";
-export type IllustrationStyle = "watercolor" | "cartoon" | "fairytale";
+/** Illustration style preset id; presets are managed in the admin console. */
+export type IllustrationStyle = string;
 export type Language = "zh-en" | "en-zh" | "zh" | "en";
 export type GrowthStoryTreatment =
   | "documentary"

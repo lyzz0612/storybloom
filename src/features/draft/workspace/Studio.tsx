@@ -5,8 +5,10 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phosphor-icons/react";
-import { ContentError, contentRequest, drafts } from "@/lib/client-content";
-import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type GeneratedBoard } from "@/lib/drafts/draft-model";
+import { ContentError, bookStyles, contentRequest, drafts } from "@/lib/client-content";
+import type { BookStyleOptions } from "@/lib/client-content";
+import type { BookLabel, BookStyleTokens } from "@/lib/book-layout";
+import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type StoryDraftView, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
 import { pollDraftIllustrationTask } from "@/lib/draft-task-poll";
@@ -35,7 +37,7 @@ type IllustrationView = {
 };
 
 export default function Studio({ id }: { id: string }) {
-  const [initial, setInitial] = useState<StoryDraft>();
+  const [initial, setInitial] = useState<StoryDraftView>();
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -51,12 +53,15 @@ export default function Studio({ id }: { id: string }) {
   return initial?.id === id ? <Workspace key={id} initial={initial} /> : <p role="status">正在翻开草稿…</p>;
 }
 
-function Workspace({ initial }: { initial: StoryDraft }) {
+function Workspace({ initial }: { initial: StoryDraftView }) {
   const query = useSearchParams();
   const tab = tabs.find(t => t.value === query.get("tab"))?.value ?? "board";
-  const [draft, setDraft] = useState(initial);
-  const latest = useRef(initial);
-  const persisted = useRef(initial);
+  const [draft, setDraft] = useState<StoryDraft>(initial);
+  const latest = useRef<StoryDraft>(initial);
+  const persisted = useRef<StoryDraft>(initial);
+  const [layoutStyle, setLayoutStyle] = useState<BookStyleTokens>(initial.layoutStyle);
+  const [label, setLabel] = useState<BookLabel>(initial.label);
+  const [styleOptions, setStyleOptions] = useState<BookStyleOptions>();
   const [pageId, setPageId] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,6 +75,14 @@ function Workspace({ initial }: { initial: StoryDraft }) {
   const requests = useRef(new Set<string>());
   const [views, setViews] = useState<Record<string, IllustrationView>>({});
   const mounted = useRef(true);
+  useEffect(() => {
+    let live = true;
+    bookStyles.get().then(
+      result => { if (live) setStyleOptions(result); },
+      () => undefined,
+    );
+    return () => { live = false; };
+  }, []);
   const { pages, revision } = currentRevision(draft);
   const index = Math.max(0, pages.findIndex(p => p.id === pageId));
   const source = pages[index];
@@ -250,7 +263,8 @@ function Workspace({ initial }: { initial: StoryDraft }) {
       await queue.flush();
       const next = await drafts.update(draft.id, typeof action === "number" ? { restore: action } : { snapshot: true });
       persisted.current = latest.current = next;
-      setDraft(next); setHistoryOpen(false); setSaving(false); setSaveError("");
+      setDraft(next); setLayoutStyle(next.layoutStyle); setLabel(next.label);
+      setHistoryOpen(false); setSaving(false); setSaveError("");
       if (action === "publish") setBookId((await drafts.publish(draft.id)).id);
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
@@ -276,11 +290,15 @@ function Workspace({ initial }: { initial: StoryDraft }) {
           onRebuild={instruction => void assist("board", instruction)} generating={ai.board} disabled={busy}
           onSelect={position => { setPageId(pages[position]?.id || ""); switchTab("pages"); }} />
           : tab === "cast" ? <Cast draftId={draft.id} characters={draft.characters} style={draft.style}
-            theme={draft.theme}
+            theme={draft.theme} styleOptions={styleOptions?.styles} layoutOptions={styleOptions?.layouts}
             onRecognize={() => void assist("cast")} recognizing={ai.cast}
             canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
             onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })}
-            onTheme={theme => change({ ...latest.current, theme })} />
+            onTheme={theme => {
+              const option = styleOptions?.layouts.find(item => item.id === theme);
+              if (option) setLayoutStyle(option.tokens);
+              change({ ...latest.current, theme });
+            }} />
           : <div className={preview ? styles.preview : styles.layout}>
             {!preview && <div className={styles.strip} aria-label="页面缩略图">
               {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
@@ -292,7 +310,8 @@ function Workspace({ initial }: { initial: StoryDraft }) {
               <div className={styles.frame}>
                 <PageFrame
                   variant={page.kind}
-                  theme={draft.theme}
+                  tokens={layoutStyle}
+                  label={label}
                   title={page.kind === "cover" ? (page.text.trim() || draft.title) : undefined}
                   summary={draft.summary}
                   text={page.text}

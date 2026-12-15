@@ -14,9 +14,11 @@ import {
   DEFAULT_BOOK_THEME_ID,
   normalizeBookIsbn,
   normalizeBookSummary,
-  resolveBookThemeId,
+  type BookLabel,
+  type BookStyleTokens,
   type BookThemeId,
 } from "@/lib/book-layout";
+import { DEFAULT_STYLE_PRESET_ID } from "@/lib/illustration-style-spines";
 
 export type DraftPageKind = "cover" | "inner" | "back";
 export type DraftImageStatus = "empty" | "pending" | "complete" | "failed";
@@ -78,14 +80,10 @@ export interface StoryDraft {
   updatedAt: string;
 }
 
-export const ILLUSTRATION_STYLES: Array<{ value: IllustrationStyle; label: string }> = [
-  { value: "watercolor", label: "水彩" },
-  { value: "cartoon", label: "卡通" },
-  { value: "fairytale", label: "童话" },
-];
-
-function normalizeStyle(value: unknown): IllustrationStyle {
-  return value === "cartoon" || value === "fairytale" ? value : "watercolor";
+/** API view of a draft: the stored preset references plus their resolved values. */
+export interface StoryDraftView extends StoryDraft {
+  layoutStyle: BookStyleTokens;
+  label: BookLabel;
 }
 
 export const DRAFT_REVISION_LIMIT = 20;
@@ -162,7 +160,7 @@ export function createDraftRecord({
   backDescription,
   coverText = "",
   backText = "",
-  style = "watercolor",
+  style = DEFAULT_STYLE_PRESET_ID,
   theme = DEFAULT_BOOK_THEME_ID,
   summary = "",
   isbn = "",
@@ -183,11 +181,11 @@ export function createDraftRecord({
   return {
     id,
     title: normalizeDraftTitle(title, FALLBACK_DRAFT_TITLE),
-    theme: resolveBookThemeId(theme),
+    theme: typeof theme === "string" && theme.trim() ? theme : DEFAULT_BOOK_THEME_ID,
     summary: normalizeBookSummary(summary),
     isbn: normalizeBookIsbn(isbn),
     characters: [],
-    style: normalizeStyle(style),
+    style: typeof style === "string" && style.trim() ? style : DEFAULT_STYLE_PRESET_ID,
     revisions: [
       {
         revision: 1,

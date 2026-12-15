@@ -8,24 +8,7 @@ import type {
 } from "@/types";
 import { describeOutfit, getStartingOutfit } from "@/lib/story-wardrobe";
 import { getFamilyCharacterAgeGuidance, getFamilyCharacterLifeStage, normalizeFamilyCharacterAppearance } from "@/lib/family-character-identity";
-
-const STYLE_LOCKS: Record<IllustrationStyle, string> = {
-  watercolor:
-    "premium soft 3D children's storybook rendering, rounded clay-like materials, gentle studio lighting, soft edges, and the same polished material response on every page",
-  cartoon:
-    "premium playful 3D children's animation rendering, rounded forms, clean polished materials, expressive but stable facial design, and the same line and material quality on every page",
-  fairytale:
-    "premium dreamy 3D fairytale storybook rendering, rounded clay-like materials, whimsical soft lighting, elegant detail, and the same rendering quality on every page",
-};
-
-const PALETTE_LOCKS: Record<IllustrationStyle, string> = {
-  watercolor:
-    "warm pastel colors, creamy highlights, muted shadows, and gentle natural skin tones",
-  cartoon:
-    "bright but controlled colors, warm highlights, clean midtones, and natural skin tones without oversaturation",
-  fairytale:
-    "dreamy lavender-blue ambience, warm golden highlights, soft shadows, and natural skin tones",
-};
+import { resolveStylePreset } from "@/lib/book-style-presets";
 
 function hasSourceReference(character: FamilyCharacterInput) {
   return Boolean(character.sourceReferenceAssetPath);
@@ -118,10 +101,11 @@ export function buildStoryVisualBible(
     | "parentFacts"
   >,
 ): StoryVisualBible {
+  const stylePreset = resolveStylePreset(input.style);
   return {
     version: 1,
-    seriesStyleLock: STYLE_LOCKS[input.style],
-    paletteLock: PALETTE_LOCKS[input.style],
+    seriesStyleLock: stylePreset.styleLock,
+    paletteLock: stylePreset.palette,
     continuityPolicy: [
       "Treat every illustration as an independent scene generated from this same fixed bible, never from the previous page. Do not make unplanned wardrobe, hairstyle, age, facial-structure, body-proportion, material, or palette changes. Carry each person's written outfit through continuous action. Change only that wearer's clothing when the story establishes a change.",
       getRecurringPropPolicy(input),

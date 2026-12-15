@@ -56,7 +56,7 @@
 
 .textZone p {
   margin: 0;
-  font-size: 3.34cqw;
+  font-size: var(--page-size-body);
   line-height: 1.75;
   white-space: pre-wrap;
 }
@@ -103,7 +103,7 @@
 
 .coverCaption h2 {
   margin: 0;
-  font-size: 8.1cqw;
+  font-size: var(--page-size-cover-title);
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -112,13 +112,13 @@
 
 .coverCaption p {
   margin: 0;
-  font-size: 2.62cqw;
+  font-size: var(--page-size-cover-summary);
   line-height: 1.5;
   color: #f3e6d2;
 }
 
 .brand {
-  font-size: 2.38cqw;
+  font-size: var(--page-size-brand);
   letter-spacing: 0.5em;
   color: #f3e6d2;
   opacity: 0.65;
@@ -147,7 +147,7 @@
   margin: 6cqw 0 0;
   max-width: 88%;
   text-align: center;
-  font-size: 3.58cqw;
+  font-size: var(--page-size-back-text);
   line-height: 1.6;
   white-space: pre-wrap;
 }
@@ -171,7 +171,7 @@
 }
 
 .brandInline {
-  font-size: 2.4cqw;
+  font-size: var(--page-size-brand);
   letter-spacing: 0.2em;
 }
 

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   BOOK_LAYOUT,
-  BOOK_THEMES,
+  BOOK_LAYOUT_PRESET_SEEDS,
   DEFAULT_BOOK_THEME_ID,
-  getBookTheme,
+  bookFrameCssVars,
+  normalizeBookLayoutSnapshot,
   normalizeBookIsbn,
   normalizeBookSummary,
-  resolveBookThemeId,
+  resolveBookLayoutSeed,
   sequenceBookPages,
 } from "@/lib/book-layout";
 
@@ -27,16 +28,33 @@ describe("book layout geometry", () => {
   });
 });
 
-describe("book themes", () => {
-  it("resolves unknown or missing ids to the default theme", () => {
-    expect(resolveBookThemeId(undefined)).toBe(DEFAULT_BOOK_THEME_ID);
-    expect(resolveBookThemeId("missing")).toBe(DEFAULT_BOOK_THEME_ID);
-    expect(getBookTheme("missing").id).toBe(DEFAULT_BOOK_THEME_ID);
+describe("book layout preset seeds", () => {
+  it("resolves unknown or missing ids to the default preset", () => {
+    expect(resolveBookLayoutSeed(undefined).id).toBe(DEFAULT_BOOK_THEME_ID);
+    expect(resolveBookLayoutSeed("missing").id).toBe(DEFAULT_BOOK_THEME_ID);
   });
 
   it("exposes the presets with unique ids", () => {
-    expect(new Set(BOOK_THEMES.map((theme) => theme.id)).size).toBe(BOOK_THEMES.length);
-    expect(BOOK_THEMES.some((theme) => theme.id === "default")).toBe(true);
+    expect(new Set(BOOK_LAYOUT_PRESET_SEEDS.map((preset) => preset.id)).size).toBe(BOOK_LAYOUT_PRESET_SEEDS.length);
+    expect(BOOK_LAYOUT_PRESET_SEEDS.some((preset) => preset.id === "default")).toBe(true);
+  });
+
+  it("writes the five book font sizes as page-width relative CSS variables", () => {
+    const vars = bookFrameCssVars(resolveBookLayoutSeed("default"));
+    expect(vars["--page-size-body"]).toBe("3.337cqw");
+    expect(vars["--page-size-cover-title"]).toBe("8.104cqw");
+    expect(vars["--page-size-brand"]).toBe("2.384cqw");
+  });
+
+  it("normalizes a stored layout snapshot and rejects malformed ones", () => {
+    const valid = {
+      paper: "#ffffff", ink: "#3b322c", accent: "#b79b7f", font: "serif",
+      sizes: { body: 14, coverTitle: 34, coverSummary: 11, backText: 15, brand: 10 },
+      label: { text: "", note: "家庭自制绘本" },
+    };
+    expect(normalizeBookLayoutSnapshot(valid)).toEqual(valid);
+    expect(normalizeBookLayoutSnapshot({ ...valid, paper: "white" })).toBeNull();
+    expect(normalizeBookLayoutSnapshot({ ...valid, sizes: { ...valid.sizes, body: 99 } })).toBeNull();
   });
 
   it("normalizes summary and isbn input", () => {

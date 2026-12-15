@@ -447,6 +447,7 @@ async function runRenderMediaOnWeb({
 
 export async function renderStoryVideo({
   title,
+  label,
   pages,
   narrationMode,
   cachedAudioAssets,
@@ -457,6 +458,7 @@ export async function renderStoryVideo({
   onProgress,
 }: {
   title: string;
+  label?: string;
   pages: StoryPage[];
   narrationMode: StoryVideoNarrationMode;
   cachedAudioAssets?: StoryVideoAudioAsset[];
@@ -540,6 +542,7 @@ export async function renderStoryVideo({
 
     const props: StoryVideoCompositionProps = {
       title,
+      label,
       fps: STORY_VIDEO_FPS,
       narrationMode,
       scenes: renderScenes,

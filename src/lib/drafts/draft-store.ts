@@ -19,14 +19,20 @@ import {
 import {
   BOOK_ISBN_MAX_LENGTH,
   BOOK_SUMMARY_MAX_LENGTH,
+  DEFAULT_BOOK_THEME_ID,
   normalizeBookIsbn,
   normalizeBookSummary,
-  resolveBookThemeId,
   type BookThemeId,
 } from "@/lib/book-layout";
 import {
+  hasBookLayoutPreset,
+  hasStylePreset,
+  resolveBookLayoutPresetId,
+  resolveStylePresetId,
+} from "@/lib/book-style-presets";
+import {
   appendDraftRevision, applyDraftPages, createDraftRecord, currentRevision,
-  ILLUSTRATION_STYLES, renameDraftRecord, restoreDraftRevision,
+  renameDraftRecord, restoreDraftRevision,
   type DraftPage, type SceneDescriptions, type StoryDraft,
 } from "./draft-model";
 
@@ -106,7 +112,7 @@ function hydrate(row: DraftRow): StoryDraft {
     Array<{ revision: number; createdAt: string; pageCount: number; pages: string }>;
   return {
     ...row,
-    theme: resolveBookThemeId(row.theme),
+    theme: row.theme || DEFAULT_BOOK_THEME_ID,
     summary: normalizeBookSummary(row.summary),
     isbn: normalizeBookIsbn(row.isbn),
     characters: JSON.parse(row.characters),
@@ -173,6 +179,7 @@ export function createDraft(userId: string, input: CreateDraftInput) {
     (input.isbn === undefined || validText(input.isbn, BOOK_ISBN_MAX_LENGTH)) &&
     (input.descriptions === undefined || (Array.isArray(input.descriptions) && input.descriptions.length === input.innerTexts.length && input.descriptions.every(t => validText(t)))) &&
     (input.storyId === undefined || validId(input.storyId)), "草稿分镜输入无效。" );
+  check(input.theme === undefined || hasBookLayoutPreset(input.theme), "版式主题无效。");
   const { title, innerTexts, coverText, backText, storyId, descriptions, coverDescription, backDescription, theme, summary, isbn } = input;
   return withTransaction(db => {
     if (storyId) {
@@ -209,11 +216,12 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       draft = renameDraftRecord(draft, title, now);
     }
     if (style !== undefined) {
-      check(ILLUSTRATION_STYLES.some(s => s.value === style), "画风无效。");
+      check(hasStylePreset(style), "画风无效。");
       draft.style = style;
     }
     if (theme !== undefined) {
-      draft.theme = resolveBookThemeId(theme);
+      check(hasBookLayoutPreset(theme), "版式主题无效。");
+      draft.theme = theme;
     }
     if (summary !== undefined) {
       check(validText(summary, BOOK_SUMMARY_MAX_LENGTH), "封面简介无效。");
@@ -393,9 +401,9 @@ export async function createDraftFromBook(userId: string, bookId: string) {
   check(isSequentialBookPages(pages), "绘本页序无效。");
   pages.sort((a, b) => a.page - b.page);
   const draft = createDraftRecord({
-    title: row.title, style: row.style, coverText: pages[0].text, backText: pages[pages.length - 1].text,
+    title: row.title, style: resolveStylePresetId(row.style), coverText: pages[0].text, backText: pages[pages.length - 1].text,
     innerTexts: pages.slice(1, -1).map(p => p.text),
-    theme: resolveBookThemeId(row.theme), summary: row.summary ?? "", isbn: row.isbn ?? "",
+    theme: resolveBookLayoutPresetId(row.theme), summary: row.summary ?? "", isbn: row.isbn ?? "",
   });
   const characters: PublishedBookCharacter[] = JSON.parse(row.characters_snapshot);
   draft.characters = characters.map(c => ({

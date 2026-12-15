@@ -104,7 +104,7 @@ const generateSchema = z.object({
   storyTreatment: z
     .enum(["documentary", "warm-imagination", "fairytale"])
     .optional(),
-  style: z.enum(["watercolor", "cartoon", "fairytale"]),
+  style: z.string().trim().min(1).max(128),
   language: z.enum(["zh-en", "en-zh", "zh", "en"]),
   characterReferenceId: z.string().max(80).optional(),
   characterReferenceLabel: z.string().max(80).optional(),

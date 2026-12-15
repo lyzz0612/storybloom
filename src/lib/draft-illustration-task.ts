@@ -10,7 +10,7 @@ export const draftIllustrationSchema = z.object({
   title: z.string().max(60).default(""),
   text: z.string().max(4000).default(""),
   description: z.string().max(4000).optional(),
-  style: z.enum(["watercolor", "cartoon", "fairytale"]),
+  style: z.string().trim().min(1).max(128),
   characters: z
     .array(
       z.object({

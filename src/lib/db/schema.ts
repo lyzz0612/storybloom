@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -217,6 +217,31 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     is_secret INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
+  // v10: admin-managed illustration style and book layout presets.
+  `CREATE TABLE IF NOT EXISTS style_presets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    spine TEXT NOT NULL,
+    style_lock TEXT NOT NULL,
+    palette TEXT NOT NULL,
+    sort INTEGER NOT NULL DEFAULT 0,
+    is_builtin INTEGER NOT NULL DEFAULT 0,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS layout_presets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    paper TEXT NOT NULL,
+    ink TEXT NOT NULL,
+    accent TEXT NOT NULL,
+    font TEXT NOT NULL,
+    sizes TEXT NOT NULL,
+    sort INTEGER NOT NULL DEFAULT 0,
+    is_builtin INTEGER NOT NULL DEFAULT 0,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS inspirations (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     child_name TEXT NOT NULL, child_key TEXT NOT NULL, occurred_on TEXT NOT NULL,
@@ -314,4 +339,5 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "books", column: "theme", definition: "TEXT NOT NULL DEFAULT 'default'" },
   { table: "books", column: "summary", definition: "TEXT NOT NULL DEFAULT ''" },
   { table: "books", column: "isbn", definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: "books", column: "layout_style", definition: "TEXT" },
 ];

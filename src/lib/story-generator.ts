@@ -26,9 +26,7 @@ import {
   normalizeFamilyCharacterAppearance,
 } from "@/lib/family-character-identity";
 
-import { STYLE_SPINES } from "@/lib/illustration-style-spines";
-
-export { STYLE_SPINES };
+import { resolveStylePreset } from "@/lib/book-style-presets";
 
 const AGE_GUIDELINES: Record<string, string> = {
   "2-3": "Very short sentences. Repetition is welcome. Keep ideas concrete and comforting.",
@@ -516,7 +514,7 @@ function createMockStory(input: StoryInput): {
         `Theme: ${themeLabel}.`,
         STORYBOOK_COMPOSITION_RULES,
         "No text in image.",
-        STYLE_SPINES[input.style],
+        resolveStylePreset(input.style).spine,
       ].filter(Boolean).join(" "),
       castIds,
       imageStatus: "pending" as const,
@@ -615,7 +613,7 @@ function createCustomFallbackPages(
         weatherNameGuard,
         STORYBOOK_COMPOSITION_RULES,
         "No text in image.",
-        STYLE_SPINES[input.style],
+        resolveStylePreset(input.style).spine,
       ]
         .filter(Boolean)
         .join(" "),
@@ -1214,7 +1212,7 @@ function createRandomizedMockStory(input: StoryInput): {
         `Theme: ${themeLabel}.`,
         STORYBOOK_COMPOSITION_RULES,
         "No text in image.",
-        STYLE_SPINES[input.style],
+        resolveStylePreset(input.style).spine,
       ].filter(Boolean).join(" "),
       castIds,
       imageStatus: "pending" as const,
@@ -1234,7 +1232,7 @@ function normalizeStoryPages(input: StoryInput, pages: StoryPage[]) {
     throw new Error("Story generator must return exactly 8 pages");
   }
 
-  const styleSpine = STYLE_SPINES[input.style];
+  const styleSpine = resolveStylePreset(input.style).spine;
   const familyCharacters = getFamilyCharacters(input);
   const familyCharacterIds = new Set(familyCharacters.map((character) => character.id));
   const protagonistCharacterId = getStoryProtagonist(input)?.id;
@@ -1820,7 +1818,7 @@ export async function generateStoryText(
       usesFirstPerson(input)
         ? "Tell the page narration as the selected protagonist speaking in first person: 我/我的 and I/me/my."
         : null,
-      `Illustration style: ${input.style}.`,
+      `Illustration style: ${resolveStylePreset(input.style).name}.`,
       `Use creative seed ${creativeSeed}.`,
       isCustomTheme
         ? `The exact binding story premise is: ${themeDescription}. Do not change it into another story.`

@@ -6,7 +6,7 @@
 import type { DraftCharacterRole } from "@/lib/draft-characters";
 import type { DraftCharacterReference } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
-import type { BookThemeId } from "@/lib/book-layout";
+import type { BookLayoutSnapshot, BookThemeId } from "@/lib/book-layout";
 
 export type BookPageKind = "cover" | "inner" | "back";
 
@@ -44,6 +44,8 @@ export interface PublishedBook {
   summary: string;
   /** Optional ISBN/barcode line printed on the back cover; empty when absent. */
   isbn: string;
+  /** Concrete page style frozen at publish time; reading/PDF only use this. */
+  layoutStyle: BookLayoutSnapshot;
   /** Inner page count; cover and back page are always additional. */
   pageCount: number;
   pages: PublishedBookPage[];

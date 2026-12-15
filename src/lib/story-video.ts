@@ -2,6 +2,11 @@ import type { StoryPage } from "@/types";
 
 export type StoryVideoNarrationMode = "zh" | "en" | "zh-en" | "none";
 
+/** Trimmed watermark text; an empty result means the watermark is hidden. */
+export function getStoryVideoBrandLabel(label?: string) {
+  return typeof label === "string" ? label.trim() : "";
+}
+
 export const STORY_VIDEO_FPS = 24;
 export const STORY_VIDEO_WIDTH = 720;
 export const STORY_VIDEO_HEIGHT = 1280;
