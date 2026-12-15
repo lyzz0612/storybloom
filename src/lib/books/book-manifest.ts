@@ -13,13 +13,16 @@ export interface BookManifest {
   id: string;
   title: string;
   summary: string;
+  format: "images";
   cover: string;
   pages: BookManifestPage[];
 }
 
 /**
  * Builds the JSON contract shared by the full ZIP and the R2 reader package.
- * Page images are included only when the corresponding file actually exists.
+ * Images are always addressed as sibling files, hence the fixed `images`
+ * format. Page images are included only when the corresponding file actually
+ * exists.
  */
 export function buildBookManifest(
   book: PublishedBook,
@@ -43,6 +46,7 @@ export function buildBookManifest(
     id: book.id,
     title: book.title,
     summary: book.summary,
+    format: "images",
     cover: "cover.webp",
     pages,
   };

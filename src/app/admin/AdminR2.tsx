@@ -128,8 +128,8 @@ export default function AdminR2() {
       <section className={styles.card}>
         <h2>R2 配置</h2>
         <p className={styles.muted}>
-          StoryBloom 使用 S3 API 上传阅读包。配置保存后，绘本所有者可以在绘本阅读页点击「发布到 R2」。
-          公开访问域名由阅读器 Worker 配置，两者的目录必须一致。
+          StoryBloom 使用 S3 API 上传阅读包，绘本会上传到「目录/pictures/&lt;bookId&gt;/」。配置保存后，绘本所有者可以在绘本阅读页点击「发布到 R2」。
+          公开访问域名与事件路径由阅读器 Worker 配置，两者的目录必须一致。
         </p>
         <form onSubmit={save}>
           <div className={styles.formGrid}>

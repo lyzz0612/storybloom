@@ -139,7 +139,7 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
       const response = await fetch(`/api/books/${book.id}/r2-export`, { method: "POST" });
       const result = await response.json().catch(() => null) as { error?: string; keys?: string[] } | null;
       if (!response.ok) throw new Error(result?.error || "发布到 R2 失败，请稍后再试。");
-      setPublishNotice({ tone: "success", text: `已发布到 R2（${result?.keys?.length ?? 3} 个对象）。` });
+      setPublishNotice({ tone: "success", text: `已发布到 R2（封面、内页和 book.json 共 ${result?.keys?.length ?? 0} 个对象）。` });
     } catch (cause) {
       setPublishNotice({ tone: "error", text: cause instanceof Error ? cause.message : "发布到 R2 失败，请稍后再试。" });
     } finally {

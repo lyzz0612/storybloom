@@ -13,9 +13,9 @@ import { listMediaObjects, readMediaObject } from "@/lib/media/media-store";
 /**
  * Published books have two export shapes:
  * - the manual ZIP contains every JSON file and image;
- * - the R2 reader package keeps inner book.json, a standalone cover and an
- *   inner-images ZIP. The reader index is owned by the other repository and is
- *   never written here.
+ * - the R2 reader package keeps inner book.json, a standalone cover and one
+ *   object per inner page image. The reader index is owned by the other
+ *   repository and is never written here.
  */
 
 const BOOK_BUCKET = "books";
@@ -87,7 +87,12 @@ export async function buildBookArchive(
 export async function buildR2BookPackage(
   userId: string,
   bookId: string,
-): Promise<{ book: PublishedBook; cover: Buffer; imagesZip: Buffer; bookJson: Buffer }> {
+): Promise<{
+  book: PublishedBook;
+  cover: Buffer;
+  pageImages: Array<{ name: string; data: Buffer }>;
+  bookJson: Buffer;
+}> {
   const book = getBook(userId, bookId);
   if (!book) {
     throw new BookExportError("BOOK_NOT_FOUND", "没有找到这本绘本。");
@@ -100,17 +105,17 @@ export async function buildR2BookPackage(
   }
 
   const manifest = buildBookManifest(book, new Set(images.keys()), "reader");
-  const entries: Array<{ name: string; data: Uint8Array }> = [];
+  const pageImages: Array<{ name: string; data: Buffer }> = [];
   for (const page of manifest.pages) {
     if (!page.image) continue;
     const image = images.get(page.image);
-    if (image) entries.push({ name: page.image, data: image });
+    if (image) pageImages.push({ name: page.image, data: image });
   }
 
   return {
     book,
     cover,
-    imagesZip: createZip(entries),
+    pageImages,
     bookJson: serializeBookManifest(book, images, "reader"),
   };
 }
