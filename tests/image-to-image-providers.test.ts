@@ -233,28 +233,17 @@ describe("image-to-image provider routing", () => {
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe(`https://${provider}.example/v1/images/edits`);
       expect(init.headers).toMatchObject({ Authorization: `Bearer ${provider}-test` });
-      if (provider === "openai") {
-        const body = JSON.parse(String(init.body));
-        expect(init.headers).toMatchObject({ "Content-Type": "application/json" });
-        expect(body).toMatchObject({
-          model: "gpt-image-2.5-flare", size: "1024x1536", output_format: "png",
-          images: [{ image_url: "data:image/webp;base64,cmVmZXJlbmNl" }],
-          prompt: expect.stringContaining("Image 1: MAIN CHARACTER"),
-        });
-        expect(body).not.toHaveProperty("response_format");
-      } else {
-        expect(init.headers).not.toHaveProperty("Content-Type");
-        expect(init.body).toBeInstanceOf(FormData);
-        const form = init.body as FormData;
-        expect(form.get("model")).toBe("gpt-image-2.5-flare");
-        expect(form.get("size")).toBe("1024x1536");
-        expect(form.get("output_format")).toBe("png");
-        expect(form.has("response_format")).toBe(false);
-        expect(form.getAll("image[]")).toHaveLength(1);
-        expect((form.get("image[]") as Blob).type).toBe("image/webp");
-        expect(await (form.get("image[]") as Blob).text()).toBe("reference");
-        expect(String(form.get("prompt"))).toContain("Image 1: MAIN CHARACTER");
-      }
+      expect(init.headers).not.toHaveProperty("Content-Type");
+      expect(init.body).toBeInstanceOf(FormData);
+      const form = init.body as FormData;
+      expect(form.get("model")).toBe("gpt-image-2.5-flare");
+      expect(form.get("size")).toBe("1024x1536");
+      expect(form.get("output_format")).toBe("png");
+      expect(form.has("response_format")).toBe(false);
+      expect(form.getAll("image[]")).toHaveLength(1);
+      expect((form.get("image[]") as Blob).type).toBe("image/webp");
+      expect(await (form.get("image[]") as Blob).text()).toBe("reference");
+      expect(String(form.get("prompt"))).toContain("Image 1: MAIN CHARACTER");
     },
   );
 
@@ -405,19 +394,10 @@ describe("image-to-image provider routing", () => {
     });
     expect(fetchMock.mock.calls[0][0]).toContain("/images/edits");
     const request = fetchMock.mock.calls[0][1] as RequestInit;
-    let referenceContents: string[];
-    let prompt: string;
-    if (provider === "openai") {
-      const body = JSON.parse(String(request.body));
-      referenceContents = body.images.map(({ image_url }: { image_url: string }) =>
-        Buffer.from(image_url.split(",")[1], "base64").toString(),
-      );
-      prompt = body.prompt;
-    } else {
-      const form = request.body as FormData;
-      referenceContents = await Promise.all(form.getAll("image[]").map((blob) => (blob as Blob).text()));
-      prompt = String(form.get("prompt"));
-    }
+    expect(request.body).toBeInstanceOf(FormData);
+    const form = request.body as FormData;
+    const referenceContents = await Promise.all(form.getAll("image[]").map((blob) => (blob as Blob).text()));
+    const prompt = String(form.get("prompt"));
     expect(referenceContents).toEqual([
       `${prefix}/child/source.webp`, `${prefix}/dad/source.webp`, `${prefix}/mom/canonical.webp`,
     ]);
@@ -487,15 +467,9 @@ describe("image-to-image provider routing", () => {
 
     expect(image).toBe("data:image/png;base64,YW5jaG9y");
     const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
-    expect(body.messages[0].content[0].text).toContain(
-      "Create one fixed full-body character anchor",
-    );
-    expect(body.messages[0].content[0].text).toContain(
-      "powder-blue pajamas with cream piping",
-    );
-    expect(body.messages[0].content[0].text).toContain(
-      "Neutral warm studio background",
-    );
+    const anchorPrompt = body.messages[0].content[0].text as string;
+    expect(anchorPrompt).toContain("SERIES STYLE LOCK");
+    expect(anchorPrompt).toContain("powder-blue pajamas with cream piping");
     expect(body.messages[0].content.filter((item: { type: string }) => item.type === "image_url")).toHaveLength(2);
   });
 

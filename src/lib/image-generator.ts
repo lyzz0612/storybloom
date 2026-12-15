@@ -1392,7 +1392,9 @@ async function requestGptImage(input: {
   let lastErrorClass: GenerationErrorClass = "unknown";
   const promptWithReferenceOrder = withOrderedReferences(input.promptText, input.references);
   const isEdit = input.references.length > 0;
-  const useJson = !isEdit || input.provider === "openai";
+  // Generations use JSON; edits must follow the standard multipart form-data
+  // upload (many relays, including new-api, reject JSON with image references).
+  const useJson = !isEdit;
   const legacyResponseFormat = input.provider === "cpa";
 
   for (let attempt = 1; attempt <= input.maxAttempts; attempt += 1) {
@@ -1733,7 +1735,7 @@ async function requestConfiguredReferenceImage(
         model: getImageProviderModel(provider),
         prompt,
         started: startedAt,
-        error: SAFE_ILLUSTRATION_ERROR,
+        error: `${SAFE_ILLUSTRATION_ERROR}（${lastErrorClass}）`,
       });
       logGenerationEvent(
         {
@@ -2063,7 +2065,7 @@ export async function generateIllustration(
           model,
           prompt: providerPrompt,
           started: startedMs,
-          error: SAFE_ILLUSTRATION_ERROR,
+          error: `${SAFE_ILLUSTRATION_ERROR}（${lastErrorClass}）`,
         });
         attempts.push({
           provider,

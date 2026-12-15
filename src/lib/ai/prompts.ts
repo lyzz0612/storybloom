@@ -320,7 +320,9 @@ export function isPromptId(value: unknown): value is PromptId {
 
 function readOverride(id: PromptId): { value: string; updatedAt: string } | undefined {
   // Unit tests without an isolated database must not create/read a developer DB.
-  if (process.env.NODE_ENV === "test" && !process.env.STORYBLOOM_DB_PATH) return undefined;
+  // Vitest may load a developer .env.local whose NODE_ENV is "development".
+  const inTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  if (inTest && !process.env.STORYBLOOM_DB_PATH) return undefined;
   try {
     const row = getDatabase()
       .prepare("SELECT value, updated_at AS updatedAt FROM app_settings WHERE key = ?")

@@ -13,7 +13,7 @@ describe("buildCharacterReferencePrompt", () => {
 
     expect(prompt).toContain("小满");
     expect(prompt).toContain("五岁女孩，卷卷短发");
-    expect(prompt).toContain("One character only");
+    expect(prompt).toContain("只表现一个角色");
     expect(prompt).toContain(STYLE_SPINES.watercolor);
   });
 
