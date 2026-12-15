@@ -1,0 +1,93 @@
+.prompts {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.line, .filters, .filters button, .copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.line > :first-child { margin-right: auto; }
+
+.filters button, .copy {
+  cursor: pointer;
+  color: #705d50;
+  font-size: .82rem;
+  font-weight: 600;
+  min-height: 42px;
+  border: 1px solid #e3d9ce;
+  border-radius: 10px;
+  padding: 6px 12px;
+  background: #fffdf9;
+}
+.filters button span { font-size: .72rem; color: #913c24; }
+.filters button[aria-pressed="true"] { color: #913c24; border-color: #ce8269; background: #fff0e8; }
+.filters button:hover, .copy:hover { color: #913c24; border-color: currentColor; }
+
+.detailHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.detailHead h3 { margin: 0; font-size: 1.05rem; color: #3d332d; }
+.chip {
+  font-size: .76rem;
+  color: #705d50;
+  border: 1px solid #e3d9ce;
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.field { display: grid; gap: 8px; font-weight: 600; font-size: .86rem; color: #3d332d; }
+.system {
+  width: 100%;
+  min-height: 320px;
+  padding: 14px;
+  border: 1px solid #e3d9ce;
+  border-radius: 10px;
+  background: #fffdf9;
+  color: #3d332d;
+  font: 400 .86rem/1.7 Consolas, "Microsoft YaHei", monospace;
+  resize: vertical;
+}
+.system:focus { outline: 2px solid #ce8269; outline-offset: 1px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.builtin { border-top: 1px solid #e7dbce; padding-top: 14px; display: grid; gap: 8px; }
+.builtin pre {
+  background: #f6f0e9;
+  margin: 0;
+  padding: 14px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40dvh;
+  overflow-y: auto;
+  line-height: 1.65;
+  font-family: Consolas, monospace;
+  font-size: .82rem;
+  user-select: text;
+}
+
+.prompts code {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f6f0e9;
+  color: #705d50;
+  font-family: Consolas, monospace;
+  font-size: .78rem;
+}
+
+@media (max-width: 620px) {
+  .detailHead { flex-direction: column; }
+  .system { min-height: 260px; padding: 10px; }
+  .builtin pre { padding: 10px; }
+}

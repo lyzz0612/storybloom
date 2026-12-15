@@ -72,6 +72,19 @@ describe("buildDraftIllustrationPrompt", () => {
     expect(prompt).toContain("小满: 五岁女孩，短发");
   });
 
+  it("mentions when a character has an attached reference image", () => {
+    const prompt = buildDraftIllustrationPrompt({
+      ...base,
+      characters: [
+        { name: "小满", role: "child", hasReference: true },
+        { name: "妈妈", role: "parent" },
+      ],
+    });
+
+    expect(prompt).toContain("Reference images are attached for: 小满.");
+    expect(prompt).toContain("Cast: 小满 (child protagonist), 妈妈 (parent).");
+  });
+
   it("omits the cast line when no character is chosen", () => {
     expect(buildDraftIllustrationPrompt(base)).not.toContain("Cast:");
   });

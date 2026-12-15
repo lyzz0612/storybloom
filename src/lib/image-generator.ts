@@ -26,6 +26,9 @@ import {
   createDemoIllustrationQualityReport,
   inspectIllustrationQuality,
 } from "@/lib/illustration-quality";
+import { formatPixelSize, nearestPixelSize, parsePixelSize } from "@/lib/image-size";
+import { recordAiCall } from "@/lib/admin/ai-audit";
+import { resolvePromptSystem } from "@/lib/ai/prompts";
 
 const MAX_IMAGE_ATTEMPTS = 3;
 const DEMO_IMAGE_MARKER = "StoryBloom%20Demo";
@@ -55,7 +58,7 @@ const DEFAULT_CPA_IMAGE_MAX_ATTEMPTS = 2;
 const DEFAULT_CPA_IMAGE_TIMEOUT_MS = 120_000;
 const DEFAULT_GPT_IMAGE_MODEL = "gpt-image-2.5-flare";
 const DEFAULT_IMAGE_PROVIDER_ORDER =
-  "agnes:2,openai:2,orbitix:2,dashscope:2,huggingface:2";
+  "openai:1";
 const DEFAULT_IMAGE_PROVIDER_TIMEOUT_MS = 120_000;
 const MAX_IMAGE_PROVIDER_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_IMAGE_DOWNLOAD_TIMEOUT_MS = 30_000;
@@ -73,6 +76,29 @@ const DEFAULT_NEGATIVE_PROMPT =
 const STORY_SCENE_NEGATIVE_PROMPT =
   "repeated front-facing portrait, passport photo, selfie, bust shot, giant head close-up, empty background, identical pose, identical smile, character blocking the whole scene";
 const SAFE_ILLUSTRATION_ERROR = "插图生成失败，请稍后重试。";
+
+function recordImageAudit(input: {
+  category?: string;
+  model?: string;
+  prompt: string;
+  started: number;
+  output?: string;
+  error?: string;
+}) {
+  if (!input.category) return;
+  recordAiCall(
+    {
+      category: input.category,
+      model: input.model ?? "unknown",
+      mode: "image",
+      started: input.started,
+      messages: [{ role: "system", content: input.prompt }],
+      output: input.output ?? "",
+      error: input.error ?? null,
+    },
+    "",
+  );
+}
 
 const CHARACTER_REFERENCE_FILES: Record<string, string> = {
   "boy-sunshine": "boy-sunshine.png",
@@ -102,6 +128,12 @@ type IllustrationOptions = {
   storyId?: string;
   pageNumber?: number;
   style?: IllustrationStyle;
+  /** Requested output size such as "1024x1200"; providers fall back to their env size when absent. */
+  imageSize?: string;
+  /** Audit category for the image call (see ai-audit labels). */
+  auditCategory?: string;
+  /** Internal hook used by generateIllustration to capture the final provider prompt. */
+  onProviderPrompt?: (prompt: string) => void;
   characterReferenceId?: string;
   customCharacterReferenceToken?: string;
   familyCharacters?: FamilyCharacterInput[];
@@ -279,28 +311,8 @@ function isImageProvider(value: string): value is ImageProvider {
 }
 
 function hasProviderKey(provider: ImageProvider) {
-  if (provider === "openai" || provider === "orbitix") {
-    return Boolean(getGptImageConfig(provider).apiKey);
-  }
-
-  if (provider === "dashscope") {
-    return Boolean(getDashScopeKey());
-  }
-
-  if (provider === "huggingface") {
-    return Boolean(getHuggingFaceKey());
-  }
-
-  if (provider === "agnes") {
-    return Boolean(getAgnesKey());
-  }
-
-  if (provider === "cpa") {
-    const config = getCpaImageConfig();
-    return Boolean(config.apiKey && config.baseUrl);
-  }
-
-  return false;
+  // Image generation only supports the OpenAI Images API format.
+  return provider === "openai" && Boolean(getGptImageConfig("openai").apiKey);
 }
 
 function parseImageProviderConfig(configured: string) {
@@ -323,15 +335,12 @@ function parseImageProviderConfig(configured: string) {
 }
 
 function getImageProviderOrderConfig() {
-  return (
-    process.env.IMAGE_PROVIDER_ORDER ||
-    process.env.IMAGE_PROVIDER ||
-    DEFAULT_IMAGE_PROVIDER_ORDER
-  );
+  // Only the OpenAI Images API compatible format is supported.
+  return "openai:1";
 }
 
 function getImageToImageProviderOrderConfig() {
-  return process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER || "agnes:1,cpa:1";
+  return "openai:1";
 }
 
 function getImageProviderOrder() {
@@ -508,10 +517,12 @@ function validatePrivateAssetPath(assetPath: string) {
 async function getPrivateFamilyReferenceImages(options?: IllustrationOptions) {
   const characters = getPageFamilyCharacters(options);
   const seenPaths = new Set<string>();
-  const primaryReferences: Array<{ assetPath: string; label: string }> = [];
-  const secondaryReferences: Array<{ assetPath: string; label: string }> = [];
+  const primaryReferences: Array<{ assetPath: string; bucket?: string; label: string }> = [];
+  const secondaryReferences: Array<{ assetPath: string; bucket?: string; label: string }> = [];
 
   for (const character of characters) {
+    const bucket = character.referenceBucket?.trim() || undefined;
+    const pathKey = (path: string) => `${bucket ?? ""}:${path}`;
     const adult = getFamilyCharacterLifeStage(character.relation) === "adult";
     const sourcePath = character.sourceReferenceAssetPath
       ? validatePrivateAssetPath(character.sourceReferenceAssetPath)
@@ -524,20 +535,22 @@ async function getPrivateFamilyReferenceImages(options?: IllustrationOptions) {
       : null;
     const primaryPath = sourcePath || canonicalPath || legacyPath;
 
-    if (primaryPath && !seenPaths.has(primaryPath)) {
-      seenPaths.add(primaryPath);
+    if (primaryPath && !seenPaths.has(pathKey(primaryPath))) {
+      seenPaths.add(pathKey(primaryPath));
       primaryReferences.push({
         assetPath: primaryPath,
+        bucket,
         label: sourcePath === primaryPath
           ? `CHARACTER ${character.id} (${character.name}) — REAL PHOTO IDENTITY REFERENCE. Match face, hair and actual ${adult ? "adult age, height and build" : "age and proportions"}. Clothing comes from the page wardrobe.`
           : `CHARACTER ${character.id} (${character.name}) — CANONICAL CARTOON REFERENCE. Match face, hair and rendering style. Preserve ${adult ? "adult" : "actual"} proportions. Clothing comes from the page wardrobe.`,
       });
     }
 
-    if (sourcePath && canonicalPath && !seenPaths.has(canonicalPath)) {
-      seenPaths.add(canonicalPath);
+    if (sourcePath && canonicalPath && !seenPaths.has(pathKey(canonicalPath))) {
+      seenPaths.add(pathKey(canonicalPath));
       secondaryReferences.push({
         assetPath: canonicalPath,
+        bucket,
         label: adult
           ? `CHARACTER ${character.id} (${character.name}) — CANONICAL CARTOON STYLE REFERENCE. Match hair and material style, keep adult proportions from the photo.`
           : `CHARACTER ${character.id} (${character.name}) — CANONICAL CARTOON BODY AND STYLE REFERENCE. Match hairstyle, proportions and illustrated likeness.`,
@@ -553,12 +566,11 @@ async function getPrivateFamilyReferenceImages(options?: IllustrationOptions) {
     return [];
   }
 
-  const bucket = process.env.SUPABASE_FAMILY_ASSETS_BUCKET || DEFAULT_FAMILY_ASSETS_BUCKET;
   return Promise.all(
-    references.map(async ({ assetPath, label }) => {
+    references.map(async ({ assetPath, bucket, label }) => {
       return {
         dataUri: await getPrivateFamilyReferenceDataUri(
-          bucket,
+          bucket || process.env.SUPABASE_FAMILY_ASSETS_BUCKET || DEFAULT_FAMILY_ASSETS_BUCKET,
           assetPath,
           options?.referenceCacheKey,
         ),
@@ -1114,6 +1126,8 @@ async function generateDashScopeIllustration(
     pageNumber?: number;
     style?: IllustrationStyle;
     characterReferenceId?: string;
+    imageSize?: string;
+    onProviderPrompt?: (prompt: string) => void;
   }
 ): Promise<string> {
   const dashscopeKey = getDashScopeKey();
@@ -1134,6 +1148,7 @@ async function generateDashScopeIllustration(
       .filter(Boolean)
       .join(" ")
   );
+  options?.onProviderPrompt?.(promptText);
   const messageContent = [
     ...(referenceImage ? [{ image: referenceImage }] : []),
     { text: promptText },
@@ -1164,7 +1179,12 @@ async function generateDashScopeIllustration(
           ].join(", "),
           prompt_extend: true,
           watermark: false,
-          size: process.env.DASHSCOPE_IMAGE_SIZE || DEFAULT_DASHSCOPE_IMAGE_SIZE,
+          size: (() => {
+            const requested = parsePixelSize(options?.imageSize);
+            return requested
+              ? formatPixelSize(requested, "*")
+              : process.env.DASHSCOPE_IMAGE_SIZE || DEFAULT_DASHSCOPE_IMAGE_SIZE;
+          })(),
           seed,
         },
       }),
@@ -1195,6 +1215,8 @@ async function generateHuggingFaceIllustration(
     pageNumber?: number;
     style?: IllustrationStyle;
     characterReferenceId?: string;
+    imageSize?: string;
+    onProviderPrompt?: (prompt: string) => void;
   }
 ): Promise<string> {
   const huggingFaceKey = getHuggingFaceKey();
@@ -1215,13 +1237,15 @@ async function generateHuggingFaceIllustration(
       .filter(Boolean)
       .join(" ")
   );
+  options?.onProviderPrompt?.(promptText);
   const model = process.env.HUGGINGFACE_IMAGE_MODEL || DEFAULT_HUGGINGFACE_IMAGE_MODEL;
   const endpoint = `${HUGGINGFACE_IMAGE_ENDPOINT.replace(/\/$/, "")}/${model}`;
   const imageSize =
     getOptionalPositiveIntegerEnv("HUGGINGFACE_IMAGE_SIZE") ||
     DEFAULT_HUGGINGFACE_IMAGE_SIZE;
-  const width = getOptionalPositiveIntegerEnv("HUGGINGFACE_IMAGE_WIDTH") || imageSize;
-  const height = getOptionalPositiveIntegerEnv("HUGGINGFACE_IMAGE_HEIGHT") || imageSize;
+  const requested = parsePixelSize(options?.imageSize);
+  const width = requested?.width ?? (getOptionalPositiveIntegerEnv("HUGGINGFACE_IMAGE_WIDTH") || imageSize);
+  const height = requested?.height ?? (getOptionalPositiveIntegerEnv("HUGGINGFACE_IMAGE_HEIGHT") || imageSize);
   const maxAttempts = Math.max(
     1,
     getPositiveIntegerEnv("HUGGINGFACE_IMAGE_MAX_ATTEMPTS", DEFAULT_HUGGINGFACE_IMAGE_MAX_ATTEMPTS)
@@ -1466,31 +1490,38 @@ async function generateCompatibleIllustration(
     options?.visualBible,
     options?.castIds,
     options?.wardrobe,
-  );
+  ) ?? "";
   // Normalized pages also carry the bible for offline use. Send it once, with
   // this page's resolved outfits replacing any older reference-clothing rules.
   const embeddedBible = visualBible ? prompt.indexOf("SERIES STYLE LOCK:") : -1;
   const scene = embeddedBible > 0 ? prompt.slice(0, embeddedBible) : prompt;
-  const promptText = truncateForCpaPrompt(
-    [
-      "Create one polished children's storybook illustration from the fixed character references and visual bible below.",
-      "Match each labeled reference to its own wearer. Preserve face, age, hair and body proportions; follow the written outfit for this scene.",
-      scene,
-      visualBible,
-      "Show the page action, props and setting in a full story scene.",
-      "Render as a premium children's storybook character with soft rounded materials and polished animation quality. No text, captions, logos, watermark, duplicate people, distorted hands, or extra limbs.",
-    ]
-      .filter(Boolean)
-      .join(" ")
-  );
-  if (provider === "cpa") return requestCpaImage(promptText, referenceImages);
-  return requestConfiguredGptImage(provider, promptText, referenceImages);
+  const promptText = truncateForCpaPrompt(resolvePromptSystem("story_illustration", {
+    scene,
+    visualBible,
+  }));
+  options?.onProviderPrompt?.(promptText);
+  const requested = parsePixelSize(options?.imageSize);
+  const requestedSize = requested ? formatPixelSize(requested) : undefined;
+  if (provider === "cpa") return requestCpaImage(promptText, referenceImages, requestedSize);
+  try {
+    return await requestConfiguredGptImage(provider, promptText, referenceImages, requestedSize);
+  } catch (error) {
+    // Some OpenAI-compatible models only accept the three classic gpt-image sizes.
+    // Keep the requested aspect when possible; fall back to the nearest supported
+    // size only when the provider rejects the requested size with a 4xx.
+    if (!requested || !requestedSize) throw error;
+    const nearestSize = formatPixelSize(nearestPixelSize(requested));
+    if (nearestSize === requestedSize) throw error;
+    if (!(error instanceof GenerationProviderError && error.errorClass === "upstream_4xx")) throw error;
+    return requestConfiguredGptImage(provider, promptText, referenceImages, nearestSize);
+  }
 }
 
 async function requestConfiguredGptImage(
   provider: "openai" | "orbitix",
   promptText: string,
   referenceImages: CpaReferenceImage[],
+  requestedSize?: string,
 ) {
   const config = getGptImageConfig(provider);
   if (!config.apiKey) throw new GenerationProviderError("configuration");
@@ -1498,6 +1529,7 @@ async function requestConfiguredGptImage(
   return requestGptImage({
     provider,
     ...config,
+    size: requestedSize ?? config.size,
     apiKey: config.apiKey,
     promptText,
     references: referenceImages.slice(0, MAX_CPA_REFERENCE_IMAGES),
@@ -1516,6 +1548,7 @@ async function requestConfiguredGptImage(
 async function requestCpaImage(
   promptText: string,
   referenceImages: Array<string | CpaReferenceImage>,
+  requestedSize?: string,
 ) {
   const { baseUrl, apiKey, model } = getCpaImageConfig();
   if (!apiKey || !baseUrl) {
@@ -1552,7 +1585,7 @@ async function requestCpaImage(
       baseUrl,
       apiKey,
       model,
-      size: process.env.CPA_IMAGE_SIZE || "1024x1024",
+      size: requestedSize ?? (process.env.CPA_IMAGE_SIZE || "1024x1024"),
       promptText,
       references: normalizedReferences,
       maxAttempts,
@@ -1633,13 +1666,36 @@ async function requestCpaImage(
 export async function generateCpaReferenceImage(input: {
   prompt: string;
   referenceImages: string[];
+  auditCategory?: string;
 }) {
-  return requestCpaImage(truncateForCpaPrompt(input.prompt), input.referenceImages);
+  const prompt = truncateForCpaPrompt(input.prompt);
+  const started = Date.now();
+  try {
+    const image = await requestCpaImage(prompt, input.referenceImages);
+    recordImageAudit({
+      category: input.auditCategory,
+      model: getImageProviderModel("cpa"),
+      prompt,
+      started,
+      output: image,
+    });
+    return image;
+  } catch (error) {
+    recordImageAudit({
+      category: input.auditCategory,
+      model: getImageProviderModel("cpa"),
+      prompt,
+      started,
+      error: SAFE_ILLUSTRATION_ERROR,
+    });
+    throw error;
+  }
 }
 
 async function requestConfiguredReferenceImage(
   prompt: string,
   references: CpaReferenceImage[],
+  auditCategory?: string,
 ) {
   const providers = getConfiguredImageToImageProviders();
   if (providers.length === 0) throw new GenerationProviderError("configuration");
@@ -1662,9 +1718,23 @@ async function requestConfiguredReferenceImage(
         status: "success",
         duration: Date.now() - startedAt,
       });
+      recordImageAudit({
+        category: auditCategory,
+        model: getImageProviderModel(provider),
+        prompt,
+        started: startedAt,
+        output: image,
+      });
       return image;
     } catch (error) {
       lastErrorClass = classifyGenerationError(error);
+      recordImageAudit({
+        category: auditCategory,
+        model: getImageProviderModel(provider),
+        prompt,
+        started: startedAt,
+        error: SAFE_ILLUSTRATION_ERROR,
+      });
       logGenerationEvent(
         {
           operation: "illustration.reference_attempt",
@@ -1684,6 +1754,7 @@ async function requestConfiguredReferenceImage(
 export async function generateReferenceImage(input: {
   prompt: string;
   referenceImages: string[];
+  auditCategory?: string;
 }) {
   return requestConfiguredReferenceImage(
     truncateForCpaPrompt(input.prompt),
@@ -1691,6 +1762,7 @@ export async function generateReferenceImage(input: {
       dataUri,
       label: `REFERENCE IMAGE ${index + 1}. Follow the prompt for how this reference should be used.`,
     })),
+    input.auditCategory,
   );
 }
 
@@ -1710,29 +1782,40 @@ async function createStoryCharacterAnchorRequest(input: StoryCharacterAnchorInpu
     throw new GenerationProviderError("configuration");
   }
   const visualBible = formatStoryVisualBible(input.visualBible, [input.character.id]);
-  const prompt = truncateForCpaPrompt(
-    [
-      "Create one fixed full-body character anchor for a children's picture-book series.",
-      "Use the labels before the reference images exactly: the real photo controls facial identity; the canonical cartoon reference controls the illustrated identity translation, hairstyle silhouette, body proportions, and material design.",
-      visualBible,
-      "The written outfit lock is authoritative. Show the exact locked clothes clearly from head to toe, including garment type, colors, piping, patterns, layers, accessories, and footwear. Do not substitute or redesign any garment.",
-      "Neutral warm studio background, centered full-body three-quarter standing pose, relaxed natural expression, arms visible, feet visible, even soft lighting, no scene props.",
-      "One subject only. No text, captions, labels, logos, watermark, extra people, duplicate body parts, crop, border, or photorealistic rendering.",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
+  const prompt = truncateForCpaPrompt(resolvePromptSystem("story_character_anchor", {
+    visualBible: visualBible ?? "",
+  }));
   return { prompt, references };
 }
 
 export async function generateCpaStoryCharacterAnchor(input: StoryCharacterAnchorInput) {
   const { prompt, references } = await createStoryCharacterAnchorRequest(input);
-  return requestCpaImage(prompt, references);
+  const started = Date.now();
+  try {
+    const image = await requestCpaImage(prompt, references);
+    recordImageAudit({
+      category: "story_character_anchor",
+      model: getImageProviderModel("cpa"),
+      prompt,
+      started,
+      output: image,
+    });
+    return image;
+  } catch (error) {
+    recordImageAudit({
+      category: "story_character_anchor",
+      model: getImageProviderModel("cpa"),
+      prompt,
+      started,
+      error: SAFE_ILLUSTRATION_ERROR,
+    });
+    throw error;
+  }
 }
 
 export async function generateStoryCharacterAnchor(input: StoryCharacterAnchorInput) {
   const { prompt, references } = await createStoryCharacterAnchorRequest(input);
-  return requestConfiguredReferenceImage(prompt, references);
+  return requestConfiguredReferenceImage(prompt, references, "story_character_anchor");
 }
 
 async function generateAgnesIllustration(
@@ -1749,20 +1832,22 @@ async function generateAgnesIllustration(
         ? "Use the attached reference image as the authoritative main-character identity. Preserve recognizable face shape, facial proportions, apparent age, hairstyle, hair color, skin tone, glasses, and distinctive features while changing pose and scene."
         : options?.characterReferenceId
           ? "Keep the character's hairstyle, age, proportions and premium 3D cartoon style. Follow the page wardrobe."
-        : null,
+          : null,
       "No text, captions, letters, logos, watermark, scary imagery, violence, distorted hands, extra limbs, or photorealistic rendering.",
     ]
       .filter(Boolean)
       .join(" ")
   );
+  options?.onProviderPrompt?.(promptText);
   const referenceImages = await getImageToImageReferenceImages(options);
-  return requestAgnesImage(promptText, referenceImages, options?.pageNumber);
+  return requestAgnesImage(promptText, referenceImages, options?.pageNumber, options?.imageSize);
 }
 
 async function requestAgnesImage(
   promptText: string,
   referenceImages: CpaReferenceImage[],
   pageNumber?: number,
+  imageSize?: string,
 ) {
   const agnesKey = getAgnesKey(pageNumber);
   if (!agnesKey) throw new GenerationProviderError("configuration");
@@ -1789,7 +1874,7 @@ async function requestAgnesImage(
           prompt: referenceImages.length > 0
             ? withOrderedReferences(promptText, referenceImages)
             : promptText,
-          size: process.env.AGNES_IMAGE_SIZE || DEFAULT_AGNES_IMAGE_SIZE,
+          size: imageSize ?? (process.env.AGNES_IMAGE_SIZE || DEFAULT_AGNES_IMAGE_SIZE),
           ...(referenceImages.length > 0
             ? {
                 return_base64: true,
@@ -1880,9 +1965,14 @@ export async function generateIllustration(
       const startedAt = new Date().toISOString();
       const startedMs = Date.now();
       const model = getImageProviderModel(provider);
+      let providerPrompt = prompt;
+      const auditOptions = {
+        ...options,
+        onProviderPrompt: (text: string) => { providerPrompt = text; },
+      };
 
       try {
-        const imageUrl = await generateWithProvider(provider, prompt, seed, options);
+        const imageUrl = await generateWithProvider(provider, prompt, seed, auditOptions);
         let quality: IllustrationQualityReport;
         try {
           quality = await inspectIllustrationQuality(imageUrl);
@@ -1948,6 +2038,13 @@ export async function generateIllustration(
           qualityChecked: true,
           qualityWarnings: quality.warnings?.length || 0,
         });
+        recordImageAudit({
+          category: options?.auditCategory,
+          model,
+          prompt: providerPrompt,
+          started: startedMs,
+          output: imageUrl,
+        });
         return {
           imageUrl,
           quality,
@@ -1961,6 +2058,13 @@ export async function generateIllustration(
         lastErrorClass = classifyGenerationError(error);
         const completedAt = new Date().toISOString();
         const durationMs = Date.now() - startedMs;
+        recordImageAudit({
+          category: options?.auditCategory,
+          model,
+          prompt: providerPrompt,
+          started: startedMs,
+          error: SAFE_ILLUSTRATION_ERROR,
+        });
         attempts.push({
           provider,
           model,
@@ -2111,6 +2215,7 @@ export async function generateAllIllustrations(
               visualBible,
               referenceCacheKey,
               storyId,
+              auditCategory: "story_illustration",
             }
           );
           return {
@@ -2194,6 +2299,7 @@ export async function regeneratePage(
     visualBible,
     referenceCacheKey,
     storyId,
+    auditCategory: "story_illustration",
     requestAttempt: page.imageRequestCount,
     retry: (page.imageRetryCount || 0) > 0,
     preferredProvider: usesFamilyPhoto || customCharacterReferenceToken

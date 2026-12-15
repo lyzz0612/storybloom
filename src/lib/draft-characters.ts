@@ -16,6 +16,33 @@ export type DraftCharacterRole =
 
 export type DraftCharacterSource = "story" | "library" | "manual";
 
+export type DraftCharacterReferenceSource = "library" | "generated";
+
+export interface DraftCharacterReference {
+  bucket: string;
+  path: string;
+  source: DraftCharacterReferenceSource;
+}
+
+const MEDIA_BUCKET_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export function isValidCharacterReference(value: unknown): value is DraftCharacterReference {
+  if (!value || typeof value !== "object") return false;
+  const reference = value as Partial<DraftCharacterReference>;
+  if (typeof reference.bucket !== "string" || !MEDIA_BUCKET_PATTERN.test(reference.bucket)) return false;
+  if (typeof reference.path !== "string" || !reference.path || reference.path.length > 1024) return false;
+  if (reference.path.includes("\\") || reference.path.startsWith("/")) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(reference.path)) return false;
+  if (reference.path.split("/").some((segment) => !segment || segment === "." || segment === "..")) return false;
+  return reference.source === "library" || reference.source === "generated";
+}
+
+export function normalizeCharacterReference(value: unknown): DraftCharacterReference | undefined {
+  return isValidCharacterReference(value)
+    ? { bucket: value.bucket, path: value.path, source: value.source }
+    : undefined;
+}
+
 export interface DraftCharacter {
   id: string;
   name: string;
@@ -24,6 +51,8 @@ export interface DraftCharacter {
   appearance?: string;
   /** Set when the character is linked to a family library entry. */
   familyCharacterId?: string;
+  /** Reference appearance image for this draft character (generated or a library copy). */
+  referenceImage?: DraftCharacterReference;
   source: DraftCharacterSource;
 }
 
@@ -132,6 +161,32 @@ export function mergeDraftCharacters(
     merged.push(character);
   });
   return merged;
+}
+
+/**
+ * Re-running recognition reconciles the cast with the story text: same-name
+ * characters keep their configured reference image and identity, new ones are
+ * appended, and characters no longer mentioned are removed.
+ */
+export function reconcileDraftCharacters(
+  current: DraftCharacter[],
+  incoming: DraftCharacter[],
+  { limit = DRAFT_CHARACTER_LIMIT }: { limit?: number } = {},
+) {
+  const currentByName = new Map(current.map((character) => [characterKey(character.name), character]));
+  const seen = new Set<string>();
+  const next: DraftCharacter[] = [];
+  for (const character of incoming) {
+    if (next.length >= limit) break;
+    const key = characterKey(character.name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const existing = currentByName.get(key);
+    next.push(existing
+      ? { ...existing, role: character.role, appearance: character.appearance?.trim() || undefined }
+      : character);
+  }
+  return next;
 }
 
 export function createLibraryDraftCharacter(input: {

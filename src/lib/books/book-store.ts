@@ -24,6 +24,15 @@ import {
   type PublishedBookCharacter,
 } from "@/lib/books/book-model";
 import type { IllustrationStyle } from "@/types";
+import {
+  BOOK_ISBN_MAX_LENGTH,
+  BOOK_SUMMARY_MAX_LENGTH,
+  normalizeBookIsbn,
+  normalizeBookSummary,
+  resolveBookThemeId,
+  type BookThemeId,
+} from "@/lib/book-layout";
+import { isValidCharacterReference } from "@/lib/draft-characters";
 
 /**
  * Published books live in the same persistent media tree as the rest of the
@@ -76,6 +85,9 @@ export type PublishBookInput = {
   bookId?: string;
   title: string;
   style: IllustrationStyle;
+  theme?: BookThemeId;
+  summary?: string;
+  isbn?: string;
   pages: PublishBookPageInput[];
   characters: PublishedBookCharacter[];
 };
@@ -104,6 +116,9 @@ type BookRow = {
   user_id: string;
   title: string;
   style: string;
+  theme: string | null;
+  summary: string | null;
+  isbn: string | null;
   page_count: number;
   pages_snapshot: string;
   characters_snapshot: string;
@@ -139,6 +154,9 @@ function hydrate(row: BookRow): PublishedBook {
     publishedAt: row.published_at ?? row.created_at,
     title: row.title,
     style: normalizeStyle(row.style),
+    theme: resolveBookThemeId(row.theme),
+    summary: normalizeBookSummary(row.summary),
+    isbn: normalizeBookIsbn(row.isbn),
     pageCount: row.page_count,
     pages: pages.map((page) => ({
       kind: page.kind,
@@ -162,6 +180,14 @@ function validateInput(input: PublishBookInput) {
   }
   if (!STYLE_VALUES.has(input.style)) {
     throw new BookStoreError("BOOK_INPUT_INVALID", "绘本画风无效。");
+  }
+  if (
+    (input.summary !== undefined &&
+      (typeof input.summary !== "string" || input.summary.length > BOOK_SUMMARY_MAX_LENGTH)) ||
+    (input.isbn !== undefined &&
+      (typeof input.isbn !== "string" || input.isbn.length > BOOK_ISBN_MAX_LENGTH))
+  ) {
+    throw new BookStoreError("BOOK_INPUT_INVALID", "绘本封面信息无效。");
   }
   if (!Array.isArray(input.pages) || !isSequentialBookPages(input.pages)) {
     throw new BookStoreError(
@@ -189,9 +215,11 @@ function validateInput(input: PublishBookInput) {
       !character.name.trim() ||
       character.name.length > MAX_CHARACTER_NAME_LENGTH ||
       !ROLE_VALUES.has(character.role) ||
-      (character.appearance !== undefined &&
-        (typeof character.appearance !== "string" ||
-          character.appearance.length > MAX_APPEARANCE_LENGTH))
+        (character.appearance !== undefined &&
+          (typeof character.appearance !== "string" ||
+          character.appearance.length > MAX_APPEARANCE_LENGTH)) ||
+        (character.referenceImage !== undefined &&
+          !isValidCharacterReference(character.referenceImage))
     ) {
       throw new BookStoreError("BOOK_INPUT_INVALID", "角色信息无效。");
     }
@@ -200,6 +228,9 @@ function validateInput(input: PublishBookInput) {
   return {
     title,
     style: input.style,
+    theme: resolveBookThemeId(input.theme),
+    summary: normalizeBookSummary(input.summary),
+    isbn: normalizeBookIsbn(input.isbn),
     pages: buildBookPages(input.pages),
     characters: input.characters.map((character) => ({
       name: character.name.trim(),
@@ -209,6 +240,9 @@ function validateInput(input: PublishBookInput) {
         : {}),
       ...(character.familyCharacterId
         ? { familyCharacterId: character.familyCharacterId }
+        : {}),
+      ...(character.referenceImage
+        ? { referenceImage: character.referenceImage }
         : {}),
     })),
   };
@@ -229,6 +263,23 @@ function decodeImageDataUri(source: string) {
 async function readSourceImage(source: string | undefined, userId: string) {
   if (!source) return null;
   if (source.startsWith("data:")) return decodeImageDataUri(source);
+
+  const draftPrefix = "/api/media/drafts/";
+  if (source.startsWith(draftPrefix)) {
+    let candidate: string;
+    try {
+      candidate = decodeURIComponent(source.slice(draftPrefix.length));
+    } catch {
+      return null;
+    }
+    const [owner, draftId, file, ...extra] = candidate.split("/");
+    if (owner !== userId || !draftId || !/^[A-Za-z0-9_-]{1,80}$/.test(draftId) || extra.length ||
+        !/^[A-Za-z0-9_-]+\.webp$/.test(file)) return null;
+    const owned = getDatabase().prepare("SELECT 1 FROM drafts WHERE user_id = ? AND id = ?").get(userId, draftId);
+    if (!owned) return null;
+    const object = await readMediaObject("drafts", candidate);
+    return object?.data ?? null;
+  }
 
   const prefix = `/api/media/${BOOK_BUCKET}/`;
   let candidate: string;
@@ -321,11 +372,11 @@ export async function publishBook(
     moved = true;
     withTransaction((db) => {
       db.prepare(
-        `INSERT INTO books (id, user_id, title, style, page_count, pages_snapshot,
+        `INSERT INTO books (id, user_id, title, style, theme, summary, isbn, page_count, pages_snapshot,
                             characters_snapshot, created_at, updated_at, draft_id, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
-        bookId, userId, input.title, input.style, countBookInnerPages(orderedPages),
+        bookId, userId, input.title, input.style, input.theme, input.summary, input.isbn, countBookInnerPages(orderedPages),
         JSON.stringify(storedPages), JSON.stringify(storedCharacters), now, now, draftId ?? null, now,
       );
     });

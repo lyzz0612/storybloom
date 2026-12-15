@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CaretRight, GearSix, ListMagnifyingGlass, SlidersHorizontal, UsersThree } from "@phosphor-icons/react";
+import { CaretRight, ChatText, GearSix, ListMagnifyingGlass, SlidersHorizontal, UsersThree } from "@phosphor-icons/react";
 import { adminApi, type AdminUser } from "./admin-client";
 import styles from "./admin.module.css";
 
@@ -24,6 +24,12 @@ const MENU = [
     label: "AI 审计",
     hint: "按类别查看最近的提示词与模型输出",
     icon: ListMagnifyingGlass,
+  },
+  {
+    href: "/admin/prompts",
+    label: "提示词管理",
+    hint: "按类别查看与编辑系统提示词，输出格式内置只读",
+    icon: ChatText,
   },
   {
     href: "/admin/system",

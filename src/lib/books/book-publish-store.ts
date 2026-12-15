@@ -21,6 +21,9 @@ export async function publishDraft(userId: string, draftId: string) {
   return publishBook(userId, {
     title: draft.title,
     style: draft.style,
+    theme: draft.theme,
+    summary: draft.summary,
+    isbn: draft.isbn,
     characters: draft.characters,
     pages,
   }, draft.id);

@@ -1,0 +1,207 @@
+.shell {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* A5 page: 148 × 210 mm. All inner sizes use cqw (1cqw = 1% of the page width) so
+   the geometry stays proportional at any rendered width. */
+.page {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 148 / 210;
+  overflow: hidden;
+  border-radius: var(--sb-radius, 12px);
+  background: var(--page-paper);
+  color: var(--page-ink);
+  font-family: var(--page-font);
+  box-shadow: var(--sb-shadow, 0 2px 5px rgb(54 42 22 / 5%), 0 14px 32px rgb(54 42 22 / 7%));
+  overflow-wrap: anywhere;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.blank { min-height: 100%; }
+
+.inner {
+  padding: 6.7568cqw;
+  display: flex;
+  flex-direction: column;
+}
+
+.imageArea {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 128 / 150;
+  overflow: hidden;
+  border-radius: 2.8cqw;
+  background: color-mix(in srgb, var(--page-ink) 7%, var(--page-paper));
+}
+
+.imageArea img,
+.backArt img,
+.coverArt img {
+  object-fit: contain;
+}
+
+.textZone {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5cqw 0;
+  text-align: center;
+}
+
+.textZone p {
+  margin: 0;
+  font-size: 3.34cqw;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 4cqw;
+  text-align: center;
+  font-size: 2.5cqw;
+  color: var(--page-accent);
+}
+
+.cover {
+  background: #101826;
+  color: #fff6e6;
+  padding: 0;
+}
+
+.coverArt {
+  position: absolute;
+  inset: 0;
+}
+
+.coverShade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(7 12 22 / 0) 45%, rgb(7 12 22 / 72%) 100%);
+}
+
+.coverCaption {
+  position: absolute;
+  left: 6.7568cqw;
+  right: 6.7568cqw;
+  bottom: 6.7568cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5cqw;
+  text-align: center;
+}
+
+.coverCaption h2 {
+  margin: 0;
+  font-size: 8.1cqw;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #fff6e6;
+}
+
+.coverCaption p {
+  margin: 0;
+  font-size: 2.62cqw;
+  line-height: 1.5;
+  color: #f3e6d2;
+}
+
+.brand {
+  font-size: 2.38cqw;
+  letter-spacing: 0.5em;
+  color: #f3e6d2;
+  opacity: 0.65;
+}
+
+.back { padding: 6.7568cqw; }
+
+.backInner {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.backArt {
+  position: relative;
+  margin-top: 8cqw;
+  width: 50%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 2.6cqw;
+  background: color-mix(in srgb, var(--page-ink) 7%, var(--page-paper));
+}
+
+.backText {
+  margin: 6cqw 0 0;
+  max-width: 88%;
+  text-align: center;
+  font-size: 3.58cqw;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.backFoot {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 3cqw;
+  padding-top: 2.5cqw;
+  border-top: 1px solid color-mix(in srgb, var(--page-ink) 12%, transparent);
+}
+
+.backMeta {
+  display: grid;
+  gap: 0.6cqw;
+  font-size: 2.1cqw;
+  color: var(--page-accent);
+}
+
+.brandInline {
+  font-size: 2.4cqw;
+  letter-spacing: 0.2em;
+}
+
+.isbnBox {
+  max-width: 46%;
+  display: grid;
+  justify-items: center;
+  gap: 0.8cqw;
+  padding: 1cqw 1.4cqw;
+  border: 1px solid color-mix(in srgb, var(--page-accent) 60%, transparent);
+  border-radius: 1cqw;
+  background: #fff;
+}
+
+.isbnBars {
+  width: 100%;
+  height: 4.2cqw;
+  background: repeating-linear-gradient(
+    90deg,
+    #2a2550 0 1px,
+    transparent 1px 3px,
+    #2a2550 3px 5px,
+    transparent 5px 7px
+  );
+}
+
+.isbnText {
+  font-size: 1.9cqw;
+  line-height: 1.3;
+  text-align: center;
+  color: #6b5d4e;
+  word-break: break-all;
+}

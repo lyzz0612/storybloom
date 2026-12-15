@@ -3,6 +3,7 @@
  * the same text can be unit tested and reused by the API route.
  */
 import { STYLE_SPINES } from "@/lib/illustration-style-spines";
+import { resolvePromptSystem } from "@/lib/ai/prompts";
 import type { DraftCharacterRole } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
 
@@ -12,6 +13,8 @@ export type DraftIllustrationCharacter = {
   name: string;
   role: DraftCharacterRole;
   appearance?: string;
+  /** True when a reference image is attached for this character. */
+  hasReference?: boolean;
 };
 
 export type DraftIllustrationPromptInput = {
@@ -69,12 +72,19 @@ function castLine(characters: DraftIllustrationCharacter[]) {
   const names = characters
     .map((character) => `${character.name} (${ROLE_LABELS[character.role]})`)
     .join(", ");
+  const referenceNames = characters
+    .filter((character) => character.hasReference)
+    .map((character) => character.name)
+    .join(", ");
   const notes = characters
     .filter((character) => character.appearance?.trim())
     .map((character) => `${character.name}: ${character.appearance!.trim()}`)
     .join("; ");
   return [
     `Cast: ${names}.`,
+    referenceNames
+      ? `Reference images are attached for: ${referenceNames}. Match each reference image's face, hair, age, body proportions and outfit for that character.`
+      : null,
     "Keep the same face, hair, age, body proportions, and clothing for each character across every page of this book.",
     notes ? `Character notes: ${notes}.` : null,
   ]
@@ -92,17 +102,14 @@ export function buildDraftIllustrationPrompt(input: DraftIllustrationPromptInput
     input.description?.trim() ||
     input.title.trim();
 
-  return [
-    scene ? `Scene: ${scene}.` : null,
-    `Shot: ${beatFor(input.pageKind, input.page, input.innerPageCount)}.`,
-    input.pageKind === "cover" && input.title.trim()
+  return resolvePromptSystem("draft_illustration", {
+    sceneLine: scene ? `Scene: ${scene}.` : "",
+    shot: beatFor(input.pageKind, input.page, input.innerPageCount),
+    titleLine: input.pageKind === "cover" && input.title.trim()
       ? `Book title for context only: ${input.title.trim()}.`
-      : null,
-    castLine(input.characters),
-    COMPOSITION_RULES,
-    "No text, letters, captions, logos, or watermark in the image.",
-    STYLE_SPINES[input.style] || STYLE_SPINES.watercolor,
-  ]
-    .filter(Boolean)
-    .join(" ");
+      : "",
+    castLine: castLine(input.characters) ?? "",
+    compositionRules: COMPOSITION_RULES,
+    styleSpine: STYLE_SPINES[input.style] || STYLE_SPINES.watercolor,
+  });
 }

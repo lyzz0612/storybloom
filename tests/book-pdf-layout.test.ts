@@ -25,43 +25,43 @@ describe("wrapBookText", () => {
 });
 
 describe("fitBookText", () => {
-  it("keeps the largest size that fits inside the line budget", () => {
+  it("keeps the largest size that fits inside the height budget", () => {
     const fitted = fitBookText("小满蹲下来系鞋带", {
       maxWidth: 240,
-      maxLines: 2,
+      maxHeight: 160,
       maxSize: 42,
       minSize: 24,
     });
 
     expect(fitted.size).toBeLessThanOrEqual(42);
-    expect(fitted.lines.length).toBeLessThanOrEqual(2);
-    expect(fitted.truncated).toBe(false);
+    expect(fitted.lines.length * fitted.lineHeight).toBeLessThanOrEqual(160);
   });
 
   it("shrinks the font before dropping text", () => {
     const text = "她做了一个小兔耳朵，绕过去，再从洞里钻出来。";
     const fitted = fitBookText(text, {
       maxWidth: 320,
-      maxLines: 2,
+      maxHeight: 100,
       maxSize: 42,
       minSize: 20,
     });
 
     expect(fitted.size).toBeLessThan(42);
-    expect(fitted.lines.length).toBeLessThanOrEqual(2);
+    expect(fitted.lines.join("")).toBe(text);
   });
 
-  it("marks text that is still too long after the smallest size", () => {
-    const fitted = fitBookText("小满".repeat(120), {
+  it("never truncates text, shrinking below the requested minimum if needed", () => {
+    const text = "小满".repeat(120);
+    const fitted = fitBookText(text, {
       maxWidth: 120,
-      maxLines: 1,
+      maxHeight: 120,
       maxSize: 30,
       minSize: 20,
     });
 
-    expect(fitted.truncated).toBe(true);
-    expect(fitted.lines).toHaveLength(1);
-    expect(fitted.lines[0].endsWith("…")).toBe(true);
+    expect(fitted.lines.join("")).toBe(text);
+    expect(fitted.lines.some((line) => line.endsWith("…"))).toBe(false);
+    expect(fitted.lines.length * fitted.lineHeight).toBeLessThanOrEqual(120);
   });
 
   it("returns no lines for an empty text", () => {

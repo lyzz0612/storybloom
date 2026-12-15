@@ -10,23 +10,39 @@ import {
 } from "@/lib/books/book-model";
 import { getBook } from "@/lib/books/book-store";
 import { readMediaObject } from "@/lib/media/media-store";
+import {
+  BOOK_FONT_STACKS,
+  BOOK_LAYOUT,
+  getBookTheme,
+  sequenceBookPages,
+  type BookThemeTokens,
+} from "@/lib/book-layout";
 
 /**
- * Builds a shareable picture-book PDF from a published book. Illustration and
- * text are composed into one image per page with sharp, so Chinese text is
- * rendered by the host font stack (Noto CJK here) rather than embedded as a
- * font file. The PDF itself is then just full-page JPEGs.
+ * Builds a shareable picture-book PDF from a published book. Every page is
+ * composed into one A5 image with sharp + SVG (so Chinese text uses the host
+ * font stack instead of an embedded font), then the PDF is just full-page
+ * JPEGs. The geometry comes from book-layout.ts, the same numbers the browser
+ * page renderer uses.
  */
 
 const BOOK_BUCKET = "books";
-const PAGE_WIDTH = 1600;
-const PAGE_HEIGHT = 1200;
-const IMAGE_HEIGHT = 850;
-const PANEL_TOP = IMAGE_HEIGHT;
-const TEXT_LEFT = 96;
-const TEXT_MAX_WIDTH = PAGE_WIDTH - TEXT_LEFT * 2;
-const FONT_STACK =
-  "Noto Serif CJK SC, Noto Sans CJK SC, Source Han Serif SC, Songti SC, serif";
+const DPI = 200;
+const PX_MM = DPI / 25.4;
+const PAGE_W = Math.round(BOOK_LAYOUT.pageWidthMm * PX_MM); // 1165
+const PAGE_H = Math.round(BOOK_LAYOUT.pageHeightMm * PX_MM); // 1654
+const MARGIN = Math.round(BOOK_LAYOUT.marginMm * PX_MM); // 79
+const IMG_W = PAGE_W - MARGIN * 2; // 1007
+const IMG_H = Math.round(BOOK_LAYOUT.imageHeightMm * PX_MM); // 1181
+const TEXT_TOP = MARGIN + IMG_H;
+const TEXT_BOTTOM = PAGE_H - MARGIN;
+const TEXT_HEIGHT = TEXT_BOTTOM - TEXT_TOP;
+const TEXT_CENTER = (TEXT_TOP + TEXT_BOTTOM) / 2;
+const PT_TO_PX = DPI / 72;
+const TEXT_MAX_WIDTH = IMG_W - 40;
+
+const A5_WIDTH_PT = (BOOK_LAYOUT.pageWidthMm / 25.4) * 72; // 419.53
+const A5_HEIGHT_PT = (BOOK_LAYOUT.pageHeightMm / 25.4) * 72; // 595.28
 
 export class BookPdfError extends Error {
   constructor(
@@ -42,7 +58,6 @@ export interface FittedText {
   size: number;
   lineHeight: number;
   lines: string[];
-  truncated: boolean;
 }
 
 function charWidth(ch: string) {
@@ -54,7 +69,7 @@ function charWidth(ch: string) {
 }
 
 function isAsciiWordChar(ch: string) {
-  return /[A-Za-z0-9'’\-]/.test(ch);
+  return /[A-Za-z0-9'’-]/.test(ch);
 }
 
 /**
@@ -130,62 +145,49 @@ export function wrapBookText(text: string, fontSize: number, maxWidth: number) {
   return lines;
 }
 
-function truncateLine(line: string, fontSize: number, maxWidth: number) {
-  const chars = Array.from(line);
-  while (chars.length > 1) {
-    const candidate = `${chars.join("").trimEnd()}…`;
-    const width = Array.from(candidate).reduce(
-      (total, ch) => total + charWidth(ch) * fontSize,
-      0,
-    );
-    if (width <= maxWidth) return candidate;
-    chars.pop();
-  }
-  return line;
-}
-
+/**
+ * Shrinks the font until the whole text fits the available area. Text is
+ * never truncated: if it is still too long at the minimum size it keeps
+ * shrinking below it so every character remains on the page.
+ */
 export function fitBookText(
   text: string,
   options: {
     maxWidth?: number;
-    maxLines?: number;
+    maxHeight?: number;
     maxSize?: number;
     minSize?: number;
+    lineHeightRatio?: number;
   } = {},
 ): FittedText {
   const maxWidth = options.maxWidth ?? TEXT_MAX_WIDTH;
-  const maxLines = options.maxLines ?? 3;
-  const maxSize = options.maxSize ?? 42;
-  const minSize = options.minSize ?? 26;
+  const maxHeight = options.maxHeight ?? TEXT_HEIGHT;
+  const maxSize = Math.round(options.maxSize ?? BOOK_LAYOUT.bodyFontSizePt * PT_TO_PX);
+  const floor = Math.max(1, Math.round(options.minSize ?? 8));
+  const ratio = options.lineHeightRatio ?? 1.75;
 
-  for (let size = maxSize; size >= minSize; size -= 2) {
+  if (!text.trim()) {
+    return { size: maxSize, lineHeight: Math.round(maxSize * ratio), lines: [] };
+  }
+
+  for (let size = maxSize; size >= floor; size -= 1) {
     const lines = wrapBookText(text, size, maxWidth);
-    if (lines.length <= maxLines) {
-      return {
-        size,
-        lineHeight: Math.round(size * 1.55),
-        lines,
-        truncated: false,
-      };
+    if (!lines.length) return { size, lineHeight: Math.round(size * ratio), lines };
+    const lineHeight = Math.round(size * ratio);
+    if (lines.length * lineHeight <= maxHeight) {
+      return { size, lineHeight, lines };
     }
   }
 
-  const size = minSize;
-  const lines = wrapBookText(text, size, maxWidth);
-  const kept = lines.slice(0, maxLines);
-  if (kept.length) {
-    kept[kept.length - 1] = truncateLine(
-      kept[kept.length - 1],
-      size,
-      maxWidth,
-    );
+  for (let size = floor - 1; size >= 1; size -= 1) {
+    const lines = wrapBookText(text, size, maxWidth);
+    const lineHeight = Math.max(1, Math.round(size * ratio));
+    if (!lines.length || lines.length * lineHeight <= maxHeight) {
+      return { size, lineHeight, lines };
+    }
   }
-  return {
-    size,
-    lineHeight: Math.round(size * 1.55),
-    lines: kept,
-    truncated: lines.length > maxLines,
-  };
+  const lines = wrapBookText(text, 1, maxWidth);
+  return { size: 1, lineHeight: 1, lines };
 }
 
 function escapeXml(value: string) {
@@ -197,7 +199,7 @@ function escapeXml(value: string) {
     .replace(/'/g, "&apos;");
 }
 
-function textSvg(
+function textBlockSvg(
   fitted: FittedText,
   input: {
     x: number;
@@ -206,6 +208,7 @@ function textSvg(
     anchor?: "start" | "middle" | "end";
     weight?: number;
     letterSpacing?: number;
+    fontFamily: string;
   },
 ) {
   const tspans = fitted.lines
@@ -214,7 +217,15 @@ function textSvg(
         `<tspan x="${input.x}" y="${input.y + index * fitted.lineHeight}">${escapeXml(line)}</tspan>`,
     )
     .join("");
-  return `<text font-family="${FONT_STACK}" font-size="${fitted.size}" font-weight="${input.weight ?? 400}" fill="${input.fill}" text-anchor="${input.anchor ?? "start"}"${input.letterSpacing ? ` letter-spacing="${input.letterSpacing}"` : ""} xml:space="preserve">${tspans}</text>`;
+  return `<text font-family="${escapeXml(input.fontFamily)}" font-size="${fitted.size}" font-weight="${input.weight ?? 400}" fill="${input.fill}" text-anchor="${input.anchor ?? "start"}"${input.letterSpacing ? ` letter-spacing="${input.letterSpacing}"` : ""} xml:space="preserve">${tspans}</text>`;
+}
+
+function fitSingleLine(text: string, maxWidth: number, maxSize: number, minSize: number) {
+  for (let size = maxSize; size >= minSize; size -= 1) {
+    const width = Array.from(text).reduce((total, ch) => total + charWidth(ch) * size, 0);
+    if (width <= maxWidth) return size;
+  }
+  return minSize;
 }
 
 function svg(width: number, height: number, body: string) {
@@ -223,183 +234,197 @@ function svg(width: number, height: number, body: string) {
   );
 }
 
-function softBackground() {
-  return svg(
-    PAGE_WIDTH,
-    IMAGE_HEIGHT,
-    `<defs><linearGradient id="warm" x1="0" y1="0" x2="1" y2="1">
-       <stop offset="0%" stop-color="#f6dcc7"/>
-       <stop offset="55%" stop-color="#eec9a9"/>
-       <stop offset="100%" stop-color="#e7b895"/>
-     </linearGradient></defs>
-     <rect width="${PAGE_WIDTH}" height="${IMAGE_HEIGHT}" fill="url(#warm)"/>
-     <circle cx="1320" cy="180" r="150" fill="#fff7ec" opacity="0.35"/>
-     <circle cx="260" cy="720" r="210" fill="#fbe9d6" opacity="0.4"/>`,
-  );
-}
-
-function coverBackground() {
-  return svg(
-    PAGE_WIDTH,
-    PAGE_HEIGHT,
-    `<defs><linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
-       <stop offset="0%" stop-color="#f7ddc6"/>
-       <stop offset="50%" stop-color="#eabf9b"/>
-       <stop offset="100%" stop-color="#d99d78"/>
-     </linearGradient></defs>
-     <rect width="${PAGE_WIDTH}" height="${PAGE_HEIGHT}" fill="url(#cover)"/>
-     <circle cx="1360" cy="220" r="190" fill="#fff7ec" opacity="0.32"/>
-     <circle cx="220" cy="980" r="240" fill="#fbe9d6" opacity="0.35"/>`,
-  );
-}
-
-async function prepareImage(data: Buffer, width: number, height: number) {
-  return sharp(data)
+async function containImage(data: Buffer, width: number, height: number) {
+  return sharp(data, { limitInputPixels: 30_000_000 })
     .rotate()
-    .resize({ width, height, fit: "cover", position: "attention" })
-    .jpeg({ quality: 88, chromaSubsampling: "4:4:4" })
+    .resize({
+      width,
+      height,
+      fit: "contain",
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .png()
     .toBuffer();
 }
 
-async function composeCover(book: PublishedBook, image: Buffer | null) {
-  const layers: sharp.OverlayOptions[] = [];
-  if (image) {
-    layers.push({
-      input: await prepareImage(image, PAGE_WIDTH, PAGE_HEIGHT),
-      top: 0,
-      left: 0,
-    });
-  } else {
-    layers.push({ input: coverBackground(), top: 0, left: 0 });
-  }
-
-  const title = fitBookText(book.title, {
-    maxWidth: PAGE_WIDTH - 160,
-    maxLines: 2,
-    maxSize: 78,
-    minSize: 46,
-  });
-  const overlayBody = `
-    <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="40%" stop-color="#20140d" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#20140d" stop-opacity="0.82"/>
-    </linearGradient></defs>
-    <rect width="${PAGE_WIDTH}" height="${PAGE_HEIGHT}" fill="url(#fade)"/>
-    <text x="80" y="${PAGE_HEIGHT - 260}" font-family="${FONT_STACK}" font-size="28" letter-spacing="6" fill="#f4d9c1">STORYBLOOM · 家庭绘本</text>
-    ${textSvg(title, {
-      x: 80,
-      y: PAGE_HEIGHT - 150,
-      fill: "#fffaf3",
-      weight: 600,
-    })}`;
-  layers.push({ input: svg(PAGE_WIDTH, PAGE_HEIGHT, overlayBody), top: 0, left: 0 });
-
+async function renderPage(background: string, layers: sharp.OverlayOptions[]) {
   return sharp({
-    create: {
-      width: PAGE_WIDTH,
-      height: PAGE_HEIGHT,
-      channels: 3,
-      background: "#f6dcc7",
-    },
+    create: { width: PAGE_W, height: PAGE_H, channels: 3, background },
   })
     .composite(layers)
     .jpeg({ quality: 88, chromaSubsampling: "4:4:4" })
     .toBuffer();
 }
 
-async function composeInnerPage(
-  page: PublishedBookPage,
-  image: Buffer | null,
-  pageCount: number,
-) {
+async function composeBlankPage(theme: BookThemeTokens) {
+  return renderPage(theme.paper, []);
+}
+
+async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, theme: BookThemeTokens) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
-      input: await prepareImage(image, PAGE_WIDTH, IMAGE_HEIGHT),
-      top: 0,
-      left: 0,
+      input: await containImage(image, IMG_W, IMG_H),
+      left: MARGIN,
+      top: MARGIN,
     });
-  } else {
-    layers.push({ input: softBackground(), top: 0, left: 0 });
   }
-
   const fitted = fitBookText(page.text, {
     maxWidth: TEXT_MAX_WIDTH,
-    maxLines: 3,
-    maxSize: 42,
-    minSize: 26,
+    maxHeight: TEXT_HEIGHT,
   });
-  const overlayBody = `
-    <rect x="0" y="${PANEL_TOP}" width="${PAGE_WIDTH}" height="${PAGE_HEIGHT - PANEL_TOP}" fill="#fbf7f0"/>
-    <rect x="0" y="${PANEL_TOP}" width="${PAGE_WIDTH}" height="4" fill="#e7cdb4"/>
-    ${textSvg(fitted, {
-      x: TEXT_LEFT,
-      y: PANEL_TOP + 96,
-      fill: "#3c2f26",
-    })}
-    <text x="${PAGE_WIDTH - 96}" y="${PAGE_HEIGHT - 44}" font-family="${FONT_STACK}" font-size="26" text-anchor="end" fill="#b79b7f">第 ${page.page} 页 / 共 ${pageCount} 页</text>`;
-  layers.push({ input: svg(PAGE_WIDTH, PAGE_HEIGHT, overlayBody), top: 0, left: 0 });
-
-  return sharp({
-    create: {
-      width: PAGE_WIDTH,
-      height: PAGE_HEIGHT,
-      channels: 3,
-      background: "#fbf7f0",
-    },
-  })
-    .composite(layers)
-    .jpeg({ quality: 88, chromaSubsampling: "4:4:4" })
-    .toBuffer();
+  const totalH = fitted.lines.length * fitted.lineHeight;
+  const firstCenter = TEXT_CENTER - totalH / 2 + fitted.lineHeight / 2;
+  const firstBaseline = firstCenter + fitted.size * 0.35;
+  const overlay = textBlockSvg(fitted, {
+    x: PAGE_W / 2,
+    y: firstBaseline,
+    fill: theme.ink,
+    anchor: "middle",
+    fontFamily: BOOK_FONT_STACKS[theme.font],
+  });
+  layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
+  return renderPage(theme.paper, layers);
 }
 
-async function composeBackPage(page: PublishedBookPage, image: Buffer | null) {
+async function composeCover(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
-      input: await prepareImage(image, PAGE_WIDTH, IMAGE_HEIGHT),
-      top: 0,
+      input: await containImage(image, PAGE_W, PAGE_H),
       left: 0,
+      top: 0,
     });
-  } else {
-    layers.push({ input: softBackground(), top: 0, left: 0 });
   }
-
-  const fitted = fitBookText(page.text || "— 完 —", {
-    maxWidth: PAGE_WIDTH - 240,
-    maxLines: 2,
-    maxSize: 38,
-    minSize: 26,
+  const fontFamily = BOOK_FONT_STACKS.serif;
+  const titleText = page?.text.trim() || book.title;
+  const title = fitBookText(titleText, {
+    maxWidth: PAGE_W - MARGIN * 2,
+    maxHeight: Math.round(PT_TO_PX * BOOK_LAYOUT.coverTitleFontSizePt * 1.35 * 2),
+    maxSize: Math.round(PT_TO_PX * BOOK_LAYOUT.coverTitleFontSizePt),
   });
-  const overlayBody = `
-    <rect x="0" y="${PANEL_TOP}" width="${PAGE_WIDTH}" height="${PAGE_HEIGHT - PANEL_TOP}" fill="#fbf7f0"/>
-    <rect x="0" y="${PANEL_TOP}" width="${PAGE_WIDTH}" height="4" fill="#e7cdb4"/>
-    ${textSvg(fitted, {
-      x: PAGE_WIDTH / 2,
-      y: PANEL_TOP + 130,
-      fill: "#6f5a48",
-      anchor: "middle",
-    })}`;
-  layers.push({ input: svg(PAGE_WIDTH, PAGE_HEIGHT, overlayBody), top: 0, left: 0 });
+  const titleBlockHeight = title.lines.length * title.lineHeight;
+  const titleTop = PAGE_H - MARGIN - 220 - titleBlockHeight;
+  const titleFirstBaseline = titleTop + title.size * 0.9;
 
-  return sharp({
-    create: {
-      width: PAGE_WIDTH,
-      height: PAGE_HEIGHT,
-      channels: 3,
-      background: "#fbf7f0",
-    },
-  })
-    .composite(layers)
-    .jpeg({ quality: 88, chromaSubsampling: "4:4:4" })
-    .toBuffer();
+  const summary = book.summary.trim();
+  const summarySvg = summary
+    ? (() => {
+        const fitted = fitBookText(summary, {
+          maxWidth: PAGE_W - MARGIN * 2,
+          maxHeight: Math.round(PT_TO_PX * BOOK_LAYOUT.coverSummaryFontSizePt * 1.5 * 2),
+          maxSize: Math.round(PT_TO_PX * BOOK_LAYOUT.coverSummaryFontSizePt),
+          lineHeightRatio: 1.5,
+        });
+        const first = titleTop + titleBlockHeight + fitted.lineHeight + 12;
+        return textBlockSvg(fitted, {
+          x: PAGE_W / 2,
+          y: first + fitted.size * 0.35,
+          fill: "#f3e6d2",
+          anchor: "middle",
+          fontFamily,
+        });
+      })()
+    : "";
+
+  const brandSize = Math.round(PT_TO_PX * BOOK_LAYOUT.brandFontSizePt);
+  const overlay = `
+    <defs>
+      <linearGradient id="cover-fade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0.45" stop-color="#070c16" stop-opacity="0"/>
+        <stop offset="1" stop-color="#070c16" stop-opacity="0.72"/>
+      </linearGradient>
+    </defs>
+    <rect width="${PAGE_W}" height="${PAGE_H}" fill="url(#cover-fade)"/>
+    ${textBlockSvg(title, {
+      x: PAGE_W / 2,
+      y: titleFirstBaseline,
+      fill: "#fff6e6",
+      anchor: "middle",
+      weight: 600,
+      fontFamily,
+    })}
+    ${summarySvg}
+    <text x="${PAGE_W / 2}" y="${PAGE_H - MARGIN - 24}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${brandSize}" fill="#f3e6d2" opacity="0.65" letter-spacing="8">StoryBloom</text>
+  `;
+  layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
+  return renderPage("#101826", layers);
 }
 
-async function readPageImage(
-  userId: string,
-  bookId: string,
-  page: PublishedBookPage,
-) {
+export async function composeBackPage(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, theme: BookThemeTokens) {
+  const layers: sharp.OverlayOptions[] = [];
+  const artSize = Math.round(PAGE_W * 0.5);
+  const artLeft = Math.round((PAGE_W - artSize) / 2);
+  const artTop = 190;
+  if (image) {
+    layers.push({
+      input: await containImage(image, artSize, artSize),
+      left: artLeft,
+      top: artTop,
+    });
+  }
+  const fontFamily = BOOK_FONT_STACKS[theme.font];
+  const bodyText = page?.text.trim() || "";
+  const body = bodyText
+    ? (() => {
+        const fitted = fitBookText(bodyText, {
+          maxWidth: PAGE_W - MARGIN * 2,
+          maxHeight: Math.round(PT_TO_PX * BOOK_LAYOUT.backTextFontSizePt * 1.6 * 3),
+          maxSize: Math.round(PT_TO_PX * BOOK_LAYOUT.backTextFontSizePt),
+          lineHeightRatio: 1.6,
+        });
+        const blockH = fitted.lines.length * fitted.lineHeight;
+        const centerY = Math.round(PAGE_H * 0.56);
+        const firstBaseline = centerY - blockH / 2 + fitted.size * 0.7;
+        return textBlockSvg(fitted, {
+          x: PAGE_W / 2,
+          y: firstBaseline,
+          fill: theme.ink,
+          anchor: "middle",
+          fontFamily,
+        });
+      })()
+    : "";
+
+  const isbn = book.isbn.trim();
+  let isbnSvg = "";
+  if (isbn) {
+    const boxW = 246;
+    const boxH = 132;
+    const boxX = PAGE_W - MARGIN - boxW;
+    const boxY = PAGE_H - MARGIN - 132;
+    const textSize = fitSingleLine(isbn, boxW - 36, Math.round(PT_TO_PX * 7), 8);
+    let bars = "";
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 9301 + 49297) % 233280), seed / 233280);
+    let barX = boxX + 18;
+    while (barX < boxX + boxW - 20) {
+      const w = 2 + Math.floor(rnd() * 5);
+      bars += `<rect x="${barX}" y="${boxY + 16}" width="${w}" height="66" fill="#2a2550"/>`;
+      barX += w + 2 + Math.floor(rnd() * 4);
+    }
+    isbnSvg = `
+      <rect x="${boxX}" y="${boxY}" width="${boxW}" height="${boxH}" rx="8" fill="#ffffff" stroke="${theme.accent}" stroke-width="2"/>
+      ${bars}
+      <text x="${boxX + boxW / 2}" y="${boxY + boxH - 18}" text-anchor="middle" font-family="Microsoft YaHei, sans-serif" font-size="${textSize}" fill="#6b5d4e">${escapeXml(isbn)}</text>
+    `;
+  }
+
+  const brandSize = Math.round(PT_TO_PX * 12);
+  const noteSize = Math.round(PT_TO_PX * 9);
+  const ruleY = PAGE_H - MARGIN - 214;
+  const overlay = `
+    ${body}
+    <line x1="${MARGIN}" y1="${ruleY}" x2="${PAGE_W - MARGIN}" y2="${ruleY}" stroke="${theme.accent}" stroke-opacity="0.4" stroke-width="2"/>
+    <text x="${MARGIN}" y="${ruleY + 110}" font-family="${escapeXml(fontFamily)}" font-size="${brandSize}" fill="${theme.accent}" letter-spacing="4">StoryBloom</text>
+    <text x="${MARGIN}" y="${ruleY + 152}" font-family="${escapeXml(fontFamily)}" font-size="${noteSize}" fill="${theme.accent}" opacity="0.8">家庭自制绘本</text>
+    ${isbnSvg}
+  `;
+  layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
+  return renderPage(theme.paper, layers);
+}
+
+async function readPageImage(userId: string, bookId: string, page: PublishedBookPage) {
   if (!page.imageUrl) return null;
   const object = await readMediaObject(
     BOOK_BUCKET,
@@ -415,10 +440,7 @@ export async function buildBookPdf(userId: string, bookId: string) {
   }
 
   const ordered = [...book.pages].sort((a, b) => a.page - b.page);
-  const cover = ordered.find((page) => page.kind === "cover");
-  const back = ordered.find((page) => page.kind === "back");
-  const inner = ordered.filter((page) => page.kind === "inner");
-
+  const theme = getBookTheme(book.theme);
   const pdf = await PDFDocument.create();
   pdf.setTitle(book.title);
   pdf.setAuthor("StoryBloom");
@@ -427,29 +449,23 @@ export async function buildBookPdf(userId: string, bookId: string) {
   const created = new Date(book.createdAt);
   if (!Number.isNaN(created.getTime())) pdf.setCreationDate(created);
 
-  const pageImages: Buffer[] = [];
-  pageImages.push(
-    await composeCover(book, cover ? await readPageImage(userId, bookId, cover) : null),
-  );
-  for (const page of inner) {
-    pageImages.push(
-      await composeInnerPage(
-        page,
-        await readPageImage(userId, bookId, page),
-        inner.length,
-      ),
-    );
-  }
-  if (back) {
-    pageImages.push(
-      await composeBackPage(back, await readPageImage(userId, bookId, back)),
-    );
-  }
-
-  for (const image of pageImages) {
-    const embedded = await pdf.embedJpg(image);
-    const pdfPage = pdf.addPage([800, 600]);
-    pdfPage.drawImage(embedded, { x: 0, y: 0, width: 800, height: 600 });
+  for (const entry of sequenceBookPages(ordered)) {
+    let jpg: Buffer;
+    if (entry.blank) {
+      jpg = await composeBlankPage(theme);
+    } else {
+      const image = await readPageImage(userId, bookId, entry.page);
+      if (entry.page.kind === "cover") {
+        jpg = await composeCover(book, entry.page, image);
+      } else if (entry.page.kind === "back") {
+        jpg = await composeBackPage(book, entry.page, image, theme);
+      } else {
+        jpg = await composeInnerPage(entry.page, image, theme);
+      }
+    }
+    const embedded = await pdf.embedJpg(jpg);
+    const pdfPage = pdf.addPage([A5_WIDTH_PT, A5_HEIGHT_PT]);
+    pdfPage.drawImage(embedded, { x: 0, y: 0, width: A5_WIDTH_PT, height: A5_HEIGHT_PT });
   }
 
   return {

@@ -27,7 +27,7 @@ it("upgrades a v5 snapshot without replacing books and reopens idempotently", ()
     closeDatabase();
     expect(schema()).toEqual(first);
     expect(getDatabase().prepare("SELECT value FROM meta WHERE key='schema_version'").pluck().get()).toBe(String(SCHEMA_VERSION));
-    expect(getDatabase().prepare("SELECT title,draft_id,published_at FROM books").get()).toEqual({ title: "旧绘本", draft_id: null, published_at: null });
+    expect(getDatabase().prepare("SELECT title,draft_id,published_at,theme,summary,isbn FROM books").get()).toEqual({ title: "旧绘本", draft_id: null, published_at: null, theme: "default", summary: "", isbn: "" });
     expect(getDatabase().pragma("foreign_key_check")).toEqual([]);
   } finally {
     closeDatabase();

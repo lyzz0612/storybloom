@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
 import { JsonChatError, requestJson } from "@/lib/ai/json-chat";
+import { resolvePromptSystem } from "@/lib/ai/prompts";
 import { draftBody, draftRequest } from "@/lib/drafts/draft-route";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { getDraft } from "@/lib/drafts/draft-store";
@@ -23,7 +24,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
       connection, name: "page_description", signal: request.signal,
       schema: { type: "object", required: ["description"], additionalProperties: false, properties: { description: { type: "string" } } },
       messages: [
-        { role: "system", content: "你是儿童绘本分镜师。只为指定页写一条 60 至 160 字的中文插画描述，包含主体外观、动作、环境、构图、光色；保持跨页连贯，不要复述正文或在画中嵌入文字。封面概括主题，封底以余韵收束。" },
+        { role: "system", content: resolvePromptSystem("page_description") },
         { role: "user", content: JSON.stringify({ title: draft.title, style: draft.style, targetPage: page,
           characters: draft.characters.map(({ name, role, appearance }) => ({ name, role, appearance })),
           pages: pages.map(({ page, kind, text }) => ({ page, kind, text })) }) },

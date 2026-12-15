@@ -142,6 +142,8 @@ export interface FamilyCharacterInput {
   appearance: string;
   /** @deprecated Use the role-specific reference paths below when available. */
   referenceAssetPath?: string;
+  /** Media bucket that holds the reference image paths; defaults to the family bucket. */
+  referenceBucket?: string;
   sourceReferenceAssetPath?: string;
   canonicalReferenceAssetPath?: string;
   storyReferenceToken?: string;

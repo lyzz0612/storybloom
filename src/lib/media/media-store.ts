@@ -17,10 +17,12 @@ import { getMediaRoot } from "@/lib/runtime/paths";
  */
 export type MediaBucket =
   | "books"
+  | "drafts"
   | "story-archive"
   | "growth-record-photos"
   | "inspiration-photos"
   | "family-photos"
+  | "character-references"
   | "family-voice-samples"
   | "story-audio";
 

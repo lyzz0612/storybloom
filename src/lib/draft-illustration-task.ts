@@ -18,6 +18,13 @@ export const draftIllustrationSchema = z.object({
         role: z.enum(["child", "parent", "grandparent", "sibling", "pet", "other"]),
         appearance: z.string().max(300).optional(),
         familyCharacterId: z.string().uuid().optional(),
+        referenceImage: z
+          .object({
+            bucket: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+            path: z.string().min(1).max(1024),
+            source: z.enum(["library", "generated"]),
+          })
+          .optional(),
       }),
     )
     .max(6)

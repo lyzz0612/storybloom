@@ -25,11 +25,11 @@ import {
   hashIllustrationInput,
 } from "@/lib/draft-illustration-task";
 import { generateIllustration } from "@/lib/image-generator";
-import { listFamilyCharacters } from "@/lib/family/family-store";
-import { normalizeFamilyCharacterAppearance } from "@/lib/family-character-identity";
+import { selectDraftCastReferences } from "@/lib/draft-cast-references";
 import { buildDraftIllustrationPrompt } from "@/lib/draft-illustration-prompt";
+import { bookImageSize } from "@/lib/book-layout";
 import { allowIpRequest } from "@/lib/request-rate-limit";
-import type { FamilyCharacterInput } from "@/types";
+import { buildMediaUrl, removeMediaObjects, writeMediaObject } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -41,64 +41,34 @@ function errorResponse(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: NO_STORE });
 }
 
-/** Family rows carry the reference photos the image provider needs. */
-function selectFamilyReferences(userId: string, ids: string[]) {
-  if (!ids.length) return { familyCharacters: [] as FamilyCharacterInput[], castIds: [] as string[] };
-
-  const rowsById = new Map(
-    listFamilyCharacters(userId)
-      .filter((row) => ids.includes(row.id))
-      .map((row) => [row.id, row]),
-  );
-  const castIds = ids.filter((id) => rowsById.has(id));
-
-  const familyCharacters = castIds.map((id) => {
-    const row = rowsById.get(id)!;
-    const referenceAssetPath = row.cartoonize
-      ? row.canonical_photo_path || row.source_photo_path
-      : row.source_photo_path || row.canonical_photo_path;
-    return {
-      id: row.id,
-      name: row.display_name,
-      relation: row.relationship,
-      appearance: normalizeFamilyCharacterAppearance({
-        name: row.display_name,
-        relation: row.relationship,
-        appearance: row.description?.trim() || `${row.relationship} ${row.display_name}`,
-      }),
-      referenceAssetPath: referenceAssetPath || undefined,
-      sourceReferenceAssetPath: row.source_photo_path || undefined,
-      canonicalReferenceAssetPath:
-        row.cartoonize && row.canonical_photo_path ? row.canonical_photo_path : undefined,
-      isProtagonist: false,
-    } satisfies FamilyCharacterInput;
-  });
-
-  return { familyCharacters, castIds };
-}
-
-/** Normalize provider output before saving an independently editable page. */
-async function toDataUri(imageUrl: string) {
-  if (imageUrl.startsWith("data:image/svg+xml;charset=UTF-8,")) {
-    const svg = decodeURIComponent(imageUrl.slice(imageUrl.indexOf(",") + 1));
-    const bytes = await sharp(Buffer.from(svg), { limitInputPixels: 16_000_000 }).webp().toBuffer();
-    return `data:image/webp;base64,${bytes.toString("base64")}`;
+/** Normalize provider output into one WebP file for this draft directory. */
+async function toWebpBytes(imageUrl: string) {
+  let source: Buffer;
+  if (imageUrl.startsWith("data:")) {
+    const comma = imageUrl.indexOf(",");
+    const header = imageUrl.slice(5, comma);
+    const payload = imageUrl.slice(comma + 1);
+    source = header.includes(";base64")
+      ? Buffer.from(payload, "base64")
+      : Buffer.from(decodeURIComponent(payload), "utf8");
+  } else {
+    const response = await fetch(imageUrl, { signal: AbortSignal.timeout(45_000) });
+    if (!response.ok) {
+      throw new Error(`image-fetch-failed:${response.status}`);
+    }
+    const contentType = response.headers.get("content-type") || "image/png";
+    if (!contentType.startsWith("image/")) {
+      throw new Error("image-fetch-not-an-image");
+    }
+    source = Buffer.from(await response.arrayBuffer());
   }
-  if (imageUrl.startsWith("data:")) return imageUrl;
-
-  const response = await fetch(imageUrl, { signal: AbortSignal.timeout(45_000) });
-  if (!response.ok) {
-    throw new Error(`image-fetch-failed:${response.status}`);
-  }
-  const contentType = response.headers.get("content-type") || "image/png";
-  if (!contentType.startsWith("image/")) {
-    throw new Error("image-fetch-not-an-image");
-  }
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.byteLength > MAX_IMAGE_BYTES) {
+  if (source.byteLength > MAX_IMAGE_BYTES) {
     throw new Error("image-too-large");
   }
-  return `data:${contentType};base64,${buffer.toString("base64")}`;
+  return sharp(source, { limitInputPixels: 30_000_000 })
+    .rotate()
+    .webp({ quality: 90 })
+    .toBuffer();
 }
 
 function accepted(task: AiTaskRecord) {
@@ -128,10 +98,7 @@ async function runIllustrationTask(task: AiTaskRecord) {
   }, DRAFT_ILLUSTRATION_TIMEOUT_MS);
 
   try {
-    const familyIds = input.characters
-      .map((character) => character.familyCharacterId)
-      .filter((id): id is string => Boolean(id));
-    const { familyCharacters, castIds } = selectFamilyReferences(task.userId, familyIds);
+    const { familyCharacters, castIds } = selectDraftCastReferences(task.userId, input.characters);
     const prompt = buildDraftIllustrationPrompt({
       pageKind: input.pageKind,
       page: input.page,
@@ -140,7 +107,12 @@ async function runIllustrationTask(task: AiTaskRecord) {
       text: input.text,
       description: input.description,
       style: input.style,
-      characters: input.characters,
+      characters: input.characters.map(({ name, role, appearance, familyCharacterId, referenceImage }) => ({
+        name,
+        role,
+        appearance,
+        hasReference: Boolean(familyCharacterId || referenceImage),
+      })),
     });
     const generated = await generateIllustration(
       prompt,
@@ -149,11 +121,21 @@ async function runIllustrationTask(task: AiTaskRecord) {
         storyId: input.draftId,
         pageNumber: input.page + 1,
         style: input.style,
+        imageSize: bookImageSize(input.pageKind),
+        auditCategory: "draft_illustration",
         familyCharacters,
         castIds,
       },
     );
-    const imageUrl = await toDataUri(generated.imageUrl);
+    const bytes = await toWebpBytes(generated.imageUrl);
+    const path = `${task.userId}/${task.targetId}/${pageId}-${task.id}.webp`;
+    await writeMediaObject({
+      bucket: "drafts",
+      path,
+      data: bytes,
+      contentType: "image/webp",
+    });
+    const imageUrl = buildMediaUrl("drafts", path);
 
     // If the page text changed while the picture was being drawn, publish it
     // anyway but say so: the money is already spent, silence would be worse.
@@ -177,6 +159,9 @@ async function runIllustrationTask(task: AiTaskRecord) {
       imageUrl,
       warning,
     });
+    if (!committed) {
+      await removeMediaObjects("drafts", [path]).catch(() => {});
+    }
     clearTimeout(deadline);
     // The page moved on (pages replaced or a newer attempt won): keep the row
     // as a cancellation instead of pretending the picture was published.

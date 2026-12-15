@@ -40,6 +40,35 @@ describe("character recognition", () => {
     expect((await recognize()).status).toBe(502);
   });
 
+  it("splits a collective family word into separate characters", async () => {
+    answer({
+      characters: [
+        { name: "爸爸妈妈", role: "parent", appearance: "" },
+        { name: "轩轩", role: "child", appearance: "" },
+      ],
+    });
+    expect(await (await recognize()).json()).toEqual({
+      characters: [
+        { name: "爸爸", role: "parent", appearance: "" },
+        { name: "妈妈", role: "parent", appearance: "" },
+        { name: "轩轩", role: "child", appearance: "" },
+      ],
+    });
+  });
+
+  it("tells the model to split collective names and keep appearance stable", async () => {
+    const fetch = answer({ characters: [] });
+    await recognize();
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    const system: string = body.messages
+      .filter((message: { role: string }) => message.role === "system")
+      .map((message: { content: string }) => message.content)
+      .join("\n");
+    expect(system).toContain("必须拆分");
+    expect(system).toContain("趴在车窗边");
+    expect(system).toContain("眼睛亮晶晶");
+  });
+
   it("rejects anonymous, invalid and unconfigured calls before requesting a model", async () => {
     const fetch = answer({});
     vi.mocked(rejectAnonymous).mockResolvedValueOnce(Response.json({}, { status: 401 }));

@@ -9,6 +9,11 @@ const labels = {
   story_characters: "故事角色识别",
   photo_character: "照片角色识别",
   story_text: "绘本故事生成",
+  draft_illustration: "草稿插画",
+  character_reference: "角色参考形象",
+  family_character: "家庭角色形象",
+  story_character_anchor: "角色定妆照",
+  story_illustration: "故事插画",
 };
 
 export function isAuditCategory(value: string): value is keyof typeof labels {

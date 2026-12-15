@@ -25,5 +25,14 @@ export async function register() {
       // are already visible as pending, which is what the user sees anyway.
       console.error("[ai-tasks] startup reconciliation failed", error);
     }
+    try {
+      const { migrateDraftImagesToFiles } = await import("@/lib/drafts/draft-image-migration");
+      const migrated = await migrateDraftImagesToFiles();
+      if (migrated > 0) {
+        console.info(`[drafts] migrated ${migrated} draft image record(s) to files`);
+      }
+    } catch (error) {
+      console.error("[drafts] draft image migration failed", error);
+    }
   }
 }

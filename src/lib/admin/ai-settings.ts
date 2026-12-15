@@ -174,18 +174,7 @@ function imageProviderFallback(provider: string): ImageFallback | null {
 }
 
 function imageEnvFallback(): ImageFallback {
-  const order = (
-    process.env.IMAGE_PROVIDER_ORDER ||
-    "agnes:2,openai:2,orbitix:2,dashscope:2,huggingface:2"
-  )
-    .split(/[,\s]+/)
-    .map((item) => item.split(/[:=]/)[0]?.trim().toLowerCase())
-    .filter(Boolean);
-  for (const provider of order) {
-    const connection = imageProviderFallback(provider);
-    if (connection && (connection.apiKey || connection.baseUrl)) return connection;
-  }
-  return {
+  return imageProviderFallback("openai") ?? {
     baseUrl: "",
     apiKey: "",
     model: DEFAULT_IMAGE_MODEL,
@@ -225,9 +214,9 @@ const CAPABILITIES: readonly CapabilityDefinition[] = [
   {
     id: "image",
     label: "插画生成",
-    hint: "生成绘本插图。参考图改图需要使用 OpenAI 兼容格式。",
+    hint: "生成绘本插图，只支持 OpenAI Images 兼容接口（/images/generations 与 /images/edits）。",
     prefix: "AI_IMAGE",
-    formats: ["openai-images", "dashscope-image", "hf-inference"],
+    formats: ["openai-images"],
     defaultFormat: "openai-images",
     defaultModel: DEFAULT_IMAGE_MODEL,
     envFallback: imageEnvFallback,
@@ -245,20 +234,6 @@ const CAPABILITIES: readonly CapabilityDefinition[] = [
       overlayEnv("HUGGINGFACE_IMAGE_MODEL", null);
       overlayEnv("HUGGINGFACE_IMAGE_ENDPOINT", null);
       if (!values) return;
-      if (values.format === "dashscope-image") {
-        overlayEnv("DASHSCOPE_API_KEY", values.apiKey || null);
-        overlayEnv("DASHSCOPE_IMAGE_MODEL", values.model || null);
-        overlayEnv("DASHSCOPE_IMAGE_ENDPOINT", dashscopeEndpoint(values.baseUrl));
-        overlayEnv("IMAGE_PROVIDER_ORDER", "dashscope:1");
-        return;
-      }
-      if (values.format === "hf-inference") {
-        overlayEnv("HUGGINGFACE_API_TOKEN", values.apiKey || null);
-        overlayEnv("HUGGINGFACE_IMAGE_MODEL", values.model || null);
-        overlayEnv("HUGGINGFACE_IMAGE_ENDPOINT", huggingfaceEndpoint(values.baseUrl));
-        overlayEnv("IMAGE_PROVIDER_ORDER", "huggingface:1");
-        return;
-      }
       overlayEnv("OPENAI_BASE_URL", values.baseUrl || DEFAULT_OPENAI_BASE_URL);
       overlayEnv("OPENAI_API_KEY", values.apiKey || null);
       overlayEnv("OPENAI_IMAGE_MODEL", values.model || null);

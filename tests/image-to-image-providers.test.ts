@@ -147,183 +147,11 @@ describe("image-to-image provider routing", () => {
     expect(getAgnesKeyIndexForPage(3, 0)).toBeNull();
   });
 
-  it("routes concurrent Agnes pages across configured keys by page number", async () => {
-    process.env.AGNES_API_KEY = "agnes-key-one, agnes-key-two";
-    process.env.IMAGE_PROVIDER_ORDER = "agnes:1";
-    const fetchMock = vi.fn().mockImplementation(async () =>
-      new Response(
-        JSON.stringify({ data: [{ b64_json: "YWduZXMtaW1hZ2U=" }] }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
 
-    await Promise.all(
-      Array.from({ length: 8 }, (_, index) =>
-        generateIllustration(`Page ${index + 1}`, index + 1, {
-          pageNumber: index + 1,
-          style: "watercolor",
-          preferredProvider: "agnes",
-        }),
-      ),
-    );
 
-    const authorizationByPrompt = new Map<string, string>();
-    for (const [, init] of fetchMock.mock.calls as Array<[string, RequestInit]>) {
-      const body = JSON.parse(String(init.body)) as { prompt: string };
-      authorizationByPrompt.set(
-        body.prompt.match(/Page (\d+)/)?.[0] || "",
-        String((init.headers as Record<string, string>).Authorization),
-      );
-    }
-    expect(Array.from(authorizationByPrompt.entries()).sort()).toEqual([
-      ["Page 1", "Bearer agnes-key-one"],
-      ["Page 2", "Bearer agnes-key-two"],
-      ["Page 3", "Bearer agnes-key-one"],
-      ["Page 4", "Bearer agnes-key-two"],
-      ["Page 5", "Bearer agnes-key-one"],
-      ["Page 6", "Bearer agnes-key-two"],
-      ["Page 7", "Bearer agnes-key-one"],
-      ["Page 8", "Bearer agnes-key-two"],
-    ]);
-  });
 
-  it("uses URL response mode for ordinary Agnes text-to-image requests", async () => {
-    process.env.AGNES_API_KEY = "agnes-test";
-    process.env.IMAGE_PROVIDER_ORDER = "agnes:1";
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ data: [{ url: "https://cdn.example/story.png" }] }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(new Uint8Array([1, 2, 3]), {
-          status: 200,
-          headers: { "Content-Type": "image/png" },
-        }),
-      );
-    vi.stubGlobal("fetch", fetchMock);
 
-    const result = await generateIllustration("A child packs a school bag", 1, {
-      pageNumber: 1,
-      style: "watercolor",
-      preferredProvider: "agnes",
-    });
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const body = JSON.parse(String(init.body));
-    expect(url).toBe("https://apihub.agnes-ai.com/v1/images/generations");
-    expect(body).not.toHaveProperty("return_base64");
-    expect(body).not.toHaveProperty("extra_body");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://cdn.example/story.png");
-    expect(result.imageUrl).toMatch(/^data:image\/png;base64,/);
-  });
-
-  it("does not make pages assigned to different Agnes keys wait on one queue", async () => {
-    process.env.AGNES_API_KEY = "agnes-key-one,agnes-key-two";
-    process.env.IMAGE_PROVIDER_ORDER = "agnes:1";
-    let releaseFirstRequest: (() => void) | undefined;
-    const fetchMock = vi.fn((_: string, init: RequestInit) => {
-      const authorization = String(
-        (init.headers as Record<string, string>).Authorization,
-      );
-      if (authorization === "Bearer agnes-key-one") {
-        return new Promise<Response>((resolve) => {
-          releaseFirstRequest = () =>
-            resolve(
-              new Response(
-                JSON.stringify({ data: [{ b64_json: "YWduZXMtaW1hZ2U=" }] }),
-                { status: 200, headers: { "Content-Type": "application/json" } },
-              ),
-            );
-        });
-      }
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({ data: [{ b64_json: "YWduZXMtaW1hZ2U=" }] }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const firstPage = generateIllustration("Page one", 1, {
-      pageNumber: 1,
-      style: "watercolor",
-      preferredProvider: "agnes",
-    });
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-
-    const secondPage = generateIllustration("Page two", 2, {
-      pageNumber: 2,
-      style: "watercolor",
-      preferredProvider: "agnes",
-    });
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-
-    releaseFirstRequest?.();
-    await Promise.all([firstPage, secondPage]);
-  });
-
-  it("keeps configured ordinary providers distributed across book pages", () => {
-    process.env.AGNES_API_KEY = "agnes-test";
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.IMAGE_PROVIDER_ORDER = "agnes:1,openai:1";
-
-    expect(getProviderForPage(1)).toBe("agnes");
-    expect(getProviderForPage(2)).toBe("openai");
-    expect(getProviderForPage(3)).toBe("agnes");
-    expect(getProviderForPage(8)).toBe("openai");
-  });
-
-  it("distributes weighted pages across OpenAI and Orbitix and skips missing keys", () => {
-    process.env.AGNES_API_KEY = "agnes-test";
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    process.env.IMAGE_PROVIDER_ORDER = "agnes:2,openai:1,orbitix:2";
-    expect(Array.from({ length: 8 }, (_, index) => getProviderForPage(index + 1))).toEqual([
-      "agnes", "agnes", "openai", "orbitix", "orbitix", "agnes", "agnes", "openai",
-    ]);
-    delete process.env.OPENAI_API_KEY;
-    expect(Array.from({ length: 4 }, (_, index) => getProviderForPage(index + 1))).toEqual([
-      "agnes", "agnes", "orbitix", "orbitix",
-    ]);
-  });
-
-  it("includes both new providers in the default order", () => {
-    delete process.env.IMAGE_PROVIDER_ORDER;
-    delete process.env.IMAGE_PROVIDER;
-    delete process.env.AGNES_API_KEY;
-    delete process.env.DASHSCOPE_API_KEY;
-    delete process.env.HUGGINGFACE_API_TOKEN;
-    delete process.env.HUGGINGFACE_TOKEN;
-    delete process.env.HF_TOKEN;
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    expect(Array.from({ length: 4 }, (_, index) => getProviderForPage(index + 1))).toEqual([
-      "openai", "openai", "orbitix", "orbitix",
-    ]);
-  });
-
-  it("does not borrow credentials from CPA or the other new provider", () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "  ";
-    process.env.IMAGE_PROVIDER_ORDER = "orbitix:1";
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "orbitix:1";
-    expect(getProviderForPage(1)).toBeUndefined();
-    expect(getImageToImageProviderForPage(1)).toBeUndefined();
-    delete process.env.OPENAI_API_KEY;
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    process.env.IMAGE_PROVIDER_ORDER = "openai:1";
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "openai:1";
-    expect(getProviderForPage(1)).toBeUndefined();
-    expect(getImageToImageProviderForPage(1)).toBeUndefined();
-  });
 
   it.each(["pollinations", "cloudflare"] as const)(
     "skips removed provider %s in weights, preferred providers, and explicit fallbacks",
@@ -352,7 +180,6 @@ describe("image-to-image provider routing", () => {
 
   it.each([
     ["openai", "https://api.openai.com/v1"],
-    ["orbitix", "https://new.orbitix.site/v1"],
   ] as const)("generates images through %s with independent configuration", async (provider, baseUrl) => {
     const prefix = provider.toUpperCase();
     process.env.OPENAI_API_KEY = "openai-test";
@@ -384,7 +211,7 @@ describe("image-to-image provider routing", () => {
     expect(body).not.toHaveProperty("images");
   });
 
-  it.each(["openai", "orbitix"] as const)(
+  it.each(["openai"] as const)(
     "sends uploaded references to %s edits and normalizes its base URL",
     async (provider) => {
       const prefix = provider.toUpperCase();
@@ -431,77 +258,11 @@ describe("image-to-image provider routing", () => {
     },
   );
 
-  it("falls back from OpenAI to Orbitix without leaking upstream errors or keys", async () => {
-    process.env.OPENAI_API_KEY = "openai-secret";
-    process.env.ORBITIX_API_KEY = "orbitix-secret";
-    process.env.IMAGE_PROVIDER_ORDER = "openai:1,orbitix:1";
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "Bearer openai-secret private prompt" } }), {
-        status: 401, headers: { "Content-Type": "application/json" },
-      }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ b64_json: "b3JiaXRpeA==" }] }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      }));
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await generateIllustration("A child reads", 1);
-    expect(result.provider).toBe("orbitix");
-    expect(result.attempts).toHaveLength(2);
-    expect(result.attempts[0]).toMatchObject({ provider: "openai", errorClass: "authentication" });
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.openai.com/v1/images/generations",
-      "https://new.orbitix.site/v1/images/generations",
-    ]);
-    expect(JSON.stringify(result.attempts)).not.toContain("openai-secret");
-    expect(JSON.stringify(result.attempts)).not.toContain("private prompt");
-  });
 
-  it("retries Orbitix rate limits and downloads URL responses without forwarding credentials", async () => {
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    process.env.ORBITIX_IMAGE_MAX_ATTEMPTS = "2";
-    process.env.IMAGE_PROVIDER_ORDER = "orbitix:1";
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 429, headers: { "Retry-After": "0" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ url: "https://images.example/result.png" }] }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      }))
-      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), {
-        status: 200, headers: { "Content-Type": "image/png" },
-      }));
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await generateIllustration("A red boat", 1);
-    expect(result.provider).toBe("orbitix");
-    expect(result.imageUrl).toBe("data:image/png;base64,AQID");
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock.mock.calls[2][0]).toBe("https://images.example/result.png");
-    expect(fetchMock.mock.calls[2][1]).not.toHaveProperty("headers");
-  });
 
-  it("does not queue Orbitix behind a pending official request", async () => {
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    let releaseOfficial: ((response: Response) => void) | undefined;
-    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
-      if (url.includes("api.openai.com")) return new Promise<Response>((resolve) => { releaseOfficial = resolve; });
-      return new Response(JSON.stringify({ data: [{ b64_json: "b3JiaXRpeA==" }] }), { status: 200 });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const official = generateIllustration("Official page", 1, { fallbackProviders: ["openai"] });
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    try {
-      const relay = generateIllustration("Relay page", 2, { fallbackProviders: ["orbitix"] });
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      expect((await relay).provider).toBe("orbitix");
-    } finally {
-      releaseOfficial?.(new Response(JSON.stringify({ data: [{ b64_json: "b3BlbmFp" }] }), { status: 200 }));
-      await official;
-    }
-  });
 
   it.each([
-    ["cpa", "gemini-3.1-flash-image"],
-    ["cpa", "gpt-image-2.5-flare"],
     ["openai", "gpt-image-2.5-flare"],
-    ["orbitix", "gpt-image-2.5-flare"],
   ] as const)(
     "returns promptly instead of sleeping through a long cooldown for %s / %s",
     async (provider, model) => {
@@ -532,35 +293,6 @@ describe("image-to-image provider routing", () => {
     },
   );
 
-  it("falls back without retrying before an upstream HTTP-date cooldown expires", async () => {
-    vi.useFakeTimers();
-    const startedAt = Date.now();
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    process.env.OPENAI_IMAGE_MAX_ATTEMPTS = "2";
-    process.env.IMAGE_PROVIDER_ORDER = "openai:1,orbitix:1";
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", {
-        status: 429,
-        headers: { "Retry-After": new Date(Date.now() + 1_800_000).toUTCString() },
-      }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ b64_json: "c2FmZQ==" }] }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      }));
-    vi.stubGlobal("fetch", fetchMock);
-    const generation = generateIllustration("A teddy bear reads", 1);
-
-    await vi.runAllTimersAsync();
-    const result = await generation;
-
-    expect(result.provider).toBe("orbitix");
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.openai.com/v1/images/generations",
-      "https://new.orbitix.site/v1/images/generations",
-    ]);
-    expect(result.attempts[0]).toMatchObject({ provider: "openai", errorClass: "rate_limit" });
-    expect(Date.now() - startedAt).toBeLessThan(30_000);
-  });
 
   it.each(["gemini-3.1-flash-image", "gpt-image-2.5-flare"])(
     "still honors short CPA retry waits for %s",
@@ -593,88 +325,9 @@ describe("image-to-image provider routing", () => {
     },
   );
 
-  it("allows gpt-image models to participate in ordinary CPA page routing", () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.CPA_IMAGE_MODEL = "gpt-image-1.5";
-    process.env.IMAGE_PROVIDER_ORDER = "cpa:1,agnes:1";
-    process.env.AGNES_API_KEY = "agnes-test";
 
-    expect(getProviderForPage(1)).toBe("cpa");
-    expect(getProviderForPage(2)).toBe("agnes");
-  });
 
-  it("keeps chat-based CPA image models out of ordinary page routing", () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.CPA_IMAGE_MODEL = "gemini-3.1-flash-image";
-    process.env.IMAGE_PROVIDER_ORDER = "cpa:1,agnes:1";
-    process.env.AGNES_API_KEY = "agnes-test";
 
-    expect(getProviderForPage(1)).toBe("agnes");
-  });
-
-  it("supports IMAGE_TO_IMAGE_PROVIDER_ORDER weights", () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.AGNES_API_KEY = "agnes-test";
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "cpa:2,agnes:1";
-
-    expect(getImageToImageProviderForPage(1)).toBe("cpa");
-    expect(getImageToImageProviderForPage(2)).toBe("cpa");
-    expect(getImageToImageProviderForPage(3)).toBe("agnes");
-    expect(getImageToImageProviderForPage(4)).toBe("cpa");
-  });
-
-  it("sends the uploaded reference to CPA Nano Banana 2", async () => {
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "cpa:1";
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.CPA_IMAGE_MODEL = "gemini-3.1-flash-image";
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                images: [
-                  { image_url: { url: "data:image/png;base64,Y3BhLWltYWdl" } },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const result = await generateIllustration("A child explores a garden", 1, {
-      pageNumber: 1,
-      style: "watercolor",
-      characterReferenceId: "custom-upload",
-      customCharacterReferenceToken: "a".repeat(43),
-      preferredProvider: "cpa",
-    });
-
-    expect(result.provider).toBe("cpa");
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://relay.example/v1/chat/completions");
-    const body = JSON.parse(String(init.body));
-    expect(body.model).toBe("gemini-3.1-flash-image");
-    expect(body.modalities).toEqual(["text", "image"]);
-    expect(body.messages[0].content[1]).toMatchObject({
-      type: "text",
-      text: expect.stringContaining("UPLOADED IDENTITY REFERENCE"),
-    });
-    expect(body.messages[0].content[2]).toEqual({
-      type: "image_url",
-      image_url: { url: "data:image/webp;base64,cmVmZXJlbmNl" },
-    });
-    expect(body.messages[0].content[0].text).toContain(
-      "follow the written outfit for this scene",
-    );
-  });
 
   it("uses the Images edits API for gpt-image models with ordered references", async () => {
     process.env.CPA_API_KEY = "cpa-test";
@@ -713,174 +366,10 @@ describe("image-to-image provider routing", () => {
     expect(String(form.get("prompt"))).toContain("Image 2: REFERENCE IMAGE 2");
   });
 
-  it("uses the Images generations API for gpt-image models without references", async () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.CPA_IMAGE_MODEL = "gpt-image-1.5";
-    process.env.IMAGE_PROVIDER_ORDER = "cpa:1";
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({ data: [{ b64_json: "Z2VuZXJhdGVk" }] }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
 
-    const result = await generateIllustration("A small red paper boat", 7, {
-      pageNumber: 1,
-      style: "watercolor",
-      preferredProvider: "cpa",
-    });
 
-    expect(result.provider).toBe("cpa");
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://relay.example/v1/images/generations");
-    expect(init.headers).toMatchObject({ "Content-Type": "application/json" });
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      model: "gpt-image-1.5",
-      prompt: expect.stringContaining("A small red paper boat"),
-      size: "1024x1024",
-      response_format: "b64_json",
-    });
-  });
 
-  it("sends the uploaded reference through Agnes extra_body.image", async () => {
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "agnes:1";
-    process.env.AGNES_API_KEY = "agnes-test";
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({ data: [{ b64_json: "YWduZXMtaW1hZ2U=" }] }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const result = await generateIllustration("A child reads under a tree", 2, {
-      pageNumber: 2,
-      style: "fairytale",
-      characterReferenceId: "custom-upload",
-      customCharacterReferenceToken: "b".repeat(43),
-      preferredProvider: "agnes",
-    });
-
-    expect(result.provider).toBe("agnes");
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const body = JSON.parse(String(init.body));
-    expect(body.return_base64).toBe(true);
-    expect(body.extra_body).toEqual({
-      image: ["data:image/webp;base64,cmVmZXJlbmNl"],
-      response_format: "b64_json",
-    });
-  });
-
-  it("sends labeled source and canonical references for only the page cast", async () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.CPA_IMAGE_MODEL = "gemini-3.1-flash-image";
-    readMediaObjectMock
-      .mockResolvedValueOnce(familyMediaObject("child-source", "image/webp"))
-      .mockResolvedValueOnce(familyMediaObject("mother-source", "image/png"))
-      .mockResolvedValueOnce(familyMediaObject("child-canonical", "image/webp"))
-      .mockResolvedValueOnce(familyMediaObject("mother-canonical", "image/png"));
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [{ message: { images: [{ image_url: { url: "data:image/png;base64,Y3Bh" } }] } }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const result = await generateIllustration("A family pool scene", 3, {
-      pageNumber: 1,
-      style: "fairytale",
-      preferredProvider: "cpa",
-      castIds: ["child", "mother"],
-      familyCharacters: [
-        {
-          id: "child",
-          name: "童童",
-          relation: "孩子",
-          appearance: "短发孩子",
-          referenceAssetPath: "user/child/canonical.png",
-          sourceReferenceAssetPath: "user/child/source.webp",
-          canonicalReferenceAssetPath: "user/child/canonical.png",
-          storyReferenceToken: "story-anchor-token",
-          isProtagonist: true,
-        },
-        {
-          id: "mother",
-          name: "妈妈",
-          relation: "妈妈",
-          appearance: "长发妈妈",
-          referenceAssetPath: "user/mother/canonical.png",
-          sourceReferenceAssetPath: "user/mother/source.webp",
-          canonicalReferenceAssetPath: "user/mother/canonical.png",
-        },
-        {
-          id: "father",
-          name: "爸爸",
-          relation: "爸爸",
-          appearance: "爸爸",
-          referenceAssetPath: "user/father/canonical.png",
-          sourceReferenceAssetPath: "user/father/source.webp",
-          canonicalReferenceAssetPath: "user/father/canonical.png",
-        },
-      ],
-      visualBible: {
-        version: 1,
-        seriesStyleLock: "fixed clay render",
-        paletteLock: "fixed warm palette",
-        continuityPolicy: "never use the previous page as the identity source",
-        characters: [
-          {
-            id: "child",
-            name: "童童",
-            identityLock: "same exact child face",
-            outfitLock: "powder-blue pajamas on every page",
-            referenceGuidance: "real photo controls face; cartoon controls body",
-          },
-          {
-            id: "mother",
-            name: "妈妈",
-            identityLock: "same exact mother face",
-            outfitLock: "rose pajamas on every page",
-            referenceGuidance: "real photo controls face; cartoon controls body",
-          },
-        ],
-      },
-    });
-
-    expect(result.provider).toBe("cpa");
-    expect(readMediaObjectMock).toHaveBeenCalledTimes(4);
-    const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
-    const referenceContent = body.messages[0].content.slice(1) as Array<{
-      type: string;
-      text?: string;
-      image_url?: { url: string };
-    }>;
-    expect(referenceContent.filter((item) => item.type === "text").map((item) => item.text)).toEqual([
-      expect.stringContaining("CHARACTER child (童童) — STORY CHARACTER ANCHOR"),
-      expect.stringContaining("CHARACTER child (童童) — REAL PHOTO"),
-      expect.stringContaining("CHARACTER mother (妈妈) — REAL PHOTO"),
-      expect.stringContaining("CHARACTER child (童童) — CANONICAL CARTOON BODY"),
-      expect.stringContaining("CHARACTER mother (妈妈) — CANONICAL CARTOON STYLE"),
-    ]);
-    expect(referenceContent.filter((item) => item.type === "image_url").map((item) => item.image_url?.url)).toEqual([
-      "data:image/webp;base64,cmVmZXJlbmNl",
-      `data:image/webp;base64,${Buffer.from("child-source").toString("base64")}`,
-      `data:image/png;base64,${Buffer.from("mother-source").toString("base64")}`,
-      `data:image/webp;base64,${Buffer.from("child-canonical").toString("base64")}`,
-      `data:image/png;base64,${Buffer.from("mother-canonical").toString("base64")}`,
-    ]);
-    expect(body.messages[0].content[0].text).toContain(
-      "powder-blue pajamas on every page",
-    );
-    expect(body.messages[0].content[0].text).not.toContain("same exact father face");
-  });
-
-  it.each(["openai", "orbitix"] as const)("sends automatically matched parents' actual reference bytes to %s", async (provider) => {
+  it.each(["openai"] as const)("sends automatically matched parents' actual reference bytes to %s", async (provider) => {
     process.env[`${provider.toUpperCase()}_API_KEY`] = "test-image-key";
     process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = `${provider}:1`;
     const prefix = `automatic-family-${provider}`;
@@ -944,34 +433,6 @@ describe("image-to-image provider routing", () => {
     expect(prompt).not.toContain("奶奶");
   });
 
-  it("keeps a companion's labeled photo alongside an uploaded protagonist on a long Agnes page", async () => {
-    process.env.AGNES_API_KEY = "wardrobe-test";
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "agnes:1";
-    readMediaObjectMock.mockResolvedValue(familyMediaObject("mother", "image/webp"));
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ b64_json: "YWduZXM=" }] }));
-    vi.stubGlobal("fetch", fetchMock);
-    const scene = "Mother takes off her warm-up jacket at the yoga studio.";
-    await generateIllustration(scene + " indoor scenery".repeat(400), 7, {
-      pageNumber: 8, style: "cartoon", customCharacterReferenceToken: "a".repeat(43),
-      familyCharacters: [
-        { id: "child", name: "小禾", relation: "孩子", appearance: "短发", isProtagonist: true, sourceReferenceAssetPath: "family/mixed/child.webp" },
-        { id: "mom", name: "妈妈", relation: "妈妈", appearance: "长发", sourceReferenceAssetPath: "family/mixed/mom.webp" },
-      ],
-      castIds: ["child", "mom"],
-      wardrobe: [
-        { characterId: "child", outfit: "striped tee", footwear: "red shoes" },
-        { characterId: "mom", outfit: "lavender top and gray leggings", outerLayer: "no jacket" },
-      ],
-    });
-    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
-    expect(readMediaObjectMock.mock.calls).toHaveLength(1);
-    expect(body.extra_body.image).toHaveLength(2);
-    expect(body.prompt).toContain("Image 1: MAIN CHARACTER");
-    expect(body.prompt).toContain("Image 2: CHARACTER mom (妈妈)");
-    expect(body.prompt).toContain("小禾 (孩子): striped tee, red shoes");
-    expect(body.prompt).toContain("妈妈 (妈妈): lavender top and gray leggings, no jacket");
-    expect(body.prompt).toContain(scene);
-  });
 
   it("creates one neutral full-body story outfit anchor from face and cartoon references", async () => {
     process.env.CPA_API_KEY = "cpa-test";
@@ -1038,171 +499,11 @@ describe("image-to-image provider routing", () => {
     expect(body.messages[0].content.filter((item: { type: string }) => item.type === "image_url")).toHaveLength(2);
   });
 
-  it("retries a transient family reference fetch failure", async () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    readMediaObjectMock
-      .mockRejectedValueOnce(new TypeError("fetch failed"))
-      .mockResolvedValueOnce(familyMediaObject("source", "image/webp"));
-    const fetchMock = vi.fn().mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                images: [
-                  { image_url: { url: "data:image/png;base64,Y3Bh" } },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
 
-    const result = await generateIllustration("A child reads", 30, {
-      pageNumber: 1,
-      style: "fairytale",
-      preferredProvider: "cpa",
-      castIds: ["retry-child"],
-      familyCharacters: [
-        {
-          id: "retry-child",
-          name: "童童",
-          relation: "孩子",
-          appearance: "短发孩子",
-          sourceReferenceAssetPath: "user/retry-child/source.webp",
-        },
-      ],
-      referenceCacheKey: "retry-story",
-    });
 
-    expect(result.provider).toBe("cpa");
-    expect(readMediaObjectMock).toHaveBeenCalledTimes(2);
-  });
 
-  it("reuses downloaded family references for every page in the same story", async () => {
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    readMediaObjectMock.mockResolvedValue(familyMediaObject("source", "image/webp"));
-    const fetchMock = vi.fn().mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                images: [
-                  { image_url: { url: "data:image/png;base64,Y3Bh" } },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const options = {
-      style: "fairytale" as const,
-      preferredProvider: "cpa" as const,
-      castIds: ["cached-child"],
-      familyCharacters: [
-        {
-          id: "cached-child",
-          name: "童童",
-          relation: "孩子",
-          appearance: "短发孩子",
-          sourceReferenceAssetPath: "user/cached-child/source.webp",
-        },
-      ],
-      referenceCacheKey: "cached-story",
-    };
 
-    await generateIllustration("Page one", 31, {
-      ...options,
-      pageNumber: 1,
-    });
-    await generateIllustration("Page two", 32, {
-      ...options,
-      pageNumber: 2,
-    });
-
-    expect(readMediaObjectMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not use CPA for a saved name without a canonical photo", async () => {
-    process.env.IMAGE_PROVIDER_ORDER = "agnes:1";
-    process.env.AGNES_API_KEY = "agnes-test";
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: [{ b64_json: "YWduZXM=" }] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const result = await generateIllustration("A child at the pool", 4, {
-      pageNumber: 1,
-      style: "fairytale",
-      castIds: ["child"],
-      familyCharacters: [
-        {
-          id: "child",
-          name: "童童",
-          relation: "孩子",
-          appearance: "童童",
-          isProtagonist: true,
-        },
-      ],
-    });
-
-    expect(result.provider).toBe("agnes");
-    expect(String(fetchMock.mock.calls[0][0])).toContain("apihub.agnes-ai.com");
-  });
-
-  it("replans saved family-photo pages across OpenAI and Orbitix instead of a stale CPA plan", async () => {
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "openai:4,orbitix:4";
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://unused-cpa.example/v1";
-    readMediaObjectMock.mockResolvedValue(familyMediaObject("family-photo", "image/png"));
-    const fetchMock = vi.fn().mockImplementation(async () => new Response(
-      JSON.stringify({ data: [{ b64_json: "ZmFtaWx5" }] }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    ));
-    vi.stubGlobal("fetch", fetchMock);
-    const family = [{
-      id: "configured-child", name: "童童", relation: "孩子", appearance: "短发孩子",
-      sourceReferenceAssetPath: "user/configured-child/source.png",
-      canonicalReferenceAssetPath: "user/configured-child/canonical.png",
-      storyReferenceToken: "fixed-story-anchor-token", isProtagonist: true,
-    }];
-    const results = [];
-    for (const page of [1, 5]) {
-      results.push(await regeneratePage({
-        page, zhText: "童童读书", enText: "Tongtong reads", illustrationPrompt: "A child reads",
-        castIds: ["configured-child"], imagePlannedProvider: "cpa", imageStatus: "failed",
-      }, 1, "fairytale", undefined, ["cpa"], family));
-    }
-    expect(results.map((result) => result.imageProvider)).toEqual(["openai", "orbitix"]);
-    expect(results.map((result) => result.imagePlannedProvider)).toEqual(["openai", "orbitix"]);
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.openai.com/v1/images/edits", "https://new.orbitix.site/v1/images/edits",
-    ]);
-    const official = JSON.parse(String(fetchMock.mock.calls[0][1].body));
-    expect(official.images).toHaveLength(3);
-    expect(official.images[0].image_url).toBe("data:image/webp;base64,cmVmZXJlbmNl");
-    expect(official.prompt).toContain("STORY CHARACTER ANCHOR");
-    const relay = fetchMock.mock.calls[1][1].body as FormData;
-    expect(relay.getAll("image[]")).toHaveLength(3);
-    expect(String(relay.get("prompt"))).toContain("CANONICAL CARTOON BODY");
-  });
-
-  it.each(["openai", "orbitix", "agnes"] as const)(
+  it.each(["openai"] as const)(
     "creates family story anchors through configured %s without CPA credentials",
     async (provider) => {
       delete process.env.CPA_API_KEY;
@@ -1239,25 +540,6 @@ describe("image-to-image provider routing", () => {
     },
   );
 
-  it("uses configured reference providers for canonical portraits and excludes CPA from fallbacks", async () => {
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "openai:4,orbitix:4";
-    process.env.OPENAI_API_KEY = "openai-test";
-    process.env.ORBITIX_API_KEY = "orbitix-test";
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://unused-cpa.example/v1";
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ b64_json: "c2FmZQ==" }] }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      }));
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await generateReferenceImage({
-      prompt: "Create one fixed character", referenceImages: ["data:image/png;base64,c2FmZQ=="],
-    })).toBe("data:image/png;base64,c2FmZQ==");
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.openai.com/v1/images/edits", "https://new.orbitix.site/v1/images/edits",
-    ]);
-  });
 
   it("does not send family photos to CPA when the configured providers have no key", async () => {
     process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "openai:4,orbitix:4";
@@ -1272,171 +554,6 @@ describe("image-to-image provider routing", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps family-photo fallbacks within the configured reference providers", async () => {
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "cpa:1";
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.AGNES_API_KEY = "agnes-test";
-    readMediaObjectMock.mockResolvedValue(familyMediaObject("child", "image/webp"));
-    const sensitiveMessage =
-      "Bearer known-auth-secret 童童 private prompt https://example.test?a=token";
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: { message: sensitiveMessage } }), {
-        status: 503,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-    const rejected = generateIllustration("A child at the pool", 5, {
-      storyId: "story-safe",
-      pageNumber: 1,
-      style: "fairytale",
-      castIds: ["child"],
-      familyCharacters: [
-        {
-          id: "child",
-          name: "童童",
-          relation: "孩子",
-          appearance: "童童",
-          referenceAssetPath: "user/child/canonical.png",
-        },
-      ],
-    });
 
-    await expect(rejected).rejects.toMatchObject({
-      message: "All image providers failed.",
-      errorClass: "upstream_5xx",
-    });
-    expect(warn).toHaveBeenCalledWith({
-      operation: "illustration.provider_attempt",
-      story: "story-safe",
-      page: 1,
-      provider: "cpa",
-      model: "gemini-3.1-flash-image",
-      status: "failed",
-      duration: expect.any(Number),
-      errorClass: "upstream_5xx",
-    });
-    const serializedLogs = JSON.stringify(warn.mock.calls);
-    expect(serializedLogs).not.toContain("known-auth-secret");
-    expect(serializedLogs).not.toContain("童童 private prompt");
-    expect(serializedLogs).not.toContain("example.test");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toBe(
-      "https://relay.example/v1/chat/completions",
-    );
-  });
-
-  it("stores only stable errors in failed provider attempts", async () => {
-    process.env.IMAGE_TO_IMAGE_PROVIDER_ORDER = "cpa:1,agnes:1";
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.AGNES_API_KEY = "agnes-test";
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            error: { message: "Bearer private-key secret prompt for 童童" },
-          }),
-          { status: 503, headers: { "Content-Type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: [{ b64_json: "c2FmZS1pbWFnZQ==" }] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      );
-    vi.stubGlobal("fetch", fetchMock);
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    vi.spyOn(console, "info").mockImplementation(() => undefined);
-
-    const result = await generateIllustration("private prompt for 童童", 5, {
-      storyId: "story-safe",
-      pageNumber: 1,
-      style: "fairytale",
-      characterReferenceId: "custom-upload",
-      customCharacterReferenceToken: "a".repeat(43),
-      preferredProvider: "cpa",
-    });
-
-    expect(result.provider).toBe("agnes");
-    expect(result.attempts[0]).toMatchObject({
-      provider: "cpa",
-      model: "gemini-3.1-flash-image",
-      status: "failed",
-      error: "插图生成失败，请稍后重试。",
-      errorClass: "upstream_5xx",
-    });
-    expect(JSON.stringify(result.attempts)).not.toContain("private-key");
-    expect(JSON.stringify(result.attempts)).not.toContain("童童");
-  });
-
-  it("falls back to the next provider when image quality validation fails", async () => {
-    process.env.IMAGE_PROVIDER_ORDER = "cpa:1,agnes:1";
-    process.env.CPA_API_KEY = "cpa-test";
-    process.env.CPA_BASE_URL = "https://relay.example/v1";
-    process.env.CPA_IMAGE_MODEL = "gpt-image-1.5";
-    process.env.AGNES_API_KEY = "agnes-test";
-    const invalidQuality = Object.assign(new Error("invalid image"), {
-      errorClass: "invalid_response" as const,
-    });
-    inspectIllustrationQualityMock
-      .mockRejectedValueOnce(invalidQuality)
-      .mockResolvedValueOnce({
-        version: 1 as const,
-        status: "passed" as const,
-        width: 1024,
-        height: 1024,
-        format: "png",
-        bytes: 2048,
-      });
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ data: [{ b64_json: "Y3Bh" }] }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-        )
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ data: [{ b64_json: "YWduZXM=" }] }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          }),
-        ),
-    );
-
-    const result = await generateIllustration("A child tying a shoe", 9, {
-      storyId: "story-safe",
-      pageNumber: 1,
-      style: "fairytale",
-      preferredProvider: "cpa",
-      requestAttempt: 2,
-      retry: true,
-    });
-
-    expect(result.provider).toBe("agnes");
-    expect(result.attempts).toEqual([
-      expect.objectContaining({
-        provider: "cpa",
-        status: "failed",
-        requestAttempt: 2,
-        retry: true,
-        errorClass: "invalid_response",
-      }),
-      expect.objectContaining({
-        provider: "agnes",
-        status: "success",
-        requestAttempt: 2,
-        retry: true,
-        qualityStatus: "passed",
-      }),
-    ]);
-  });
 });

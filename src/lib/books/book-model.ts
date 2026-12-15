@@ -4,7 +4,9 @@
  * never depends on the source draft.
  */
 import type { DraftCharacterRole } from "@/lib/draft-characters";
+import type { DraftCharacterReference } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
+import type { BookThemeId } from "@/lib/book-layout";
 
 export type BookPageKind = "cover" | "inner" | "back";
 
@@ -28,6 +30,7 @@ export interface PublishedBookCharacter {
   role: DraftCharacterRole;
   appearance?: string;
   familyCharacterId?: string;
+  referenceImage?: DraftCharacterReference;
 }
 
 export interface PublishedBook {
@@ -36,6 +39,11 @@ export interface PublishedBook {
   publishedAt?: string;
   title: string;
   style: IllustrationStyle;
+  theme: BookThemeId;
+  /** Short summary printed on the cover; empty when absent. */
+  summary: string;
+  /** Optional ISBN/barcode line printed on the back cover; empty when absent. */
+  isbn: string;
   /** Inner page count; cover and back page are always additional. */
   pageCount: number;
   pages: PublishedBookPage[];
@@ -122,6 +130,7 @@ export function buildBookCharactersJson(characters: PublishedBookCharacter[]) {
       ...(character.familyCharacterId
         ? { familyCharacterId: character.familyCharacterId }
         : {}),
+      ...(character.referenceImage ? { referenceImage: character.referenceImage } : {}),
     })),
     null,
     2,
@@ -141,6 +150,9 @@ export function bookToDraftSeed(book: PublishedBook) {
 
   return {
     title: book.title,
+    theme: book.theme,
+    summary: book.summary,
+    isbn: book.isbn,
     coverText: cover?.text ?? "",
     backText: back?.text ?? "",
     innerTexts: inner.map((page) => page.text),

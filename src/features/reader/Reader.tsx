@@ -1,11 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowCounterClockwise, DownloadSimple, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
+import PageFrame from "@/components/book/PageFrame";
 import { books, drafts } from "@/lib/client-content";
+import { sequenceBookPages } from "@/lib/book-layout";
 import type { PublishedBook } from "@/lib/books/book-model";
 import { Button, EmptyState, IconButton, PageHeader, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
@@ -38,7 +39,9 @@ export default function Reader({ id }: { id: string }) {
 
 function Book({ book, start, unavailable }: { book: PublishedBook; start: number; unavailable: boolean }) {
   const router = useRouter();
-  const [index, setIndex] = useState(start);
+  const sequence = sequenceBookPages(book.pages);
+  const startIndex = Math.max(0, sequence.findIndex(entry => !entry.blank && entry.page === book.pages[start]));
+  const [index, setIndex] = useState(startIndex);
   const [saveError, setSaveError] = useState(unavailable ? "暂时无法读取上次进度，从封面开始阅读。" : "");
   const [speaking, setSpeaking] = useState(false);
   const [audioError, setAudioError] = useState("");
@@ -50,21 +53,31 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const [videoOpen, setVideoOpen] = useState(false);
   const skipRestore = useRef(unavailable);
   const touch = useRef<{ x: number; y: number }>();
-  const last = book.pages.length - 1;
-  const page = book.pages[index];
-  const caption = index === 0 ? "封面" : index === last ? "封底 · 已读完" : `第 ${index} 页`;
-  const narration = page.text.trim() || (index === 0 ? book.title : "");
+  const last = sequence.length - 1;
+  const entry = sequence[index];
+  const currentImage = entry.blank ? undefined : entry.page.imageUrl;
+  const imageUrl = currentImage && currentImage !== missingImage ? currentImage : undefined;
+  const caption = entry.blank ? "空白页"
+    : entry.page.kind === "cover" ? "封面"
+      : entry.page.kind === "back" ? "封底 · 已读完"
+        : `第 ${entry.page.page} 页`;
+  const narration = entry.blank ? "" : entry.page.text.trim() || (entry.page.kind === "cover" ? book.title : "");
+  // Progress stays page-index based (cover=0, inner pages, back). The derived
+  // blank pages map to the page they follow so old saved positions still work.
+  const contentPage = entry.blank
+    ? (entry.key === "blank-after-cover" ? 0 : book.pages.length - 1)
+    : book.pages.indexOf(entry.page);
 
   useEffect(() => {
     // A failed restore must never replace a saved position with the cover.
-    if (skipRestore.current && index === start) return;
+    if (skipRestore.current && index === startIndex) return;
     skipRestore.current = false;
     let active = true;
-    rememberPage(book.id, index).then(() => { if (active) setSaveError(""); }, () => {
+    rememberPage(book.id, contentPage).then(() => { if (active) setSaveError(""); }, () => {
       if (active) setSaveError("阅读进度保存失败，可继续翻页。");
     });
     return () => { active = false; };
-  }, [index, book.id, start]);
+  }, [index, book.id, startIndex, contentPage]);
 
   useEffect(() => {
     function turn(event: KeyboardEvent) {
@@ -129,7 +142,7 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     </>} />
     {saveError && <Toast tone="error" onClose={() => setSaveError("")}>{saveError}</Toast>}
     {audioError && <Toast tone="error" onClose={() => setAudioError("")}>{audioError}</Toast>}
-    <article className={styles.spread} aria-label={caption}
+    <article className={styles.stage} aria-label={caption}
       onTouchStart={event => {
         const point = event.touches[0];
         touch.current = event.touches.length === 1 ? { x: point.clientX, y: point.clientY } : undefined;
@@ -142,14 +155,18 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
         touch.current = undefined;
         if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.5)) setIndex(i => Math.min(last, Math.max(0, i + (dx < 0 ? 1 : -1))));
       }}>
-      <div className={styles.art}>
-        {page.imageUrl && page.imageUrl !== missingImage ? <Image key={index} src={page.imageUrl} fill priority unoptimized
-          alt={`${book.title} · ${caption}插画`} onError={() => setMissingImage(page.imageUrl || "")} /> : <span>此页插画暂不可用</span>}
-      </div>
-      <div className={styles.copy}>
-        <span className={styles.folio} role="status">{caption}</span>
-        <p key={index}>{narration}</p>
-      </div>
+      {entry.blank ? <PageFrame variant="blank" theme={book.theme} /> : <PageFrame
+        variant={entry.page.kind}
+        theme={book.theme}
+        title={entry.page.kind === "cover" ? (entry.page.text.trim() || book.title) : undefined}
+        summary={book.summary}
+        text={entry.page.text}
+        isbn={book.isbn}
+        imageUrl={imageUrl}
+        imageAlt={`${book.title} · ${caption}插画`}
+        onImageError={() => setMissingImage(imageUrl || "")}
+      />}
+      {currentImage && !imageUrl && <p className={styles.imageNote} role="status">此页插画暂不可用</p>}
     </article>
     <footer className={styles.controls}>
       <IconButton label="上一页" disabled={!index} onClick={() => setIndex(index - 1)}><ArrowLeft /></IconButton>

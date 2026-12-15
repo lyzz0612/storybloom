@@ -10,6 +10,13 @@ import {
 } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
 import { createWorkspaceId } from "@/lib/content-id";
+import {
+  DEFAULT_BOOK_THEME_ID,
+  normalizeBookIsbn,
+  normalizeBookSummary,
+  resolveBookThemeId,
+  type BookThemeId,
+} from "@/lib/book-layout";
 
 export type DraftPageKind = "cover" | "inner" | "back";
 export type DraftImageStatus = "empty" | "pending" | "complete" | "failed";
@@ -56,6 +63,12 @@ export interface DraftRevision {
 export interface StoryDraft {
   id: string;
   title: string;
+  /** Page theme preset; independent from the illustration style. */
+  theme: BookThemeId;
+  /** Short story summary printed on the cover. */
+  summary: string;
+  /** Optional ISBN/barcode line printed on the back cover. */
+  isbn: string;
   /** Characters chosen for this draft only; the story text is never changed. */
   characters: DraftCharacter[];
   /** Illustration style shared by every page of this draft. */
@@ -150,6 +163,9 @@ export function createDraftRecord({
   coverText = "",
   backText = "",
   style = "watercolor",
+  theme = DEFAULT_BOOK_THEME_ID,
+  summary = "",
+  isbn = "",
   now = new Date().toISOString(),
 }: Partial<SceneDescriptions> & {
   id?: string;
@@ -158,12 +174,18 @@ export function createDraftRecord({
   coverText?: string;
   backText?: string;
   style?: IllustrationStyle;
+  theme?: BookThemeId;
+  summary?: string;
+  isbn?: string;
   now?: string;
 }): StoryDraft {
   const pages = buildDraftPages({ innerTexts, coverText, backText, descriptions, coverDescription, backDescription });
   return {
     id,
     title: normalizeDraftTitle(title, FALLBACK_DRAFT_TITLE),
+    theme: resolveBookThemeId(theme),
+    summary: normalizeBookSummary(summary),
+    isbn: normalizeBookIsbn(isbn),
     characters: [],
     style: normalizeStyle(style),
     revisions: [

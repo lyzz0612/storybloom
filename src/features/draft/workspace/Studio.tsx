@@ -8,13 +8,14 @@ import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phos
 import { ContentError, contentRequest, drafts } from "@/lib/client-content";
 import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
-import { mergeDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
+import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
 import { pollDraftIllustrationTask } from "@/lib/draft-task-poll";
 import { regenerate } from "../panels/board";
 import { Button, EmptyState, Field, IconButton, PageHeader, Tabs, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
 import Storyboard from "../panels/Storyboard";
 import Cast from "../panels/Cast";
+import PageFrame from "@/components/book/PageFrame";
 import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage } from "./editing";
 import styles from "./Studio.module.css";
 
@@ -24,6 +25,7 @@ const tabs = [
 ] as const;
 const message = (error: unknown) => error instanceof Error ? error.message : "暂时无法操作，请重试。";
 const aborted = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
+type AssistAction = "board" | "description" | "cast";
 
 /** A picture that only exists in this tab until the next load of the draft. */
 type IllustrationView = {
@@ -58,7 +60,8 @@ function Workspace({ initial }: { initial: StoryDraft }) {
   const [pageId, setPageId] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [ai, setAi] = useState<"board" | "description" | "cast" | null>(null);
+  const [ai, setAi] = useState<Record<AssistAction, boolean>>({ board: false, description: false, cast: false });
+  const assistRunning = useRef(new Set<AssistAction>());
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -86,7 +89,8 @@ function Workspace({ initial }: { initial: StoryDraft }) {
     const changes = textChanges(persisted.current, value);
     await drafts.update(value.id, {
       ...(changes === null ? { pages: currentRevision(value).pages } : changes.length ? { pageTexts: changes } : {}),
-      style: value.style, characters: value.characters,
+      style: value.style, theme: value.theme, summary: value.summary, isbn: value.isbn,
+      characters: value.characters,
     });
     persisted.current = value;
     if (latest.current === value) { setSaving(false); setSaveError(""); }
@@ -168,34 +172,55 @@ function Workspace({ initial }: { initial: StoryDraft }) {
     queue.schedule(next, immediate ? 0 : 350);
   }
 
-  async function assist(action: "board" | "description" | "cast", instruction = "") {
-    if (busy || requests.current.size) return;
-    setBusy(true); setAi(action); setError(""); setNotice("");
+  async function assist(action: AssistAction, instruction = "") {
+    if (busy || assistRunning.current.has(action)) return;
+    assistRunning.current.add(action);
+    setAi(current => ({ ...current, [action]: true }));
+    setError(""); setNotice("");
     try {
       await queue.flush();
-      const current = latest.current;
-      const source = currentRevision(current).pages;
+      const requestDraft = latest.current;
+      const sourcePages = currentRevision(requestDraft).pages;
       if (action === "board") {
+        const pageSignature = sourcePages.map(item => item.id).join("|");
         const result = await contentRequest<GeneratedBoard>(`drafts/${draft.id}/board`, "POST", {
-          pages: source.map(({ text, description, kind }) => ({ text, description, kind })), instruction,
+          pages: sourcePages.map(({ text, description, kind }) => ({ text, description, kind })), instruction,
         });
-        change(applyDraftPages(current, regenerate(source, result)), true);
+        const latestPages = currentRevision(latest.current).pages;
+        if (latestPages.map(item => item.id).join("|") !== pageSignature) {
+          throw new Error("生成期间页面已变化，分镜结果未应用。");
+        }
+        change(applyDraftPages(latest.current, regenerate(latestPages, result)), true);
       } else if (action === "description") {
-        const result = await contentRequest<{ description: string }>(`drafts/${draft.id}/description`, "POST", { page: page.page });
+        const target = page;
+        const result = await contentRequest<{ description: string }>(`drafts/${draft.id}/description`, "POST", { page: target.page });
         if (!result.description?.trim() || result.description.length > 4000) throw new Error("AI 画面描述无效，原描述已保留。");
-        change(updatePage(current, page.id, { description: result.description.trim() }), true);
+        if (currentRevision(latest.current).pages[target.page]?.id !== target.id) {
+          throw new Error("页面顺序已变化，画面描述未应用。");
+        }
+        change(updatePage(latest.current, target.id, { description: result.description.trim() }), true);
       } else {
-        const storyText = source.filter(p => p.kind === "inner").map(p => p.text).join("\n");
+        const storyText = sourcePages.filter(p => p.kind === "inner").map(p => p.text).join("\n");
         const result = await contentRequest<{ characters: Pick<DraftCharacter, "name" | "role" | "appearance">[] }>("character-recognition", "POST", { storyText });
-        const cast = mergeDraftCharacters(current.characters, result.characters.map(({ name, role, appearance }) => ({
-          name, role, appearance, id: createWorkspaceId("char"), source: "story",
+        const current = latest.current;
+        const cast = reconcileDraftCharacters(current.characters, result.characters.map(({ name, role, appearance }) => ({
+          name, role, appearance: appearance?.trim() || undefined, id: createWorkspaceId("char"), source: "story",
         })));
-        const added = cast.length - current.characters.length;
-        if (added) change({ ...current, characters: cast }, true);
-        setNotice(added ? `已添加 ${added} 位角色，原角色已保留。` : "没有识别到新角色。");
+        const signature = (list: DraftCharacter[]) => list
+          .map(character => `${character.name}/${character.role}/${character.appearance ?? ""}`)
+          .join("|");
+        if (signature(cast) === signature(current.characters)) {
+          setNotice("角色清单没有变化。");
+        } else {
+          change({ ...current, characters: cast }, true);
+          setNotice(`已更新角色清单（${cast.length} 位）。`);
+        }
       }
     } catch (cause) { setError(message(cause)); }
-    finally { setAi(null); setBusy(false); }
+    finally {
+      assistRunning.current.delete(action);
+      setAi(current => ({ ...current, [action]: false }));
+    }
   }
 
   async function generate(target: DraftPage) {
@@ -235,9 +260,12 @@ function Workspace({ initial }: { initial: StoryDraft }) {
   const pending = requests.current.has(page.id);
   const status = page.imageStatus === "pending" && !pending ? "failed" : page.imageStatus;
   const tooMany = requests.current.size >= imageLimit;
+  const unfixedCharacters = draft.characters
+    .filter(character => !character.familyCharacterId && !character.referenceImage)
+    .map(character => character.name);
   return <main className={styles.studio}>
     <PageHeader title={draft.title} eyebrow={`草稿 · 第 ${revision} 版`} description={saveError ? "自动保存失败" : saving ? "正在保存…" : "已保存"}
-      actions={<Button disabled={busy || !!requests.current.size} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />
+      actions={<Button disabled={busy} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />
     {saveError && <Toast tone="error">{saveError} <Button variant="ghost" onClick={() => { setSaving(true); queue.schedule(latest.current, 0); }}>重试保存</Button></Toast>}
     {error && <Toast tone="error" onClose={() => setError("")}>{error}</Toast>}
     {notice && <Toast onClose={() => setNotice("")}>{notice}</Toast>}
@@ -245,12 +273,14 @@ function Workspace({ initial }: { initial: StoryDraft }) {
     <Tabs label="草稿工作区" value={tab} options={tabs} onChange={switchTab}>
       <fieldset className={styles.body} disabled={busy}>
         {tab === "board" ? <Storyboard pages={pages} onChange={next => change(applyDraftPages(latest.current, next))}
-          onRebuild={instruction => void assist("board", instruction)} generating={ai === "board"} disabled={!!requests.current.size}
+          onRebuild={instruction => void assist("board", instruction)} generating={ai.board} disabled={busy}
           onSelect={position => { setPageId(pages[position]?.id || ""); switchTab("pages"); }} />
-          : tab === "cast" ? <Cast characters={draft.characters} style={draft.style}
-            onRecognize={() => void assist("cast")} recognizing={ai === "cast"}
-            canRecognize={!requests.current.size && pages.some(p => p.kind === "inner" && p.text.trim())}
-            onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })} />
+          : tab === "cast" ? <Cast draftId={draft.id} characters={draft.characters} style={draft.style}
+            theme={draft.theme}
+            onRecognize={() => void assist("cast")} recognizing={ai.cast}
+            canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
+            onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })}
+            onTheme={theme => change({ ...latest.current, theme })} />
           : <div className={preview ? styles.preview : styles.layout}>
             {!preview && <div className={styles.strip} aria-label="页面缩略图">
               {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
@@ -259,11 +289,18 @@ function Workspace({ initial }: { initial: StoryDraft }) {
               </button>)}
             </div>}
             <div className={styles.canvas}>
-              <figure>
-                {page.imageUrl ? <Image src={page.imageUrl} alt={pageName(page)} width={640} height={640} /> : <div className={styles.blank}>
-                  <ImageSquare size={56} weight="duotone" />{imageLabel[status]}</div>}
-                <figcaption>{page.text || (page.kind === "cover" ? draft.title : "")}</figcaption>
-              </figure>
+              <div className={styles.frame}>
+                <PageFrame
+                  variant={page.kind}
+                  theme={draft.theme}
+                  title={page.kind === "cover" ? (page.text.trim() || draft.title) : undefined}
+                  summary={draft.summary}
+                  text={page.text}
+                  isbn={draft.isbn}
+                  imageUrl={page.imageUrl}
+                  imageAlt={pageName(page)}
+                />
+              </div>
               <div className={styles.turn}>
                 <IconButton label="上一页" disabled={!index} onClick={() => setPageId(pages[index - 1].id)}><CaretLeft /></IconButton>
                 <strong>{pageName(page)} · {index + 1} / {pages.length}</strong>
@@ -274,15 +311,26 @@ function Workspace({ initial }: { initial: StoryDraft }) {
               {unfinished.length > 0 && <small>插画尚未完成：{unfinished.join("、")}</small>}
               <Button disabled={!!unfinished.length} busy={busy} onClick={() => void commit("publish")}>发布绘本</Button>
             </div> : <div className={styles.properties}>
+              {page.kind === "cover" && <Field label="封面简介" hint="显示在封面的故事简介，最多 200 字">
+                <textarea rows={2} maxLength={200} value={draft.summary}
+                  onChange={e => change({ ...latest.current, summary: e.target.value })} />
+              </Field>}
+              {page.kind === "back" && <Field label="ISBN（选填）" hint="填写后在封底生成条码区；留空则不显示">
+                <input maxLength={64} value={draft.isbn}
+                  onChange={e => change({ ...latest.current, isbn: e.target.value })} />
+              </Field>}
               <Field label="页面文字"><textarea rows={5} maxLength={4000} value={page.text}
                 onChange={e => change(updatePage(latest.current, page.id, { text: e.target.value }))} /></Field>
               <Field label="画面描述"><textarea rows={4} maxLength={4000} value={page.description}
                 onChange={e => change(updatePage(latest.current, page.id, { description: e.target.value }))} /></Field>
-              <Button variant="secondary" busy={ai === "description"} disabled={!!requests.current.size} onClick={() => void assist("description")}>
-                {ai === "description" ? "正在生成描述…" : "AI 生成画面描述"}
+              <Button variant="secondary" busy={ai.description} disabled={busy} onClick={() => void assist("description")}>
+                {ai.description ? "正在生成描述…" : "AI 生成画面描述"}
               </Button>
               <div className={styles.footer}>
-                <small role="status">{tooMany && !pending ? "已有两页正在生成" : page.imageError || imageLabel[status]}</small>
+                <small role="status">
+                  {unfixedCharacters.length > 0 && <span>未定形象：{unfixedCharacters.join("、")}。生成结果可能不一致。 </span>}
+                  {tooMany && !pending ? "已有两页正在生成" : page.imageError || imageLabel[status]}
+                </small>
                 <Button busy={pending} disabled={tooMany} onClick={() => void generate(source)}>
                   {pending ? "生成中…" : status === "failed" ? "重试本页" : page.imageUrl ? "重新生成插画" : "生成插画"}
                 </Button>
@@ -293,12 +341,12 @@ function Workspace({ initial }: { initial: StoryDraft }) {
     </Tabs>
     {historyOpen && <AdaptivePanel title="修订历史" onClose={() => setHistoryOpen(false)}>
       <div className={styles.history}>
-        <Button busy={busy} onClick={() => void commit("snapshot")}>保存为新版本</Button>
+        <Button busy={busy} disabled={!!requests.current.size} onClick={() => void commit("snapshot")}>保存为新版本</Button>
         {error && <Toast tone="error">{error}</Toast>}
         {[...draft.revisions].reverse().map(r => <details key={r.revision}>
           <summary>第 {r.revision} 版 · {new Date(r.createdAt).toLocaleString("zh-CN")}{r.revision === revision && " · 当前"}</summary>
           {r.pages.map(p => <div key={p.id}>{p.imageUrl && <Image alt={pageName(p)} src={p.imageUrl} width={48} height={48} />}<span>{pageName(p)} · {p.text}</span></div>)}
-          {r.revision !== revision && <Button variant="secondary" disabled={busy} onClick={() => void commit(r.revision)}>恢复为新版本</Button>}
+          {r.revision !== revision && <Button variant="secondary" disabled={busy || !!requests.current.size} onClick={() => void commit(r.revision)}>恢复为新版本</Button>}
         </details>)}
       </div>
     </AdaptivePanel>}

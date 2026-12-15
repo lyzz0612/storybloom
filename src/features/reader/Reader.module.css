@@ -21,45 +21,18 @@
 }
 .export:hover { text-decoration: underline; }
 .export:focus-visible { outline: var(--sb-focus); }
-.spread {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-line);
-  border-radius: var(--sb-radius);
-  box-shadow: var(--sb-shadow);
-  overflow: hidden;
+.stage {
+  width: min(100%, 44rem, calc(74dvh * 148 / 210));
+  margin-inline: auto;
+  margin-top: var(--sb-space-4);
   touch-action: pan-y pinch-zoom;
 }
-.art {
-  position: relative;
-  min-height: clamp(16rem, 55dvh, 42rem);
-  display: grid;
-  place-items: center;
+.imageNote {
+  margin: var(--sb-space-2) 0 0;
+  text-align: center;
+  font-size: var(--sb-sm);
   color: var(--sb-muted);
-  background: var(--sb-sage-soft);
 }
-.art img { object-fit: contain; }
-.copy {
-  padding: clamp(1.5rem, 4vw, 4rem);
-  display: grid;
-  align-content: center;
-  gap: var(--sb-space-5);
-  background: linear-gradient(to right, color-mix(in srgb, var(--sb-line) 50%, transparent), transparent 5%);
-}
-.copy p {
-  white-space: pre-wrap;
-  font: 500 clamp(1.125rem, 1.7vw, 1.75rem)/1.95 var(--sb-serif);
-  margin: 0;
-  animation: reveal var(--sb-motion) ease-out;
-}
-@keyframes reveal { from { opacity: .4; transform: translateY(4px); } }
-.folio {
-  font: 600 var(--sb-sm)/1.4 var(--sb-sans);
-  color: var(--sb-accent);
-  letter-spacing: .08em;
-}
-.folio::before { content: ""; display: inline-block; width: 2.25rem; border-top: 1px solid; vertical-align: middle; margin-right: var(--sb-space-3); }
 .controls {
   position: sticky;
   bottom: 0;
@@ -78,9 +51,9 @@
 .video summary { padding: var(--sb-space-4) 0; cursor: pointer; color: var(--sb-sage); font-weight: bold; }
 .video summary:focus-visible { outline: var(--sb-focus); }
 :global(html[data-shell="mobile"]) .reader { padding-bottom: 5rem; }
-:global(html[data-shell="mobile"]) .spread { grid-template-columns: minmax(0, 1fr); }
-:global(html[data-shell="mobile"]) .art { min-height: 0; height: min(90vw, 44dvh); }
-:global(html[data-shell="mobile"]) .copy { background: none; gap: var(--sb-space-2); padding: var(--sb-space-4); }
+:global(html[data-shell="mobile"]) .stage {
+  width: min(100%, calc(56dvh * 148 / 210));
+}
 :global(html[data-shell="mobile"]) .controls {
   position: fixed;
   bottom: var(--sb-tab-height);

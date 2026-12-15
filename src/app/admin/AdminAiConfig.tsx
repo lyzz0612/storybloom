@@ -201,20 +201,22 @@ export default function AdminAiConfig() {
                   onChange={(event) => update(connection.capability, "model", event.target.value)}
                 />
               </label>
-              <label className={styles.field}>
-                格式
-                <select
-                  value={format}
-                  disabled={busy}
-                  onChange={(event) => update(connection.capability, "format", event.target.value)}
-                >
-                  {connection.formats.map((item) => (
-                    <option value={item} key={item}>
-                      {FORMAT_LABELS[item] || item}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {connection.formats.length > 1 && (
+                <label className={styles.field}>
+                  格式
+                  <select
+                    value={format}
+                    disabled={busy}
+                    onChange={(event) => update(connection.capability, "format", event.target.value)}
+                  >
+                    {connection.formats.map((item) => (
+                      <option value={item} key={item}>
+                        {FORMAT_LABELS[item] || item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {text && (
                 <label className={styles.field}>
                   输出上限（tokens）

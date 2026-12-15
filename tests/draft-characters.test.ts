@@ -5,6 +5,7 @@ import {
   extractCharactersFromStory,
   hasDraftCharacter,
   mergeDraftCharacters,
+  reconcileDraftCharacters,
   type DraftCharacter,
 } from "@/lib/draft-characters";
 
@@ -156,5 +157,38 @@ describe("hasDraftCharacter", () => {
   it("ignores spacing and trailing punctuation", () => {
     expect(hasDraftCharacter([child], " 小满，")).toBe(true);
     expect(hasDraftCharacter([child], "小满妈妈")).toBe(false);
+  });
+});
+
+describe("reconcileDraftCharacters", () => {
+  it("keeps the configured reference image for a character still in the story", () => {
+    const linked: DraftCharacter = {
+      ...child,
+      familyCharacterId: "family_1",
+      referenceImage: { bucket: "family-photos", path: "u/family_1/canonical.webp", source: "library" },
+    };
+    const next = reconcileDraftCharacters([linked], [
+      { id: "new", name: "小满", role: "child", appearance: "新外貌", source: "story" },
+      { id: "mom", name: "妈妈", role: "parent", source: "story" },
+    ]);
+
+    expect(next.map((character) => character.name)).toEqual(["小满", "妈妈"]);
+    expect(next[0]).toEqual({ ...linked, role: "child", appearance: "新外貌" });
+    expect(next[0].referenceImage).toEqual(linked.referenceImage);
+    expect(next[0].familyCharacterId).toBe("family_1");
+    expect(next[1].name).toBe("妈妈");
+  });
+
+  it("removes characters that are no longer in the story and dedupes names", () => {
+    const next = reconcileDraftCharacters(
+      [child, { id: "mom", name: "妈妈", role: "parent", source: "story" }],
+      [
+        { id: "a", name: "小满", role: "child", source: "story" },
+        { id: "b", name: "小满", role: "child", source: "story" },
+      ],
+    );
+
+    expect(next.map((character) => character.name)).toEqual(["小满"]);
+    expect(next[0]).toMatchObject({ id: "char_child", name: "小满", role: "child" });
   });
 });

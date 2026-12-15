@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -238,6 +238,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS drafts (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, story_id TEXT REFERENCES story_texts(id) ON DELETE SET NULL,
     title TEXT NOT NULL, style TEXT NOT NULL, characters TEXT NOT NULL DEFAULT '[]',
+    theme TEXT NOT NULL DEFAULT 'default', summary TEXT NOT NULL DEFAULT '', isbn TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS drafts_story ON drafts(user_id, story_id)`,
@@ -281,6 +282,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     user_id TEXT NOT NULL,
     title TEXT NOT NULL,
     style TEXT NOT NULL,
+    theme TEXT NOT NULL DEFAULT 'default', summary TEXT NOT NULL DEFAULT '', isbn TEXT NOT NULL DEFAULT '',
     page_count INTEGER NOT NULL,
     pages_snapshot TEXT NOT NULL,
     characters_snapshot TEXT NOT NULL,
@@ -306,4 +308,10 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "draft_pages", column: "image_job_id", definition: "TEXT" },
   { table: "draft_pages", column: "image_started_at", definition: "TEXT" },
   { table: "draft_pages", column: "image_error", definition: "TEXT" },
+  { table: "drafts", column: "theme", definition: "TEXT NOT NULL DEFAULT 'default'" },
+  { table: "drafts", column: "summary", definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: "drafts", column: "isbn", definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: "books", column: "theme", definition: "TEXT NOT NULL DEFAULT 'default'" },
+  { table: "books", column: "summary", definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: "books", column: "isbn", definition: "TEXT NOT NULL DEFAULT ''" },
 ];

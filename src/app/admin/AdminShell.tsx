@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
+  ChatText,
   GearSix,
   ListMagnifyingGlass,
   SignOut,
@@ -13,13 +14,14 @@ import {
 import { adminApi } from "./admin-client";
 import styles from "./admin.module.css";
 
-type Section = "home" | "users" | "ai" | "audit" | "system";
+type Section = "home" | "users" | "ai" | "audit" | "prompts" | "system";
 
 const NAV = [
   { href: "/admin", label: "概览", icon: SquaresFour, key: "home" },
   { href: "/admin/users", label: "用户", icon: UsersThree, key: "users" },
   { href: "/admin/ai", label: "AI 配置", icon: SlidersHorizontal, key: "ai" },
   { href: "/admin/audit", label: "AI 审计", icon: ListMagnifyingGlass, key: "audit" },
+  { href: "/admin/prompts", label: "提示词", icon: ChatText, key: "prompts" },
   { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
 ] as const;
 

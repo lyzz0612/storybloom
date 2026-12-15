@@ -18,6 +18,7 @@ import {
 import { DEFAULT_FAMILY_IMAGE_CROP } from "@/lib/family-image-crop";
 import { getFamilyCharacterAgeGuidance, normalizeFamilyCharacterAppearance } from "@/lib/family-character-identity";
 import { readMediaObject, writeMediaObject } from "@/lib/media/media-store";
+import { resolvePromptSystem } from "@/lib/ai/prompts";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -37,23 +38,18 @@ async function generateCanonicalCharacter(input: {
     input.kind === "pet"
       ? `the family pet called ${input.displayName}`
       : `${input.displayName}, the child's ${input.relationship}`;
-  const prompt = [
-    `Transform the person or pet in the reference image into one premium children's storybook character design for ${subject}.`,
-    "Preserve recognizable face shape, hairstyle, hair color, visual age, skin tone, glasses, and distinctive features from the reference.",
-    input.description ? `Additional character notes: ${normalizeFamilyCharacterAppearance({
+  const prompt = resolvePromptSystem("family_character", {
+    subject,
+    characterNotes: input.description ? `Additional character notes: ${normalizeFamilyCharacterAppearance({
       name: input.displayName, relation: input.relationship, appearance: input.description,
-    })}.` : null,
-    getFamilyCharacterAgeGuidance({ name: input.displayName, relation: input.relationship }),
-    "Show a friendly full-body three-quarter pose on a simple warm neutral studio background.",
-    "Premium soft 3D cartoon illustration, rounded clay-like materials, gentle natural expression, polished children's publishing quality.",
-    "One subject only. No text, captions, logos, watermark, extra people, duplicate body parts, or photorealistic rendering.",
-  ]
-    .filter(Boolean)
-    .join(" ");
+    })}.` : "",
+    ageGuidance: getFamilyCharacterAgeGuidance({ name: input.displayName, relation: input.relationship }) ?? "",
+  });
 
   const imageDataUri = await generateReferenceImage({
     prompt,
     referenceImages: [input.imageDataUri],
+    auditCategory: "family_character",
   });
   const match = imageDataUri.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
   if (!match) {

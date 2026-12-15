@@ -5,7 +5,8 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
 import { getBook, publishBook } from "@/lib/books/book-store";
-import { removeMediaDirectory } from "@/lib/media/media-store";
+import { publishDraft } from "@/lib/books/book-publish-store";
+import { readMediaObject, removeMediaDirectory } from "@/lib/media/media-store";
 import { currentRevision, DRAFT_REVISION_LIMIT } from "@/lib/drafts/draft-model";
 import {
   createDraft, createDraftFromBook, deleteDraft, DraftStoreError, getDraft, listDrafts, updateDraft,
@@ -91,7 +92,10 @@ describe("draft store", () => {
     expect(getBook("alice", book.id)).toEqual(book);
     await removeMediaDirectory("books", `alice/${book.id}`);
     const saved = getDraft("alice", copy.id)!;
-    expect(currentRevision(saved).pages.every(p => p.imageUrl?.startsWith("data:image/webp;base64,"))).toBe(true);
+    const urls = currentRevision(saved).pages.map((page) => page.imageUrl);
+    expect(urls.every((url) => url?.startsWith(`/api/media/drafts/alice/${copy.id}/`))).toBe(true);
+    const storedPath = decodeURIComponent(urls[0]!.slice("/api/media/drafts/".length));
+    expect((await readMediaObject("drafts", storedPath))?.data.length).toBeGreaterThan(0);
     await expect(createDraftFromBook("alice", book.id)).rejects.toThrow(DraftStoreError);
     expect(listDrafts("alice")).toHaveLength(2);
   });
@@ -103,5 +107,65 @@ describe("draft store", () => {
       VALUES ('book','alice','绘本','cartoon',1,?,'[]','1','1')`).run(JSON.stringify(pages));
     await expect(createDraftFromBook("alice", "book")).rejects.toThrow("路径无效");
     expect(listDrafts("alice")).toEqual([]);
+  });
+
+  it("persists theme, summary and isbn through draft, publish and derived drafts", async () => {
+    const draft = createDraft("alice", {
+      ...seed, theme: "night", summary: "封面简介", isbn: "978-0-000",
+    })!;
+    expect(draft).toMatchObject({ theme: "night", summary: "封面简介", isbn: "978-0-000" });
+    const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).png().toBuffer();
+    const imageUrl = `data:image/png;base64,${bytes.toString("base64")}`;
+    const pages = currentRevision(draft).pages.map((page) => ({
+      ...page, imageStatus: "complete" as const, imageUrl,
+    }));
+    const saved = updateDraft("alice", draft.id, { pages, theme: "warm", summary: "新简介", isbn: "" })!;
+    expect(saved).toMatchObject({ theme: "warm", summary: "新简介", isbn: "" });
+    expect(getDraft("alice", draft.id)).toMatchObject({ theme: "warm", summary: "新简介", isbn: "" });
+    const book = await publishDraft("alice", draft.id);
+    expect(book).toMatchObject({ theme: "warm", summary: "新简介", isbn: "" });
+    const copy = (await createDraftFromBook("alice", book.id))!;
+    expect(copy).toMatchObject({ theme: "warm", summary: "新简介", isbn: "" });
+  });
+
+  it("falls back to the default theme for unknown values", () => {
+    const draft = createDraft("alice", { ...seed, theme: "missing" as never })!;
+    expect(draft.theme).toBe("default");
+    const updated = updateDraft("alice", draft.id, { theme: "missing" as never })!;
+    expect(updated.theme).toBe("default");
+  });
+
+  it("keeps character reference images through publish and derived drafts", async () => {
+    const draft = createDraft("alice", { ...seed })!;
+    const referenceImage = {
+      bucket: "character-references",
+      path: `alice/${draft.id}/char_1.webp`,
+      source: "generated" as const,
+    };
+    const characters = [{
+      id: "char_1", name: "小满", role: "child" as const, source: "story" as const,
+      appearance: "短发", referenceImage,
+    }];
+    updateDraft("alice", draft.id, { characters });
+    const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).png().toBuffer();
+    const pages = currentRevision(getDraft("alice", draft.id)!).pages.map((page) => ({
+      ...page, imageStatus: "complete" as const, imageUrl: `data:image/png;base64,${bytes.toString("base64")}`,
+    }));
+    updateDraft("alice", draft.id, { pages });
+    const book = await publishDraft("alice", draft.id);
+    expect(book.characters[0].referenceImage).toEqual(referenceImage);
+    const copy = (await createDraftFromBook("alice", book.id))!;
+    expect(copy.characters[0].referenceImage).toEqual(referenceImage);
+    expect(copy.characters[0].familyCharacterId).toBeUndefined();
+  });
+
+  it("rejects a malformed character reference image", () => {
+    const draft = createDraft("alice", { ...seed })!;
+    expect(() => updateDraft("alice", draft.id, {
+      characters: [{
+        id: "char_1", name: "小满", role: "child", source: "story",
+        referenceImage: { bucket: "Bad Bucket", path: "../secret", source: "generated" },
+      }],
+    })).toThrow(DraftStoreError);
   });
 });

@@ -4,13 +4,34 @@ import { bookAssetName, BOOK_INNER_PAGE_MAX, isSequentialBookPages, type Publish
 import { createWorkspaceId } from "@/lib/content-id";
 import { cancelAiTasksForDraft } from "@/lib/ai-tasks/ai-task-store";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
-import { DRAFT_CHARACTER_LIMIT, DRAFT_CHARACTER_ROLE_LABELS, type DraftCharacter } from "@/lib/draft-characters";
-import { readMediaObject } from "@/lib/media/media-store";
+import {
+  DRAFT_CHARACTER_LIMIT,
+  DRAFT_CHARACTER_ROLE_LABELS,
+  isValidCharacterReference,
+  type DraftCharacter,
+} from "@/lib/draft-characters";
+import {
+  buildMediaUrl,
+  readMediaObject,
+  removeMediaDirectory,
+  writeMediaObject,
+} from "@/lib/media/media-store";
+import {
+  BOOK_ISBN_MAX_LENGTH,
+  BOOK_SUMMARY_MAX_LENGTH,
+  normalizeBookIsbn,
+  normalizeBookSummary,
+  resolveBookThemeId,
+  type BookThemeId,
+} from "@/lib/book-layout";
 import {
   appendDraftRevision, applyDraftPages, createDraftRecord, currentRevision,
   ILLUSTRATION_STYLES, renameDraftRecord, restoreDraftRevision,
   type DraftPage, type SceneDescriptions, type StoryDraft,
 } from "./draft-model";
+
+const DRAFT_IMAGE_BUCKET = "drafts";
+const DRAFT_IMAGE_URL = /^\/api\/media\/drafts\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.webp$/;
 
 export type CreateDraftInput = Partial<SceneDescriptions> & {
   storyId?: string;
@@ -18,9 +39,12 @@ export type CreateDraftInput = Partial<SceneDescriptions> & {
   innerTexts: string[];
   coverText?: string;
   backText?: string;
+  theme?: BookThemeId;
+  summary?: string;
+  isbn?: string;
 };
 
-export type UpdateDraftInput = Partial<Pick<StoryDraft, "title" | "style" | "characters">> & {
+export type UpdateDraftInput = Partial<Pick<StoryDraft, "title" | "style" | "theme" | "summary" | "isbn" | "characters">> & {
   pages?: DraftPage[];
   pageTexts?: Pick<DraftPage, "id" | "text" | "description">[];
   snapshot?: boolean;
@@ -50,7 +74,8 @@ function validatePages(pages: DraftPage[]) {
       ["empty", "pending", "complete", "failed"].includes(p.imageStatus) &&
       (p.imageStatus !== "complete" || p.imageUrl) &&
       (p.imageUrl === undefined || (validText(p.imageUrl, 24 * 1024 * 1024) &&
-        /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(p.imageUrl))) &&
+        (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(p.imageUrl) ||
+          DRAFT_IMAGE_URL.test(p.imageUrl)))) &&
       (p.imageJobId === undefined || validText(p.imageJobId, 64)) &&
       (p.imageStartedAt === undefined || validText(p.imageStartedAt, 40)) &&
       (p.imageError === undefined || validText(p.imageError, 200))) &&
@@ -65,13 +90,14 @@ function validateCharacters(characters: DraftCharacter[]) {
       typeof c.role === "string" && Object.prototype.hasOwnProperty.call(DRAFT_CHARACTER_ROLE_LABELS, c.role) &&
       ["manual", "story", "library"].includes(c.source) &&
       (c.appearance === undefined || validText(c.appearance, 300)) &&
-      (c.familyCharacterId === undefined || validId(c.familyCharacterId))) &&
+      (c.familyCharacterId === undefined || validId(c.familyCharacterId)) &&
+      (c.referenceImage === undefined || isValidCharacterReference(c.referenceImage))) &&
     new Set(characters.map(c => c.id)).size === characters.length, "草稿角色无效。",
   );
 }
 
-type DraftRow = Pick<StoryDraft, "id" | "title" | "style" | "createdAt" | "updatedAt"> & { characters: string };
-const selectDraft = `SELECT id, title, style, characters, created_at AS createdAt, updated_at AS updatedAt
+type DraftRow = Pick<StoryDraft, "id" | "title" | "style" | "theme" | "summary" | "isbn" | "createdAt" | "updatedAt"> & { characters: string };
+const selectDraft = `SELECT id, title, style, theme, summary, isbn, characters, created_at AS createdAt, updated_at AS updatedAt
                      FROM drafts WHERE user_id = ?`;
 
 function hydrate(row: DraftRow): StoryDraft {
@@ -80,6 +106,9 @@ function hydrate(row: DraftRow): StoryDraft {
     Array<{ revision: number; createdAt: string; pageCount: number; pages: string }>;
   return {
     ...row,
+    theme: resolveBookThemeId(row.theme),
+    summary: normalizeBookSummary(row.summary),
+    isbn: normalizeBookIsbn(row.isbn),
     characters: JSON.parse(row.characters),
     revisions: revisions.map(r => ({ ...r, pages: JSON.parse(r.pages) })),
   };
@@ -128,9 +157,9 @@ function writePages(draft: StoryDraft) {
 }
 
 function insertDraft(userId: string, draft: StoryDraft, storyId?: string) {
-  getDatabase().prepare(`INSERT INTO drafts (id, user_id, story_id, title, style, characters, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(draft.id, userId, storyId ?? null, draft.title, draft.style,
-      JSON.stringify(draft.characters), draft.createdAt, draft.updatedAt);
+  getDatabase().prepare(`INSERT INTO drafts (id, user_id, story_id, title, style, theme, summary, isbn, characters, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(draft.id, userId, storyId ?? null, draft.title, draft.style,
+      draft.theme, draft.summary, draft.isbn, JSON.stringify(draft.characters), draft.createdAt, draft.updatedAt);
   writePages(draft);
   return draft;
 }
@@ -139,16 +168,19 @@ export function createDraft(userId: string, input: CreateDraftInput) {
   check(input && Array.isArray(input.innerTexts) && input.innerTexts.length >= 1 &&
     input.innerTexts.length <= BOOK_INNER_PAGE_MAX && input.innerTexts.every(t => validText(t)) &&
     [input.title, input.coverText, input.backText, input.coverDescription, input.backDescription].every(t => t === undefined || validText(t)) &&
+    (input.theme === undefined || typeof input.theme === "string") &&
+    (input.summary === undefined || validText(input.summary, BOOK_SUMMARY_MAX_LENGTH)) &&
+    (input.isbn === undefined || validText(input.isbn, BOOK_ISBN_MAX_LENGTH)) &&
     (input.descriptions === undefined || (Array.isArray(input.descriptions) && input.descriptions.length === input.innerTexts.length && input.descriptions.every(t => validText(t)))) &&
     (input.storyId === undefined || validId(input.storyId)), "草稿分镜输入无效。" );
-  const { title, innerTexts, coverText, backText, storyId, descriptions, coverDescription, backDescription } = input;
+  const { title, innerTexts, coverText, backText, storyId, descriptions, coverDescription, backDescription, theme, summary, isbn } = input;
   return withTransaction(db => {
     if (storyId) {
       if (!db.prepare("SELECT 1 FROM story_texts WHERE user_id = ? AND id = ?").get(userId, storyId)) return null;
       const row = db.prepare(`${selectDraft} AND story_id = ?`).get(userId, storyId) as DraftRow | undefined;
       if (row) return hydrate(row);
     }
-    return insertDraft(userId, createDraftRecord({ title, innerTexts, coverText, backText, descriptions, coverDescription, backDescription }), storyId);
+    return insertDraft(userId, createDraftRecord({ title, innerTexts, coverText, backText, descriptions, coverDescription, backDescription, theme, summary, isbn }), storyId);
   });
 }
 
@@ -157,7 +189,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     let draft = getDraft(userId, id);
     if (!draft) return null;
     check(patch && typeof patch === "object" && !Array.isArray(patch), "草稿更新无效。");
-    const { title, style, characters, pageTexts, restore, snapshot } = patch;
+    const { title, style, theme, summary, isbn, characters, pageTexts, restore, snapshot } = patch;
     let { pages } = patch;
     if (pageTexts !== undefined) {
       check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 && pageTexts.length <= 18 &&
@@ -180,6 +212,17 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       check(ILLUSTRATION_STYLES.some(s => s.value === style), "画风无效。");
       draft.style = style;
     }
+    if (theme !== undefined) {
+      draft.theme = resolveBookThemeId(theme);
+    }
+    if (summary !== undefined) {
+      check(validText(summary, BOOK_SUMMARY_MAX_LENGTH), "封面简介无效。");
+      draft.summary = normalizeBookSummary(summary);
+    }
+    if (isbn !== undefined) {
+      check(validText(isbn, BOOK_ISBN_MAX_LENGTH), "ISBN 无效。");
+      draft.isbn = normalizeBookIsbn(isbn);
+    }
     if (characters !== undefined) {
       validateCharacters(characters);
       draft.characters = characters;
@@ -195,8 +238,8 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       draft = applyDraftPages(draft, pages, now);
     }
     draft.updatedAt = now;
-    db.prepare(`UPDATE drafts SET title = ?, style = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
-      .run(draft.title, draft.style, JSON.stringify(draft.characters), now, userId, id);
+    db.prepare(`UPDATE drafts SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
+      .run(draft.title, draft.style, draft.theme, draft.summary, draft.isbn, JSON.stringify(draft.characters), now, userId, id);
     if (pages || snapshot || restore !== undefined) writePages(draft);
     // Replacing the whole page list retires the pages a running task would
     // publish into, so that task must not keep going.
@@ -332,14 +375,19 @@ function writeDraft(userId: string, draft: StoryDraft, pages: DraftPage[], now: 
 }
 
 export function deleteDraft(userId: string, id: string) {
-  return getDatabase().prepare("DELETE FROM drafts WHERE user_id = ? AND id = ?").run(userId, id).changes > 0;
+  const deleted = getDatabase().prepare("DELETE FROM drafts WHERE user_id = ? AND id = ?").run(userId, id).changes > 0;
+  if (deleted) {
+    void removeMediaDirectory(DRAFT_IMAGE_BUCKET, `${userId}/${id}`).catch(() => {});
+    void removeMediaDirectory("character-references", `${userId}/${id}`).catch(() => {});
+  }
+  return deleted;
 }
 
 export async function createDraftFromBook(userId: string, bookId: string) {
   check(validId(userId) && validId(bookId), "绘本标识无效。");
-  const row = getDatabase().prepare(`SELECT title, style, pages_snapshot, characters_snapshot
+  const row = getDatabase().prepare(`SELECT title, style, theme, summary, isbn, pages_snapshot, characters_snapshot
     FROM books WHERE user_id = ? AND id = ?`).get(userId, bookId) as
-    { title: string; style: StoryDraft["style"]; pages_snapshot: string; characters_snapshot: string } | undefined;
+    { title: string; style: StoryDraft["style"]; theme: string | null; summary: string | null; isbn: string | null; pages_snapshot: string; characters_snapshot: string } | undefined;
   if (!row) return null;
   const pages: (PublishedBookPage & { imagePath?: string })[] = JSON.parse(row.pages_snapshot);
   check(isSequentialBookPages(pages), "绘本页序无效。");
@@ -347,10 +395,11 @@ export async function createDraftFromBook(userId: string, bookId: string) {
   const draft = createDraftRecord({
     title: row.title, style: row.style, coverText: pages[0].text, backText: pages[pages.length - 1].text,
     innerTexts: pages.slice(1, -1).map(p => p.text),
+    theme: resolveBookThemeId(row.theme), summary: row.summary ?? "", isbn: row.isbn ?? "",
   });
   const characters: PublishedBookCharacter[] = JSON.parse(row.characters_snapshot);
   draft.characters = characters.map(c => ({
-    ...c, id: createWorkspaceId("char"), source: c.familyCharacterId ? "library" : "manual",
+    ...c, id: createWorkspaceId("char"), source: c.familyCharacterId ? "library" : "story",
   }));
   validateCharacters(draft.characters);
   for (const page of currentRevision(draft).pages) {
@@ -361,8 +410,15 @@ export async function createDraftFromBook(userId: string, bookId: string) {
     check(source.imagePath === expected, "绘本插画路径无效。");
     const image = await readMediaObject("books", expected);
     check(image?.data.length, "原绘本插画缺失。");
-    page.imageUrl = `data:image/webp;base64,${image.data.toString("base64")}`;
+    const path = `${userId}/${draft.id}/${page.id}.webp`;
+    await writeMediaObject({ bucket: DRAFT_IMAGE_BUCKET, path, data: image.data, contentType: "image/webp" });
+    page.imageUrl = buildMediaUrl(DRAFT_IMAGE_BUCKET, path);
     page.imageStatus = "complete";
   }
-  return withTransaction(() => insertDraft(userId, draft));
+  try {
+    return withTransaction(() => insertDraft(userId, draft));
+  } catch (error) {
+    await removeMediaDirectory(DRAFT_IMAGE_BUCKET, `${userId}/${draft.id}`).catch(() => {});
+    throw error;
+  }
 }
