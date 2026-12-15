@@ -213,9 +213,10 @@ export type BookSequenceEntry<T> =
   | { blank: true; page: null; key: BookSequenceBlankKey };
 
 /**
- * The fixed page order of a whole picture book:
+ * The print order of a picture book for PDF export:
  * cover → blank (cover back) → inner pages → blank (back-cover back) → back.
- * The two blank pages are derived here, never stored as pages.
+ * The two blank pages are derived here, never stored as pages, and the web
+ * reader skips them.
  */
 export function sequenceBookPages<T extends { kind: string }>(pages: T[]): BookSequenceEntry<T>[] {
   const entries: BookSequenceEntry<T>[] = [];

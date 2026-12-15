@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowCounterClockwise, DownloadSimple, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
 import { books, drafts } from "@/lib/client-content";
-import { sequenceBookPages } from "@/lib/book-layout";
 import type { PublishedBook } from "@/lib/books/book-model";
 import { Button, EmptyState, IconButton, PageHeader, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
@@ -39,8 +38,9 @@ export default function Reader({ id }: { id: string }) {
 
 function Book({ book, start, unavailable }: { book: PublishedBook; start: number; unavailable: boolean }) {
   const router = useRouter();
-  const sequence = sequenceBookPages(book.pages);
-  const startIndex = Math.max(0, sequence.findIndex(entry => !entry.blank && entry.page === book.pages[start]));
+  // Reading skips the print-only blank pages; PDF export keeps them.
+  const pages = [...book.pages].sort((a, b) => a.page - b.page);
+  const startIndex = pages[start] ? start : 0;
   const [index, setIndex] = useState(startIndex);
   const [saveError, setSaveError] = useState(unavailable ? "暂时无法读取上次进度，从封面开始阅读。" : "");
   const [speaking, setSpeaking] = useState(false);
@@ -53,20 +53,16 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const [videoOpen, setVideoOpen] = useState(false);
   const skipRestore = useRef(unavailable);
   const touch = useRef<{ x: number; y: number }>();
-  const last = sequence.length - 1;
-  const entry = sequence[index];
-  const currentImage = entry.blank ? undefined : entry.page.imageUrl;
+  const last = pages.length - 1;
+  const entry = pages[index];
+  const currentImage = entry.imageUrl;
   const imageUrl = currentImage && currentImage !== missingImage ? currentImage : undefined;
-  const caption = entry.blank ? "空白页"
-    : entry.page.kind === "cover" ? "封面"
-      : entry.page.kind === "back" ? "封底 · 已读完"
-        : `第 ${entry.page.page} 页`;
-  const narration = entry.blank ? "" : entry.page.text.trim() || (entry.page.kind === "cover" ? book.title : "");
-  // Progress stays page-index based (cover=0, inner pages, back). The derived
-  // blank pages map to the page they follow so old saved positions still work.
-  const contentPage = entry.blank
-    ? (entry.key === "blank-after-cover" ? 0 : book.pages.length - 1)
-    : book.pages.indexOf(entry.page);
+  const caption = entry.kind === "cover" ? "封面"
+    : entry.kind === "back" ? "封底 · 已读完"
+      : `第 ${entry.page} 页`;
+  const narration = entry.text.trim() || (entry.kind === "cover" ? book.title : "");
+  // Progress stays page-index based (cover=0, inner pages, back).
+  const contentPage = index;
 
   useEffect(() => {
     // A failed restore must never replace a saved position with the cover.
@@ -155,18 +151,18 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
         touch.current = undefined;
         if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.5)) setIndex(i => Math.min(last, Math.max(0, i + (dx < 0 ? 1 : -1))));
       }}>
-      {entry.blank ? <PageFrame variant="blank" tokens={book.layoutStyle} /> : <PageFrame
-        variant={entry.page.kind}
+      <PageFrame
+        variant={entry.kind}
         tokens={book.layoutStyle}
         label={book.layoutStyle.label}
-        title={entry.page.kind === "cover" ? (entry.page.text.trim() || book.title) : undefined}
+        title={entry.kind === "cover" ? (entry.text.trim() || book.title) : undefined}
         summary={book.summary}
-        text={entry.page.text}
+        text={entry.text}
         isbn={book.isbn}
         imageUrl={imageUrl}
         imageAlt={`${book.title} · ${caption}插画`}
         onImageError={() => setMissingImage(imageUrl || "")}
-      />}
+      />
       {currentImage && !imageUrl && <p className={styles.imageNote} role="status">此页插画暂不可用</p>}
     </article>
     <footer className={styles.controls}>

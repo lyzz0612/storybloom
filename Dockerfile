@@ -26,6 +26,12 @@ ENV NODE_ENV=production \
     PORT=3000 \
     STORYBLOOM_DATA_DIR=/data
 
+# PDF export renders text through sharp/SVG, which needs fontconfig and CJK fonts.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk \
+    && fc-cache -f \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 1001 storybloom \
     && useradd --system --uid 1001 --gid storybloom --create-home storybloom
 
