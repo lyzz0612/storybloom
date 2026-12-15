@@ -2,6 +2,7 @@ import "server-only";
 
 import crypto from "node:crypto";
 import { getDatabase, nowIso } from "@/lib/db/sqlite";
+import { normalizeR2Directory } from "@/lib/storage/r2-directory";
 
 /**
  * Model and provider settings edited in the admin console.
@@ -16,7 +17,7 @@ import { getDatabase, nowIso } from "@/lib/db/sqlite";
 export type SettingDefinition = {
   key: string;
   label: string;
-  group: "text" | "image" | "audio";
+  group: "text" | "image" | "audio" | "storage";
   secret: boolean;
   hint?: string;
 };
@@ -47,6 +48,11 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   { key: "MIMO_API_KEY", label: "小米 MiMo key（家庭声音）", group: "audio", secret: true },
   { key: "GEMINI_API_KEY", label: "Gemini key（朗读）", group: "audio", secret: true },
   { key: "GEMINI_TTS_MODEL", label: "Gemini 朗读模型", group: "audio", secret: false },
+  { key: "R2_ENDPOINT", label: "R2 S3 API 地址", group: "storage", secret: false },
+  { key: "R2_BUCKET", label: "R2 Bucket", group: "storage", secret: false },
+  { key: "R2_ACCESS_KEY_ID", label: "R2 Access Key ID", group: "storage", secret: true },
+  { key: "R2_SECRET_ACCESS_KEY", label: "R2 Secret Access Key", group: "storage", secret: true },
+  { key: "R2_DIRECTORY", label: "R2 目录（bucket 内路径，留空 = 根目录）", group: "storage", secret: false },
 ];
 
 const DEFINITIONS = new Map(SETTING_DEFINITIONS.map((item) => [item.key, item]));
@@ -182,11 +188,20 @@ export function saveSettings(changes: Record<string, string | null>) {
   for (const [key, raw] of Object.entries(changes)) {
     const definition = DEFINITIONS.get(key);
     if (!definition) throw new SettingsError(`未知配置项：${key}`);
-    const value = raw === null ? null : String(raw).trim();
+    let value = raw === null ? null : String(raw).trim();
+    if (value !== null && key === "R2_DIRECTORY") {
+      try {
+        value = normalizeR2Directory(value);
+      } catch (error) {
+        throw new SettingsError(error instanceof Error ? error.message : "R2 目录无效。");
+      }
+    }
     if (value !== null && value.length > MAX_VALUE_LENGTH) {
       throw new SettingsError(`${definition.label} 过长。`);
     }
-    prepared.push([key, value === "" ? null : value, definition]);
+    // An empty R2 directory means the bucket root, not "inherit the env".
+    const stored = value === "" && key !== "R2_DIRECTORY" ? null : value;
+    prepared.push([key, stored, definition]);
   }
   db.transaction(() => {
     for (const [key, value, definition] of prepared) {

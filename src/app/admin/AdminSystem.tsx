@@ -36,8 +36,8 @@ export default function AdminSystem() {
               {masterKeyConfigured === null
                 ? "正在读取…"
                 : masterKeyConfigured
-                  ? <>已配置 <code>STORYBLOOM_MASTER_KEY</code>，API Key 在数据库中加密保存。</>
-                  : <>未配置 <code>STORYBLOOM_MASTER_KEY</code>，无法保存 API Key。</>}
+                  ? <>已配置 <code>STORYBLOOM_MASTER_KEY</code>，API Key 与 R2 凭证在数据库中加密保存。</>
+                  : <>未配置 <code>STORYBLOOM_MASTER_KEY</code>，无法保存 API Key 与 R2 凭证。</>}
             </dd>
           </div>
           <div>

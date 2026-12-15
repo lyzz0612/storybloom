@@ -2,10 +2,9 @@
  * Minimal ZIP writer (STORE method, UTF-8 names).
  *
  * A published book only needs a handful of already-compressed WebP files plus
- * two small text files, so a dependency-free archive keeps the export path
- * simple and deterministic. The archive layout follows the published book
- * directory: `cover.webp`, `page-NN.webp`, `back.webp`, `story.txt`,
- * `characters.json`.
+ * small JSON files, so a dependency-free archive keeps the export path simple
+ * and deterministic. Entry order and fixed timestamps keep repeated exports
+ * byte-for-byte identical.
  */
 export interface ZipEntry {
   /** Path inside the archive, using forward slashes. */

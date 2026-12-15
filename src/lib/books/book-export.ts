@@ -2,25 +2,28 @@ import "server-only";
 
 import {
   buildBookArchiveFileName,
+  buildBookCharactersJson,
   type PublishedBook,
 } from "@/lib/books/book-model";
+import { buildBookManifest } from "@/lib/books/book-manifest";
 import { getBook } from "@/lib/books/book-store";
 import { createZip } from "@/lib/books/zip";
 import { listMediaObjects, readMediaObject } from "@/lib/media/media-store";
 
 /**
- * Packs a published book into a ZIP that mirrors its on-disk layout. The
- * directory is the source of truth, so the archive always contains exactly what
- * readers see: illustrations, story.txt and characters.json.
+ * Published books have two export shapes:
+ * - the manual ZIP contains every JSON file and image;
+ * - the R2 reader package keeps inner book.json, a standalone cover and an
+ *   inner-images ZIP. The reader index is owned by the other repository and is
+ *   never written here.
  */
 
 const BOOK_BUCKET = "books";
-const BOOK_ASSET_PATTERN =
-  /^(?:cover\.webp|page-\d{2}\.webp|back\.webp|story\.txt|characters\.json)$/;
+const BOOK_IMAGE_PATTERN = /^(?:cover\.webp|page-\d{2}\.webp|back\.webp)$/;
 
 export class BookExportError extends Error {
   constructor(
-    readonly code: "BOOK_NOT_FOUND" | "BOOK_EMPTY",
+    readonly code: "BOOK_NOT_FOUND" | "BOOK_INCOMPLETE",
     message: string,
   ) {
     super(message);
@@ -28,12 +31,25 @@ export class BookExportError extends Error {
   }
 }
 
-function assetRank(name: string) {
-  if (name === "cover.webp") return 0;
-  if (name.startsWith("page-")) return 1;
-  if (name === "back.webp") return 2;
-  if (name === "story.txt") return 3;
-  return 4;
+async function readBookImages(userId: string, bookId: string) {
+  const directory = `${userId}/${bookId}`;
+  const objects = await listMediaObjects(BOOK_BUCKET, directory);
+  const names = objects
+    .map((object) => object.path.slice(directory.length + 1))
+    .filter((name) => !name.includes("/") && BOOK_IMAGE_PATTERN.test(name));
+  const images = new Map<string, Buffer>();
+  for (const name of names) {
+    const object = await readMediaObject(BOOK_BUCKET, `${directory}/${name}`);
+    if (object) images.set(name, object.data);
+  }
+  return images;
+}
+
+function serializeBookManifest(book: PublishedBook, images: Map<string, Buffer>, scope: "reader" | "complete") {
+  return Buffer.from(
+    `${JSON.stringify(buildBookManifest(book, new Set(images.keys()), scope), null, 2)}\n`,
+    "utf8",
+  );
 }
 
 export async function buildBookArchive(
@@ -45,34 +61,56 @@ export async function buildBookArchive(
     throw new BookExportError("BOOK_NOT_FOUND", "没有找到这本绘本。");
   }
 
-  const directory = `${userId}/${bookId}`;
-  const objects = await listMediaObjects(BOOK_BUCKET, directory);
-  const assets = objects
-    .filter((object) => {
-      const rest = object.path.slice(directory.length + 1);
-      return !rest.includes("/") && BOOK_ASSET_PATTERN.test(rest);
-    })
-    .map((object) => object.path.slice(directory.length + 1))
-    .sort((left, right) => {
-      const byRank = assetRank(left) - assetRank(right);
-      return byRank !== 0 ? byRank : left.localeCompare(right);
-    });
-
+  const images = await readBookImages(userId, bookId);
+  const manifest = buildBookManifest(book, new Set(images.keys()), "complete");
   const entries: Array<{ name: string; data: Uint8Array }> = [];
-  for (const name of assets) {
-    const object = await readMediaObject(BOOK_BUCKET, `${directory}/${name}`);
-    if (!object) continue;
-    entries.push({ name, data: object.data });
+  for (const page of manifest.pages) {
+    if (page.image) {
+      const image = images.get(page.image);
+      if (image) entries.push({ name: page.image, data: image });
+    }
   }
-
-  if (!entries.length) {
-    throw new BookExportError("BOOK_EMPTY", "这本绘本还没有可导出的文件。");
-  }
+  entries.push({ name: "book.json", data: serializeBookManifest(book, images, "complete") });
+  entries.push({
+    name: "characters.json",
+    data: Buffer.from(buildBookCharactersJson(book.characters), "utf8"),
+  });
 
   return {
     book,
     fileName: buildBookArchiveFileName(book),
     archive: createZip(entries),
     entries: entries.map((entry) => entry.name),
+  };
+}
+
+export async function buildR2BookPackage(
+  userId: string,
+  bookId: string,
+): Promise<{ book: PublishedBook; cover: Buffer; imagesZip: Buffer; bookJson: Buffer }> {
+  const book = getBook(userId, bookId);
+  if (!book) {
+    throw new BookExportError("BOOK_NOT_FOUND", "没有找到这本绘本。");
+  }
+
+  const images = await readBookImages(userId, bookId);
+  const cover = images.get("cover.webp");
+  if (!cover) {
+    throw new BookExportError("BOOK_INCOMPLETE", "这本绘本缺少封面图，无法发布到 R2。");
+  }
+
+  const manifest = buildBookManifest(book, new Set(images.keys()), "reader");
+  const entries: Array<{ name: string; data: Uint8Array }> = [];
+  for (const page of manifest.pages) {
+    if (!page.image) continue;
+    const image = images.get(page.image);
+    if (image) entries.push({ name: page.image, data: image });
+  }
+
+  return {
+    book,
+    cover,
+    imagesZip: createZip(entries),
+    bookJson: serializeBookManifest(book, images, "reader"),
   };
 }

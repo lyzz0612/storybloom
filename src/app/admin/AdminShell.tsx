@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ChatText,
+  CloudArrowUp,
   GearSix,
   ListMagnifyingGlass,
   Palette,
@@ -15,7 +16,7 @@ import {
 import { adminApi } from "./admin-client";
 import styles from "./admin.module.css";
 
-type Section = "home" | "users" | "ai" | "audit" | "prompts" | "styles" | "system";
+type Section = "home" | "users" | "ai" | "audit" | "prompts" | "styles" | "r2" | "system";
 
 const NAV = [
   { href: "/admin", label: "概览", icon: SquaresFour, key: "home" },
@@ -24,6 +25,7 @@ const NAV = [
   { href: "/admin/audit", label: "AI 审计", icon: ListMagnifyingGlass, key: "audit" },
   { href: "/admin/prompts", label: "提示词", icon: ChatText, key: "prompts" },
   { href: "/admin/styles", label: "样式", icon: Palette, key: "styles" },
+  { href: "/admin/r2", label: "R2 导出", icon: CloudArrowUp, key: "r2" },
   { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
 ] as const;
 

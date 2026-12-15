@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CaretRight, ChatText, GearSix, ListMagnifyingGlass, SlidersHorizontal, UsersThree } from "@phosphor-icons/react";
+import { CaretRight, ChatText, CloudArrowUp, GearSix, ListMagnifyingGlass, SlidersHorizontal, UsersThree } from "@phosphor-icons/react";
 import { adminApi, type AdminUser } from "./admin-client";
 import styles from "./admin.module.css";
 
@@ -30,6 +30,12 @@ const MENU = [
     label: "提示词管理",
     hint: "按类别查看与编辑系统提示词，输出格式内置只读",
     icon: ChatText,
+  },
+  {
+    href: "/admin/r2",
+    label: "R2 导出",
+    hint: "配置 R2 并把已发布绘本发布给阅读器",
+    icon: CloudArrowUp,
   },
   {
     href: "/admin/system",
