@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BookOpen, CaretLeft, CaretRight, Headphones, X } from "@phosphor-icons/react";
 import { SAMPLE_BOOKS } from "@/lib/sample-books";
+import type { PublicBookPreview } from "@/lib/books/book-model";
 import type { SiteLocale } from "@/lib/seo";
 import styles from "./Landing.module.css";
 
@@ -16,11 +17,49 @@ const gifts = [
 
 type Sample = typeof SAMPLE_BOOKS[number];
 
-function SampleReader({ book, en, onClose }: { book: Sample; en: boolean; onClose: () => void }) {
+type ShelfPage = { text: string; translation?: string; imageUrl?: string };
+type ShelfBook = {
+  id: string;
+  title: string;
+  englishTitle?: string;
+  meta: string;
+  cover?: string;
+  pages: ShelfPage[];
+  audioUrl?: string;
+};
+
+function sampleShelf(book: Sample): ShelfBook {
+  return {
+    id: book.storyId,
+    title: book.coverTitle,
+    englishTitle: book.sampleMeta.enTitle,
+    meta: book.sampleMeta.ageLabel,
+    cover: book.pages[0].imageUrl,
+    pages: book.pages.map(page => ({
+      text: page.zhText,
+      translation: page.enText,
+      imageUrl: page.imageUrl,
+    })),
+    audioUrl: book.narrationAudio?.url,
+  };
+}
+
+function publicShelf(book: PublicBookPreview, en: boolean): ShelfBook {
+  return {
+    id: book.id,
+    title: book.title,
+    meta: en ? `${book.pageCount} pages · Shared by a family` : `${book.pageCount} 页 · 家庭公开绘本`,
+    cover: book.pages.find(page => page.kind === "cover")?.imageUrl
+      ?? book.pages.find(page => page.imageUrl)?.imageUrl,
+    pages: book.pages.map(page => ({ text: page.text, imageUrl: page.imageUrl })),
+  };
+}
+
+function ShelfReader({ book, en, onClose }: { book: ShelfBook; en: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(0);
   const page = book.pages[index];
-  const title = en ? book.sampleMeta.enTitle : book.coverTitle;
+  const title = en && book.englishTitle ? book.englishTitle : book.title;
   useEffect(() => {
     const node = ref.current!;
     const opener = document.activeElement;
@@ -40,10 +79,12 @@ function SampleReader({ book, en, onClose }: { book: Sample; en: boolean; onClos
     }}>
     <header><strong>{title}</strong><button onClick={onClose} aria-label={en ? "Close" : "关闭"}><X /></button></header>
     <div className={styles.spread}>
-      <Image src={page.imageUrl!} width={800} height={800} alt={en ? page.enText : page.zhText} priority />
+      {page.imageUrl
+        ? <Image src={page.imageUrl} width={800} height={800} alt={en && page.translation ? page.translation : page.text} priority />
+        : <div className={styles.noImage} role="img" aria-label={en ? "No illustration on this page" : "此页没有插画"}><BookOpen weight="duotone" /></div>}
       <div aria-live="polite">
-        <p>{en ? page.enText : page.zhText}</p>
-        <small lang={en ? "zh-CN" : "en"}>{en ? page.zhText : page.enText}</small>
+        <p>{en && page.translation ? page.translation : page.text}</p>
+        {page.translation && <small lang={en ? "zh-CN" : "en"}>{en ? page.text : page.translation}</small>}
         <div className={styles.turn}>
           <button aria-label={en ? "Previous page" : "上一页"} disabled={!index} onClick={() => setIndex(index - 1)}><CaretLeft /></button>
           {index + 1} / {book.pages.length}
@@ -51,15 +92,19 @@ function SampleReader({ book, en, onClose }: { book: Sample; en: boolean; onClos
         </div>
       </div>
     </div>
-    <footer><span><Headphones />{en ? "Full story in Mandarin" : "中文朗读 · 全书"}</span>
-      <audio controls preload="none" src={book.narrationAudio?.url} aria-label={en ? "Mandarin narration" : "全书朗读"} />
-    </footer>
+    {book.audioUrl && <footer><span><Headphones />{en ? "Full story in Mandarin" : "中文朗读 · 全书"}</span>
+      <audio controls preload="none" src={book.audioUrl} aria-label={en ? "Mandarin narration" : "全书朗读"} />
+    </footer>}
   </dialog>;
 }
 
-export default function Landing({ locale }: { locale: SiteLocale }) {
+export default function Landing({ locale, publicBooks }: { locale: SiteLocale; publicBooks: PublicBookPreview[] }) {
   const en = locale === "en";
-  const [reading, setReading] = useState<Sample | null>(null);
+  const [reading, setReading] = useState<ShelfBook | null>(null);
+  // A family sharing a book replaces the built-in samples, which are only a fallback.
+  const shelf = publicBooks.length
+    ? publicBooks.map(book => publicShelf(book, en))
+    : SAMPLE_BOOKS.map(sampleShelf);
   return <main className={styles.page} lang={en ? "en" : "zh-CN"}>
     <div className={styles.wrap}>
       <header className={styles.top}>
@@ -74,11 +119,15 @@ export default function Landing({ locale }: { locale: SiteLocale }) {
           <Link className={styles.primary} href="/create">{en ? "Start creating" : "开始创作"} <ArrowRight /></Link>
         </div>
         <section className={styles.shelf} aria-label={en ? "Sample books" : "示例绘本"}>
-          <h2>{en ? "Open a book and listen" : "先翻一本，听听看"}</h2>
-          <div className={styles.books}>{SAMPLE_BOOKS.map(book => <button key={book.storyId} onClick={() => setReading(book)}>
-            <Image src={book.pages[0].imageUrl!} width={480} height={480} alt="" priority />
-            <strong>{en ? book.sampleMeta.enTitle : book.coverTitle}</strong>
-            <small>{en ? `Ages ${book.input.ageGroup}` : book.sampleMeta.ageLabel}</small>
+          <h2>{publicBooks.length
+            ? (en ? "Read a shared book" : "家庭公开的绘本")
+            : (en ? "Open a book and listen" : "先翻一本，听听看")}</h2>
+          <div className={styles.books}>{shelf.map(book => <button key={book.id} onClick={() => setReading(book)}>
+            {book.cover
+              ? <Image src={book.cover} width={480} height={480} alt="" priority />
+              : <span className={styles.emptyCover}><BookOpen weight="duotone" /></span>}
+            <strong>{en && book.englishTitle ? book.englishTitle : book.title}</strong>
+            <small>{book.meta}</small>
           </button>)}</div>
         </section>
       </section>
@@ -97,6 +146,6 @@ export default function Landing({ locale }: { locale: SiteLocale }) {
         <Link href="/admin" prefetch={false}>{en ? "Admin sign in" : "管理员登录"}</Link>
       </footer>
     </div>
-    {reading && <SampleReader book={reading} en={en} onClose={() => setReading(null)} />}
+    {reading && <ShelfReader book={reading} en={en} onClose={() => setReading(null)} />}
   </main>;
 }

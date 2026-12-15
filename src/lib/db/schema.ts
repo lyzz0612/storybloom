@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -311,6 +311,7 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     page_count INTEGER NOT NULL,
     pages_snapshot TEXT NOT NULL,
     characters_snapshot TEXT NOT NULL,
+    is_public INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -340,4 +341,6 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "books", column: "summary", definition: "TEXT NOT NULL DEFAULT ''" },
   { table: "books", column: "isbn", definition: "TEXT NOT NULL DEFAULT ''" },
   { table: "books", column: "layout_style", definition: "TEXT" },
+  // A parent can share one finished book on the home page; private by default.
+  { table: "books", column: "is_public", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];

@@ -30,7 +30,7 @@ async function load(kind: Kind): Promise<Item[]> {
     }));
     case "books": return (await books.list()).map(b => ({
       id: b.id, title: b.title, href: `/books/${b.id}`, date: b.publishedAt ?? b.createdAt,
-      detail: `${b.pageCount} 页内文 · 翻开绘本`, cover: b.pages.find(p => p.kind === "cover")?.imageUrl,
+      detail: `${b.pageCount} 页内文 · ${b.isPublic ? "已公开到首页 · " : ""}翻开绘本`, cover: b.pages.find(p => p.kind === "cover")?.imageUrl,
     }));
   }
 }

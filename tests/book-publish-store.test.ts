@@ -8,9 +8,10 @@ import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
 import { createDraft, createDraftFromBook, deleteDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { deleteBook, getBook, listBooks, publishDraft } from "@/lib/books/book-publish-store";
-import { publishBook } from "@/lib/books/book-store";
+import { listPublicBooks, publishBook, setBookPublic } from "@/lib/books/book-store";
 import { POST } from "@/app/api/drafts/[id]/publish/route";
-import { DELETE } from "@/app/api/books/[id]/route";
+import { DELETE, PATCH } from "@/app/api/books/[id]/route";
+import { GET as publicAsset } from "@/app/api/public-books/[id]/[asset]/route";
 import { GET as progress, PUT as remember } from "@/app/api/reading-progress/route";
 import { createUser } from "@/lib/auth/users";
 import { SESSION_COOKIE, signIn } from "@/lib/auth/session";
@@ -146,6 +147,81 @@ describe("published book snapshots", () => {
     const context = { params: Promise.resolve({ id: "test" }) };
     expect((await POST(request, context)).status).toBe(401);
     expect((await DELETE(request, context)).status).toBe(401);
+  });
+
+  it("shares a book on the home page until the owner turns it private again", async () => {
+    const first = await publishDraft(owner, (await illustratedDraft()).id);
+    const second = await publishDraft(owner, (await illustratedDraft()).id);
+    expect(first.isPublic).toBe(false);
+    expect(listPublicBooks()).toEqual([]);
+
+    setBookPublic(owner, first.id, true);
+    setBookPublic(owner, second.id, true);
+    const shared = listPublicBooks();
+    expect(new Set(shared.map(book => book.id))).toEqual(new Set([first.id, second.id]));
+    const preview = shared.find(book => book.id === first.id)!;
+    expect(preview).toMatchObject({ id: first.id, title: "小船", pageCount: 1 });
+    expect(preview.pages.map(page => page.imageUrl)).toEqual([
+      `/api/public-books/${first.id}/cover.webp`,
+      `/api/public-books/${first.id}/page-01.webp`,
+      `/api/public-books/${first.id}/back.webp`,
+    ]);
+    expect(listBooks(owner).find(book => book.id === first.id)?.isPublic).toBe(true);
+
+    expect(setBookPublic("user-b", first.id, true)).toBeNull();
+    expect(listPublicBooks()).toHaveLength(2);
+    setBookPublic(owner, first.id, false);
+    expect(listPublicBooks().map(book => book.id)).toEqual([second.id]);
+  });
+
+  it("serves a shared book's images without a session and closes them again", async () => {
+    const book = await publishDraft(owner, (await illustratedDraft()).id);
+    const context = { params: Promise.resolve({ id: book.id, asset: "cover.webp" }) };
+    const anon = () => new Request(`http://localhost/api/public-books/${book.id}/cover.webp`);
+    expect((await publicAsset(anon(), context)).status).toBe(404);
+
+    setBookPublic(owner, book.id, true);
+    const response = await publicAsset(anon(), context);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect((await publicAsset(anon(), { params: Promise.resolve({ id: book.id, asset: "story.txt" }) })).status).toBe(404);
+
+    setBookPublic(owner, book.id, false);
+    expect((await publicAsset(anon(), context)).status).toBe(404);
+  });
+
+  it("lets only the signed-in owner change the public flag through the API", async () => {
+    const ownerLogin = { username: "sharer", password: "TestSharing123" };
+    const user = await createUser(ownerLogin);
+    const session = await signIn(ownerLogin.username, ownerLogin.password);
+    const book = await publishBook(user.id, {
+      title: "公开测试",
+      style: "watercolor",
+      pages: [
+        { kind: "cover", page: 0, text: "封面" },
+        { kind: "inner", page: 1, text: "内页" },
+        { kind: "back", page: 2, text: "封底" },
+      ],
+      characters: [],
+    });
+    const url = `http://localhost/api/books/${book.id}`;
+    const context = { params: Promise.resolve({ id: book.id }) };
+    const patch = (cookie?: string) => new NextRequest(url, {
+      method: "PATCH",
+      headers: cookie ? { cookie } : {},
+      body: JSON.stringify({ public: true }),
+    });
+
+    expect((await PATCH(patch(), context)).status).toBe(401);
+    const response = await PATCH(patch(`${SESSION_COOKIE}=${session!.token}`), context);
+    expect(response.status).toBe(200);
+    expect((await response.json()).book.isPublic).toBe(true);
+    expect((await PATCH(new NextRequest(url, {
+      method: "PATCH",
+      headers: { cookie: `${SESSION_COOKIE}=${session!.token}` },
+      body: JSON.stringify({ public: "yes" }),
+    }), context)).status).toBe(400);
+    expect(listPublicBooks().map(item => item.id)).toEqual([book.id]);
   });
 
 });

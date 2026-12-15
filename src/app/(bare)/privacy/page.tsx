@@ -84,7 +84,7 @@ export default function PrivacyPage() {
         <article className={styles.principle}>
           <span>1</span>
           <h2>账号隔离</h2>
-          <p>个人内容按账号管理。发布绘本只会将成品放入你的书架，不会公开。</p>
+          <p>个人内容按账号管理。发布绘本只会将成品放入你的书架；只有你在绘本页主动设为公开后，它才会出现在首页。</p>
         </article>
         <article className={styles.principle}>
           <span>2</span>

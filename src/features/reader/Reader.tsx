@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, Globe, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
 import { books, drafts } from "@/lib/client-content";
 import type { PublishedBook } from "@/lib/books/book-model";
@@ -51,6 +51,10 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const [copyError, setCopyError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [publishNotice, setPublishNotice] = useState<{ tone: "success" | "error"; text: string }>();
+  const [isPublic, setIsPublic] = useState(book.isPublic);
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const [visibilityConfirm, setVisibilityConfirm] = useState(false);
+  const [visibilityNotice, setVisibilityNotice] = useState<{ tone: "success" | "error"; text: string }>();
   const [missingImage, setMissingImage] = useState("");
   const [videoOpen, setVideoOpen] = useState(false);
   const skipRestore = useRef(unavailable);
@@ -147,16 +151,39 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     }
   }
 
+  async function changeVisibility(next: boolean) {
+    setSavingVisibility(true);
+    setVisibilityNotice(undefined);
+    try {
+      const updated = await books.setPublic(book.id, next);
+      setIsPublic(updated.isPublic);
+      setVisibilityConfirm(false);
+      setVisibilityNotice({
+        tone: "success",
+        text: next ? "已设为公开，首页会展示这本绘本。" : "已取消公开，首页不再展示这本绘本。",
+      });
+    } catch (cause) {
+      setVisibilityNotice({ tone: "error", text: cause instanceof Error ? cause.message : "公开设置保存失败，请稍后再试。" });
+    } finally {
+      setSavingVisibility(false);
+    }
+  }
+
   return <main className={styles.reader}>
     <PageHeader title={book.title} actions={<>
       <Button variant="secondary" onClick={() => { setConfirm(true); setSpeaking(false); setCopyError(""); }}><PencilSimple />编辑</Button>
       <a className={styles.export} href={`/api/books/${book.id}/export`} download><DownloadSimple />导出 ZIP</a>
       <a className={styles.export} href={`/api/books/${book.id}/pdf`} download><DownloadSimple />导出 PDF</a>
+      <Button variant="secondary" busy={savingVisibility} disabled={savingVisibility}
+        onClick={() => isPublic ? void changeVisibility(false) : setVisibilityConfirm(true)}>
+        <Globe />{isPublic ? "取消公开" : "设为公开"}
+      </Button>
       <Button variant="secondary" busy={publishing} disabled={publishing} onClick={() => void publishToR2()}><CloudArrowUp />{publishing ? "正在发布…" : "发布到 R2"}</Button>
     </>} />
     {saveError && <Toast tone="error" onClose={() => setSaveError("")}>{saveError}</Toast>}
     {audioError && <Toast tone="error" onClose={() => setAudioError("")}>{audioError}</Toast>}
     {publishNotice && <Toast tone={publishNotice.tone} onClose={() => setPublishNotice(undefined)}>{publishNotice.text}</Toast>}
+    {visibilityNotice && <Toast tone={visibilityNotice.tone} onClose={() => setVisibilityNotice(undefined)}>{visibilityNotice.text}</Toast>}
     <article className={styles.stage} aria-label={caption}
       onTouchStart={event => {
         const point = event.touches[0];
@@ -213,6 +240,13 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
       <div className={styles.actions}>
         <Button variant="secondary" disabled={copying} onClick={() => setConfirm(false)}>取消</Button>
         <Button busy={copying} onClick={() => void copy()}>{copying ? "正在复制…" : "创建新草稿"}</Button>
+      </div>
+    </AdaptivePanel>}
+    {visibilityConfirm && <AdaptivePanel title="设为公开绘本" onClose={() => { if (!savingVisibility) setVisibilityConfirm(false); }}>
+      <p>《{book.title}》会出现在首页，排在内置示例绘本之前；任何打开网站的人都能看到封面、每一页的文字和插画。你随时可以取消公开。</p>
+      <div className={styles.actions}>
+        <Button variant="secondary" disabled={savingVisibility} onClick={() => setVisibilityConfirm(false)}>取消</Button>
+        <Button busy={savingVisibility} onClick={() => void changeVisibility(true)}>{savingVisibility ? "正在保存…" : "确认公开"}</Button>
       </div>
     </AdaptivePanel>}
   </main>;

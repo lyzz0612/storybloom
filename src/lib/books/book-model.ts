@@ -37,6 +37,8 @@ export interface PublishedBook {
   id: string;
   draftId?: string;
   publishedAt?: string;
+  /** Shared on the home page for everyone, including signed-out visitors. */
+  isPublic: boolean;
   title: string;
   style: IllustrationStyle;
   theme: BookThemeId;
@@ -67,6 +69,48 @@ export function bookAssetName(page: Pick<BookPageLike, "kind" | "page">) {
   if (page.kind === "cover") return "cover.webp";
   if (page.kind === "back") return "back.webp";
   return `page-${String(page.page).padStart(2, "0")}.webp`;
+}
+
+/** Reads a shared book's image without a session, only while it stays public. */
+export function publicBookAssetUrl(bookId: string, asset: string) {
+  return `/api/public-books/${encodeURIComponent(bookId)}/${encodeURIComponent(asset)}`;
+}
+
+export interface PublicBookPreviewPage {
+  kind: BookPageKind;
+  page: number;
+  text: string;
+  imageUrl?: string;
+}
+
+/** A public book as the home page renders it: no session-only URLs. */
+export interface PublicBookPreview {
+  id: string;
+  title: string;
+  summary: string;
+  publishedAt?: string;
+  pageCount: number;
+  pages: PublicBookPreviewPage[];
+}
+
+export function toPublicBookPreview(book: PublishedBook): PublicBookPreview {
+  return {
+    id: book.id,
+    title: book.title,
+    summary: book.summary,
+    ...(book.publishedAt ? { publishedAt: book.publishedAt } : {}),
+    pageCount: book.pageCount,
+    pages: [...book.pages]
+      .sort((a, b) => a.page - b.page)
+      .map((page) => ({
+        kind: page.kind,
+        page: page.page,
+        text: page.text,
+        ...(page.imageUrl
+          ? { imageUrl: publicBookAssetUrl(book.id, bookAssetName(page)) }
+          : {}),
+      })),
+  };
 }
 
 function sortPages<T extends Pick<BookPageLike, "page">>(pages: T[]) {
