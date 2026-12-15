@@ -33,8 +33,8 @@ const MENU = [
   },
   {
     href: "/admin/r2",
-    label: "R2 导出",
-    hint: "配置 R2 并把已发布绘本发布给阅读器",
+    label: "R2 配置",
+    hint: "配置绘本发布到 R2 的存储连接",
     icon: CloudArrowUp,
   },
   {

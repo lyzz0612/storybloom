@@ -12,7 +12,7 @@ R2 阅读包 MUST 在 `<directory>/<bookId>/` 下提供 `book.json`、`cover.web
 
 #### Scenario: R2 package contains three sibling objects
 
-- **WHEN** 管理员把一本已发布绘本发布到 R2
+- **WHEN** 绘本所有者把自己的一本已发布绘本发布到 R2
 - **THEN** `<directory>/<bookId>/` 下存在 `book.json`、`cover.webp`、`images.zip`
 - **THEN** 该目录不包含 `characters.json` 或其他额外文件
 
@@ -53,13 +53,28 @@ R2 阅读包 MUST 在 `<directory>/<bookId>/` 下提供 `book.json`、`cover.web
 - **WHEN** 非绘本所有者请求手动导出接口
 - **THEN** 请求被拒绝，不返回该绘本的内容
 
+### Requirement: R2 publication is owner-scoped
+
+已发布绘本的所有者 MUST 能在绘本阅读页触发该绘本的 R2 发布；服务端 MUST 校验请求用户拥有该绘本。未登录、非所有者以及仅携带管理员会话的请求 MUST 被拒绝。R2 存储配置仍只能由管理员修改。
+
+#### Scenario: owner publishes from the reader page
+
+- **WHEN** 绘本所有者打开自己的已发布绘本并点击「发布到 R2」
+- **THEN** 服务端按导出契约生成并上传阅读包
+- **THEN** 页面显示发布成功或明确的失败原因
+
+#### Scenario: non-owner or admin-only session cannot publish
+
+- **WHEN** 未登录请求、其他用户或仅管理员会话调用绘本的 R2 导出接口
+- **THEN** 请求被拒绝，不产生任何 R2 上传
+
 ### Requirement: R2 publication writes in commit order and has failure semantics
 
 R2 发布 MUST 按 `cover.webp`、`images.zip`、`book.json` 的顺序上传。`cover.webp` 或 `images.zip` 上传失败时 MUST NOT 上传 `book.json`。同一本书重复发布 MUST 覆盖同名对象并保持幂等。发布失败时 MUST 返回明确错误。
 
 #### Scenario: successful upload order
 
-- **WHEN** 管理员发布一本绘本到 R2
+- **WHEN** 绘本所有者发布一本绘本到 R2
 - **THEN** 上传顺序为 `cover.webp`、`images.zip`、`book.json`
 - **THEN** 只有三个对象都成功后发布才报告成功
 
@@ -86,11 +101,11 @@ StoryBloom SHALL NOT 生成或写入阅读器使用的 `index.json`，SHALL NOT 
 
 ### Requirement: R2 export is optional and isolated
 
-R2 未配置或上传失败 MUST NOT 影响阅读、绘本发布、手动 ZIP 导出与 PDF 导出；管理员发起 R2 导出时 MUST 收到明确错误。
+R2 未配置或上传失败 MUST NOT 影响阅读、绘本发布、手动 ZIP 导出与 PDF 导出；绘本所有者发起 R2 导出时 MUST 收到明确错误。
 
 #### Scenario: R2 is not configured
 
-- **WHEN** 管理员未配置 R2 时尝试发布到 R2
+- **WHEN** 绘本所有者未配置 R2 时尝试发布到 R2
 - **THEN** 返回明确的未配置错误
 - **THEN** 阅读、发布、手动 ZIP 导出和 PDF 导出仍可正常使用
 

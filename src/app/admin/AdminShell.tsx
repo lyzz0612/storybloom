@@ -25,7 +25,7 @@ const NAV = [
   { href: "/admin/audit", label: "AI 审计", icon: ListMagnifyingGlass, key: "audit" },
   { href: "/admin/prompts", label: "提示词", icon: ChatText, key: "prompts" },
   { href: "/admin/styles", label: "样式", icon: Palette, key: "styles" },
-  { href: "/admin/r2", label: "R2 导出", icon: CloudArrowUp, key: "r2" },
+  { href: "/admin/r2", label: "R2 配置", icon: CloudArrowUp, key: "r2" },
   { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
 ] as const;
 

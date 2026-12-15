@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowCounterClockwise, DownloadSimple, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
 import { books, drafts } from "@/lib/client-content";
 import type { PublishedBook } from "@/lib/books/book-model";
@@ -49,6 +49,8 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const [confirm, setConfirm] = useState(false);
   const [copying, setCopying] = useState(false);
   const [copyError, setCopyError] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const [publishNotice, setPublishNotice] = useState<{ tone: "success" | "error"; text: string }>();
   const [missingImage, setMissingImage] = useState("");
   const [videoOpen, setVideoOpen] = useState(false);
   const skipRestore = useRef(unavailable);
@@ -130,14 +132,31 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     }
   }
 
+  async function publishToR2() {
+    setPublishing(true);
+    setPublishNotice(undefined);
+    try {
+      const response = await fetch(`/api/books/${book.id}/r2-export`, { method: "POST" });
+      const result = await response.json().catch(() => null) as { error?: string; keys?: string[] } | null;
+      if (!response.ok) throw new Error(result?.error || "发布到 R2 失败，请稍后再试。");
+      setPublishNotice({ tone: "success", text: `已发布到 R2（${result?.keys?.length ?? 3} 个对象）。` });
+    } catch (cause) {
+      setPublishNotice({ tone: "error", text: cause instanceof Error ? cause.message : "发布到 R2 失败，请稍后再试。" });
+    } finally {
+      setPublishing(false);
+    }
+  }
+
   return <main className={styles.reader}>
     <PageHeader title={book.title} actions={<>
       <Button variant="secondary" onClick={() => { setConfirm(true); setSpeaking(false); setCopyError(""); }}><PencilSimple />编辑</Button>
       <a className={styles.export} href={`/api/books/${book.id}/export`} download><DownloadSimple />导出 ZIP</a>
       <a className={styles.export} href={`/api/books/${book.id}/pdf`} download><DownloadSimple />导出 PDF</a>
+      <Button variant="secondary" busy={publishing} disabled={publishing} onClick={() => void publishToR2()}><CloudArrowUp />{publishing ? "正在发布…" : "发布到 R2"}</Button>
     </>} />
     {saveError && <Toast tone="error" onClose={() => setSaveError("")}>{saveError}</Toast>}
     {audioError && <Toast tone="error" onClose={() => setAudioError("")}>{audioError}</Toast>}
+    {publishNotice && <Toast tone={publishNotice.tone} onClose={() => setPublishNotice(undefined)}>{publishNotice.text}</Toast>}
     <article className={styles.stage} aria-label={caption}
       onTouchStart={event => {
         const point = event.touches[0];

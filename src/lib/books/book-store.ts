@@ -328,53 +328,6 @@ export function listBooks(userId: string) {
   return rows.map(hydrate);
 }
 
-export type AdminBookSummary = {
-  id: string;
-  userId: string;
-  title: string;
-  ownerUsername: string | null;
-  ownerDisplayName: string | null;
-  pageCount: number;
-  publishedAt: string;
-};
-
-export function listBooksForAdmin(): AdminBookSummary[] {
-  const rows = getDatabase()
-    .prepare(
-      `SELECT b.id, b.user_id, b.title, b.page_count, b.published_at, b.created_at,
-              u.username, u.display_name
-         FROM books b
-         LEFT JOIN users u ON u.id = b.user_id
-        ORDER BY COALESCE(b.published_at, b.created_at) DESC`,
-    )
-    .all() as Array<{
-      id: string;
-      user_id: string;
-      title: string;
-      page_count: number;
-      published_at: string | null;
-      created_at: string;
-      username: string | null;
-      display_name: string | null;
-    }>;
-  return rows.map((row) => ({
-    id: row.id,
-    userId: row.user_id,
-    title: row.title,
-    ownerUsername: row.username,
-    ownerDisplayName: row.display_name,
-    pageCount: row.page_count,
-    publishedAt: row.published_at ?? row.created_at,
-  }));
-}
-
-export function getBookWithOwnerForAdmin(id: string): { userId: string; book: PublishedBook } | null {
-  const row = getDatabase()
-    .prepare("SELECT * FROM books WHERE id = ?")
-    .get(id) as BookRow | undefined;
-  return row ? { userId: row.user_id, book: hydrate(row) } : null;
-}
-
 export function getBook(userId: string, id: string) {
   const row = selectRowById(userId, id);
   return row ? hydrate(row) : null;

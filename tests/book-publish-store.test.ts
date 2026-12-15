@@ -8,7 +8,7 @@ import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
 import { createDraft, createDraftFromBook, deleteDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { deleteBook, getBook, listBooks, publishDraft } from "@/lib/books/book-publish-store";
-import { getBookWithOwnerForAdmin, listBooksForAdmin, publishBook } from "@/lib/books/book-store";
+import { publishBook } from "@/lib/books/book-store";
 import { POST } from "@/app/api/drafts/[id]/publish/route";
 import { DELETE } from "@/app/api/books/[id]/route";
 import { GET as progress, PUT as remember } from "@/app/api/reading-progress/route";
@@ -148,31 +148,4 @@ describe("published book snapshots", () => {
     expect((await DELETE(request, context)).status).toBe(401);
   });
 
-  it("lists published books across owners for the admin console", async () => {
-    const first = await publishDraft(owner, (await illustratedDraft()).id);
-    const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: "blue" } }).png().toBuffer();
-    const imageUrl = `data:image/png;base64,${png.toString("base64")}`;
-    const other = await publishBook("user-b", {
-      title: "另一本",
-      style: "watercolor",
-      pages: [
-        { kind: "cover", page: 0, text: "封面", imageUrl },
-        { kind: "inner", page: 1, text: "内页", imageUrl },
-        { kind: "back", page: 2, text: "封底", imageUrl },
-      ],
-      characters: [],
-    });
-
-    const rows = listBooksForAdmin();
-    expect(rows.map((row) => row.id).sort()).toEqual([first.id, other.id].sort());
-    expect(rows.find((row) => row.id === other.id)).toMatchObject({
-      userId: "user-b",
-      title: "另一本",
-      pageCount: 1,
-    });
-    expect(rows.find((row) => row.id === first.id)).toMatchObject({ userId: owner, title: "小船" });
-    expect(getBookWithOwnerForAdmin(first.id)).toEqual({ userId: owner, book: first });
-    expect(getBookWithOwnerForAdmin("missing")).toBeNull();
-    expect(listBooks("user-b").map((book) => book.id)).toEqual([other.id]);
-  });
 });

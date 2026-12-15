@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { adminApi, formatDate } from "./admin-client";
+import { adminApi } from "./admin-client";
 import styles from "./admin.module.css";
 
 type SettingView = {
@@ -14,25 +14,9 @@ type SettingView = {
   decryptFailed?: boolean;
 };
 
-type R2Book = {
-  id: string;
-  userId: string;
-  title: string;
-  ownerUsername: string | null;
-  ownerDisplayName: string | null;
-  pageCount: number;
-  publishedAt: string;
-};
-
 type SettingsResponse = {
   settings: SettingView[];
   masterKeyConfigured: boolean;
-};
-
-type BooksResponse = {
-  books: R2Book[];
-  configReady: boolean;
-  configError: string | null;
 };
 
 const FIELDS = [
@@ -77,21 +61,14 @@ function emptyValues() {
 export default function AdminR2() {
   const [values, setValues] = useState<Record<string, string>>(emptyValues);
   const [initialValues, setInitialValues] = useState<Record<string, string>>(emptyValues);
-  const [books, setBooks] = useState<R2Book[]>([]);
-  const [configReady, setConfigReady] = useState(false);
-  const [configError, setConfigError] = useState<string | null>(null);
   const [masterKeyConfigured, setMasterKeyConfigured] = useState(true);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [exportingId, setExportingId] = useState("");
   const [notice, setNotice] = useState<{ tone: "error" | "success"; text: string }>();
 
   const load = useCallback(async () => {
-    const [settingsBody, booksBody] = await Promise.all([
-      adminApi<SettingsResponse>("/api/admin/settings"),
-      adminApi<BooksResponse>("/api/admin/r2/books"),
-    ]);
+    const settingsBody = await adminApi<SettingsResponse>("/api/admin/settings");
     const storage = new Map(
       settingsBody.settings
         .filter((setting) => setting.group === "storage")
@@ -101,9 +78,6 @@ export default function AdminR2() {
     setValues(next);
     setInitialValues(next);
     setMasterKeyConfigured(settingsBody.masterKeyConfigured);
-    setBooks(booksBody.books);
-    setConfigReady(booksBody.configReady);
-    setConfigError(booksBody.configError);
     setLoading(false);
   }, []);
 
@@ -126,30 +100,11 @@ export default function AdminR2() {
         body: JSON.stringify({ values }),
       });
       await load();
-      setNotice({ tone: "success", text: "R2 配置已保存，下一次导出立即使用。" });
+      setNotice({ tone: "success", text: "R2 配置已保存，下一次发布立即使用。" });
     } catch (cause) {
       setNotice({ tone: "error", text: cause instanceof Error ? cause.message : "保存 R2 配置失败" });
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function publish(book: R2Book) {
-    setExportingId(book.id);
-    setNotice(undefined);
-    try {
-      const result = await adminApi<{ bookId: string; keys: string[] }>(
-        `/api/admin/r2/books/${encodeURIComponent(book.id)}/export`,
-        { method: "POST" },
-      );
-      setNotice({
-        tone: "success",
-        text: `《${book.title}》已发布到 R2，共上传 ${result.keys.length} 个对象。`,
-      });
-    } catch (cause) {
-      setNotice({ tone: "error", text: cause instanceof Error ? cause.message : "发布到 R2 失败" });
-    } finally {
-      setExportingId("");
     }
   }
 
@@ -173,7 +128,8 @@ export default function AdminR2() {
       <section className={styles.card}>
         <h2>R2 配置</h2>
         <p className={styles.muted}>
-          StoryBloom 使用 S3 API 上传阅读包。公开访问域名与目录由阅读器 Worker 配置，两者目录必须一致。
+          StoryBloom 使用 S3 API 上传阅读包。配置保存后，绘本所有者可以在绘本阅读页点击「发布到 R2」。
+          公开访问域名由阅读器 Worker 配置，两者的目录必须一致。
         </p>
         <form onSubmit={save}>
           <div className={styles.formGrid}>
@@ -242,52 +198,6 @@ export default function AdminR2() {
             ) : null}
           </div>
         </form>
-      </section>
-
-      <section className={styles.card}>
-        <h2>已发布绘本（{books.length}）</h2>
-        {!configReady ? (
-          <p className={styles.error}>{configError || "请先完成 R2 配置，再发布绘本。"}</p>
-        ) : (
-          <p className={styles.muted}>发布只会上传 cover.webp、images.zip、book.json，不会写阅读器索引。</p>
-        )}
-        {books.length === 0 ? (
-          <p className={styles.muted}>还没有已发布绘本。</p>
-        ) : (
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>书名</th>
-                  <th>所有者</th>
-                  <th>内页</th>
-                  <th>发布时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {books.map((book) => (
-                  <tr key={book.id}>
-                    <td>{book.title}</td>
-                    <td>{book.ownerDisplayName || book.ownerUsername || book.userId}</td>
-                    <td>{book.pageCount}</td>
-                    <td>{formatDate(book.publishedAt)}</td>
-                    <td>
-                      <button
-                        className={styles.ghost}
-                        type="button"
-                        disabled={!configReady || Boolean(exportingId)}
-                        onClick={() => void publish(book)}
-                      >
-                        {exportingId === book.id ? "正在发布…" : "导出到 R2"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </section>
     </>
   );

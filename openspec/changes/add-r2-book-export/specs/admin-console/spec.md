@@ -49,23 +49,7 @@
 - **THEN** R2 导出返回明确的未配置错误
 - **THEN** 其他导出与阅读功能仍可正常使用
 
-### Requirement: Administrator can publish published books to R2
+#### Scenario: non-administrator cannot change R2 settings
 
-后台 MUST 提供仅管理员可用的 R2 导出入口，用于查看已发布绘本并触发 R2 发布。服务端 MUST 校验管理员身份；普通用户会话 SHALL NOT 触发 R2 上传。
-
-#### Scenario: administrator publishes a book
-
-- **WHEN** 管理员在后台选择一本已发布绘本并触发 R2 导出
-- **THEN** 系统按导出契约生成并上传阅读包
-- **THEN** 后台显示该次发布成功或明确的失败原因
-
-#### Scenario: non-administrator cannot publish
-
-- **WHEN** 普通用户或未认证请求调用 R2 导出接口
-- **THEN** 请求被拒绝，不产生任何 R2 上传
-
-#### Scenario: admin session is sufficient for R2 export
-
-- **WHEN** 仅携带管理员会话请求后台 R2 导出接口
-- **THEN** 请求可被执行
-- **THEN** 该管理员会话仍不能调用用户侧生成接口
+- **WHEN** 普通用户或未登录请求修改 R2 配置
+- **THEN** 请求被拒绝，配置保持不变
