@@ -51,7 +51,7 @@ const config: R2Config = {
 };
 
 describe("R2 publication", () => {
-  it("uploads cover, images.zip, book.json in order and never writes the reader index", async () => {
+  it("uploads cover, every inner image and book.json under pictures/ in order, without the reader index", async () => {
     const book = await createBook();
     const calls: Array<{ bucket: string; key: string; body: Uint8Array; contentType: string }> = [];
     const sender: R2Sender = async (input) => {
@@ -60,18 +60,25 @@ describe("R2 publication", () => {
 
     const result = await publishBookToR2("owner-a", book.id, { config, sender });
     expect(result.keys).toEqual([
-      `picture-book/books/${book.id}/cover.webp`,
-      `picture-book/books/${book.id}/images.zip`,
-      `picture-book/books/${book.id}/book.json`,
+      `picture-book/books/pictures/${book.id}/cover.webp`,
+      `picture-book/books/pictures/${book.id}/page-01.webp`,
+      `picture-book/books/pictures/${book.id}/book.json`,
     ]);
     expect(calls.map((call) => call.key)).toEqual(result.keys);
     expect(calls.map((call) => call.contentType)).toEqual([
       "image/webp",
-      "application/zip",
+      "image/webp",
       "application/json; charset=utf-8",
     ]);
     expect(calls.every((call) => call.bucket === "picture-book")).toBe(true);
+    expect(calls.some((call) => call.key.endsWith(".zip"))).toBe(false);
+    expect(calls.some((call) => call.key.endsWith("back.webp"))).toBe(false);
     expect(calls.some((call) => call.key.endsWith("index.json"))).toBe(false);
+
+    const bookJson = calls.at(-1)!;
+    const manifest = JSON.parse(Buffer.from(bookJson.body).toString("utf8"));
+    expect(manifest.format).toBe("images");
+    expect(manifest.pages.map((page: { image: string | null }) => page.image)).toEqual(["page-01.webp"]);
   });
 
   it("stops before book.json when a preceding upload fails", async () => {
@@ -79,13 +86,13 @@ describe("R2 publication", () => {
     const calls: string[] = [];
     const sender: R2Sender = async (input) => {
       calls.push(input.key);
-      if (input.key.endsWith("images.zip")) throw new Error("network unavailable");
+      if (input.key.endsWith("page-01.webp")) throw new Error("network unavailable");
     };
 
     await expect(publishBookToR2("owner-a", book.id, { config, sender })).rejects.toBeInstanceOf(R2UploadError);
     expect(calls).toEqual([
-      `picture-book/books/${book.id}/cover.webp`,
-      `picture-book/books/${book.id}/images.zip`,
+      `picture-book/books/pictures/${book.id}/cover.webp`,
+      `picture-book/books/pictures/${book.id}/page-01.webp`,
     ]);
     expect(calls.some((key) => key.endsWith("book.json"))).toBe(false);
     expect(getBook("owner-a", book.id)).toEqual(book);
@@ -116,7 +123,7 @@ describe("R2 publication", () => {
       config: { ...config, directory: "" },
       sender,
     });
-    expect(calls[0]).toBe(`${book.id}/cover.webp`);
-    expect(calls[2]).toBe(`${book.id}/book.json`);
+    expect(calls[0]).toBe(`pictures/${book.id}/cover.webp`);
+    expect(calls[2]).toBe(`pictures/${book.id}/book.json`);
   });
 });

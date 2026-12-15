@@ -81,21 +81,21 @@ describe("book export packages", () => {
     ]);
   });
 
-  it("packs only inner pages and images for the R2 reader package", async () => {
+  it("packs only inner pages and their images for the R2 reader package", async () => {
     const book = await createBook();
     const pkg = await buildR2BookPackage("owner-a", book.id);
     expect(pkg.cover.byteLength).toBeGreaterThan(0);
 
     const manifest = JSON.parse(pkg.bookJson.toString("utf8"));
+    expect(manifest.format).toBe("images");
     expect(manifest.pages).toEqual([
       { kind: "inner", page: 1, text: "出发了", image: "page-01.webp" },
       { kind: "inner", page: 2, text: "到岸了", image: "page-02.webp" },
     ]);
     expect(manifest.pages.some((page: { kind: string }) => page.kind === "cover" || page.kind === "back")).toBe(false);
 
-    const entries = readZip(pkg.imagesZip);
-    expect(entries.map((entry) => entry.name)).toEqual(["page-01.webp", "page-02.webp"]);
-    expect(entries.some((entry) => entry.name === "cover.webp" || entry.name === "back.webp" || entry.name.endsWith(".json"))).toBe(false);
+    expect(pkg.pageImages.map((image) => image.name)).toEqual(["page-01.webp", "page-02.webp"]);
+    expect(pkg.pageImages.every((image) => image.data.byteLength > 0)).toBe(true);
   });
 
   it("writes null for a missing page image and omits that image from both packages", async () => {
@@ -108,7 +108,7 @@ describe("book export packages", () => {
     const pkg = await buildR2BookPackage("owner-a", book.id);
     const readerManifest = JSON.parse(pkg.bookJson.toString("utf8"));
     expect(readerManifest.pages.find((page: { page: number }) => page.page === 2).image).toBeNull();
-    expect(readZip(pkg.imagesZip).map((entry) => entry.name)).toEqual(["page-01.webp"]);
+    expect(pkg.pageImages.map((image) => image.name)).toEqual(["page-01.webp"]);
   });
 
   it("refuses to create an R2 reader package without a cover", async () => {

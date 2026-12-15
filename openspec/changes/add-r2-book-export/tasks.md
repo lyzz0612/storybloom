@@ -11,17 +11,17 @@
 ## 2. 导出产物格式
 
 - [x] 2.1 新增 `book.json` 序列化逻辑，从 `PublishedBook` 生成书级字段与页面字段，并基于实际存在的本地媒体决定页面是否有图；验证图片缺失时 `image` 为 `null`，封面缺失时 R2 导出能识别为不完整
-- [x] 2.2 实现 R2 阅读包构建器：内页版 `book.json`、独立 `cover.webp`、只含内页图片的 `images.zip`；用测试断言 `book.json` 不含 cover/back，`images.zip` 不含封面、封底和 JSON
+- [x] 2.2 实现 R2 阅读包构建器：内页版 `book.json`（`format` 为 `"images"`）、独立 `cover.webp`、逐张内页图片对象；用测试断言 `book.json` 不含 cover/back，图片对象不含封面、封底且不使用压缩包
 - [x] 2.3 实现完整 ZIP 构建器：全量页的 `book.json`、`characters.json`、封面、内页和封底图片；用测试断言包含全部 JSON 与图片且不包含 `story.txt`
 - [x] 2.4 更新 `/api/books/[id]/export` 使用完整 ZIP 构建器并保留原有所有者鉴权；验证导出 ZIP 内容正确、非所有者仍被拒绝
 
 ## 3. R2 上传与所有者发布
 
 - [x] 3.1 新增 `/api/books/[id]/r2-export` 接口，使用 `requireAuthenticatedUser` 并按 `user.id + bookId` 读取绘本；用测试验证所有者可发布，未登录、非所有者和仅管理员会话被拒绝
-- [x] 3.2 新增 R2 上传模块，使用可注入的 S3 客户端，按 `cover.webp` → `images.zip` → `book.json` 顺序串行上传；前两个失败时不得上传 `book.json`，重复发布覆盖同名 key；用假客户端测试成功顺序、失败顺序和重复发布
+- [x] 3.2 新增 R2 上传模块，使用可注入的 S3 客户端，按 `cover.webp` → 各内页图片 → `book.json` 顺序串行上传；前面任一对象失败时不得上传 `book.json`，重复发布覆盖同名 key；用假客户端测试成功顺序、失败顺序和重复发布
 - [x] 3.3 在绘本阅读页的导出区增加「发布到 R2」操作，展示成功或失败结果；验证按钮与原有 ZIP/PDF 导出并存
-- [x] 3.4 确认管理后台只保留 R2 配置，不提供跨用户绘本列表或发布入口；R2 发布使用配置目录作为对象 key 前缀
-- [x] 3.5 确认 R2 发布只上传三个阅读包对象，不写 `index.json`、不发 Webhook、不消费 R2 事件；用上传模块测试和代码检查验证写入集合与路径
+- [x] 3.4 确认管理后台只保留 R2 配置，不提供跨用户绘本列表或发布入口；R2 发布使用 `<配置目录>/pictures/<bookId>` 作为对象 key 前缀
+- [x] 3.5 确认 R2 发布只上传阅读包对象（封面、逐张内页图片和 `book.json`），不写 `index.json`、不发 Webhook、不消费 R2 事件；用上传模块测试和代码检查验证写入集合与路径
 
 ## 4. 集成与回归
 

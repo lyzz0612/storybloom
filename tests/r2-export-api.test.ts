@@ -89,9 +89,9 @@ describe("owner-scoped R2 export API", () => {
     await expect(ownerResponse.json()).resolves.toMatchObject({
       bookId: book.id,
       keys: [
-        `picture-book/books/${book.id}/cover.webp`,
-        `picture-book/books/${book.id}/images.zip`,
-        `picture-book/books/${book.id}/book.json`,
+        `picture-book/books/pictures/${book.id}/cover.webp`,
+        `picture-book/books/pictures/${book.id}/page-01.webp`,
+        `picture-book/books/pictures/${book.id}/book.json`,
       ],
     });
   });

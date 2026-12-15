@@ -27,11 +27,11 @@
 
 ## Decisions
 
-### 1. 从已发布快照构建 JSON，从实际可用媒体构建图片包
+### 1. 从已发布快照构建 JSON，从实际可用媒体构建图片对象
 
 `book.json` 从 `PublishedBook` 构建，不解析 `story.txt`。图片按媒体目录中实际存在的文件确认：
 
-- 页面有图但文件不存在时，`image` 写 `null`，图片包中不含该项，避免生成指向不存在文件的元数据。
+- 页面有图但文件不存在时，`image` 写 `null`，该页图片不上传，避免生成指向不存在文件的元数据。
 - 封面缺失时 R2 发布返回错误，避免产生没有封面的阅读包。
 - `characters` 不存在于 R2 阅读包；完整 ZIP 的 `characters.json` 从 `PublishedBook.characters` 构建。
 
@@ -69,12 +69,14 @@ Access Key ID 与 Secret Access Key 都按 `secret: true` 保存。目录保存�
 发布按固定顺序串行：
 
 1. `cover.webp`
-2. `images.zip`
+2. 各内页图片（`page-01.webp`…，按阅读顺序）
 3. `book.json`
 
-`book.json` 是提交标记。前两个对象任一失败即中止后续上传；失败后已上传的对象留在 R2，这是可接受的孤儿对象，重试会覆盖同名 key。R2 没有多对象事务，因此不尝试回滚。
+`book.json` 是提交标记。前面任一对象失败即中止后续上传；失败后已上传的对象留在 R2，这是可接受的孤儿对象，重试会覆盖同名 key。R2 没有多对象事务，因此不尝试回滚。
 
-对象 key 为 `<directory>/<bookId>/<name>`，目录为空时去掉前导斜杠。key 不带 `userId`。重复发布会覆盖同名对象，与已发布绘本不可变的语义一致。
+对象 key 为 `<directory>/pictures/<bookId>/<name>`；绘本统一放在 `pictures` 子目录，便于阅读器 Worker 只监听一个前缀。目录为空时为 `pictures/<bookId>/<name>`。key 不带 `userId`。重复发布会覆盖同名对象，与已发布绘本不可变的语义一致。
+
+内页图片逐张上传，不再生成 `images.zip`：阅读器可以直接按 `pages[].image` 拉取单页图片，也避免整包下载。`book.json` 的 `format` 固定为 `"images"`。
 
 ### 5. 手动 ZIP 与 R2 共享构建器，但保留独立入口
 
@@ -85,9 +87,9 @@ Access Key ID 与 Secret Access Key 都按 `secret: true` 保存。目录保存�
 ## Risks / Trade-offs
 
 - **手动导出格式变化**：依赖 `story.txt` 的外部消费者会失效 → 与阅读器仓库的新格式一起发布，并在变更中明确这是完整导出的契约变化。
-- **部分上传留下孤儿对象**：`cover.webp` 或 `images.zip` 成功而 `book.json` 失败 → 不产生持久失败状态，重试覆盖同名 key；阅读器只监听 `book.json`，不会索引半成品。
+- **部分上传留下孤儿对象**：`cover.webp` 或某张内页图片成功而 `book.json` 失败 → 不产生持久失败状态，重试覆盖同名 key；阅读器只监听 `book.json`，不会索引半成品。
 - **同步上传可能较慢**：书籍图片多时后台请求可能变长 → 目前以内页数量和 WebP 体积可控为前提；后续需要异步任务时再引入队列，不在本次引入。
-- **目录与阅读器 Worker 配置不一致**：两边分别配置 → 在后台配置提示与文档中写明目录、事件路径和 `PUBLIC_BASE_URL` 必须匹配；StoryBloom 无法替 Worker 校验。
+- **目录与阅读器 Worker 配置不一致**：两边分别配置 → 在后台配置提示与文档中写明目录、事件前缀（`<directory>/pictures/`）和 `PUBLIC_BASE_URL` 必须匹配；StoryBloom 无法替 Worker 校验。本次改为 `pictures` 子目录后，阅读器仓库需同步调整 `DIRECTORY`、`BOOKS_INDEX_URL` 与 R2 事件前缀。
 - **用户把自己绘本发布到公开 R2**：这是用户主动触发的发布动作 → 发布接口只允许绘本所有者调用，R2 连接仍由管理员配置；本地导出不受影响。
 - **凭证在后台明文回显**：沿用现有后台约定 → 数据库加密保存、主密钥来自容器环境变量；仍只有已认证管理员能看到明文。
 
