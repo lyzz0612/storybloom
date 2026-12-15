@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BookOpen, CaretRight, ClockCounterClockwise, Files, Lightbulb, PenNib, Sparkle } from "@phosphor-icons/react";
 import { drafts, stories } from "@/lib/client-content";
@@ -42,6 +43,12 @@ export default function CreationHub() {
           <ArrowRight size={28} aria-hidden />
         </button>;
       })}
+      <Link href="/inspirations" className={styles.entry} data-kind="inspirations">
+        <Lightbulb className={styles.mark} size={96} weight="duotone" aria-hidden />
+        <strong>管理灵感</strong>
+        <span>按日期回顾、筛选，或补记孩子生活里的小事。</span>
+        <CaretRight size={28} aria-hidden />
+      </Link>
     </div>
     <RecentWork />
     {entry && <Panel title={entry === "story" ? "创建故事" : "创建草稿"} onClose={() => setEntry(null)}>

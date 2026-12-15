@@ -12,7 +12,7 @@
 #### Scenario: Retained feature remains reachable
 
 - **WHEN** 登录用户访问 `/me/books`
-- **THEN** 已发布绘本列表正常渲染，两端常驻「创作 / 灵感 / 我的」，通过「我的」可访问五类个人内容
+- **THEN** 已发布绘本列表正常渲染，两端常驻「创作 / 绘本 / 我的」，灵感从创作台的「管理灵感」入口进入，通过「我的」可访问五类个人内容
 
 #### Scenario: Removed feature returns not found
 
