@@ -94,17 +94,19 @@ describe("ai prompts", () => {
 
   it("renders image prompt templates with their placeholders", () => {
     const resolved = resolvePrompt("draft_illustration", {
-      sceneLine: "Scene: 小船出发了。",
-      shot: "opening beat",
+      descriptionLine: "画面描述：小船出发了。",
+      textLine: "页面文字：小船出发了。",
+      shot: "开场",
       titleLine: "",
-      castLine: "Cast: 小满 (child protagonist).",
-      compositionRules: "Story-first composition.",
-      styleSpine: "watercolor style",
+      castLine: "角色：小满（儿童主角）。",
+      compositionRules: "以故事场景为先的构图。",
+      styleSpine: "水彩风格",
     });
 
-    expect(resolved.system).toContain("Scene: 小船出发了。");
-    expect(resolved.system).toContain("Cast: 小满 (child protagonist).");
-    expect(resolved.system).toContain("watercolor style");
+    expect(resolved.system).toContain("画面描述：小船出发了。");
+    expect(resolved.system).toContain("页面文字：小船出发了。");
+    expect(resolved.system).toContain("角色：小满（儿童主角）。");
+    expect(resolved.system).toContain("水彩风格");
     expect(resolved.output).toBe("");
   });
 

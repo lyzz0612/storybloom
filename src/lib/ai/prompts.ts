@@ -117,41 +117,42 @@ Return only valid JSON:
   ]
 }`;
 
-const DRAFT_ILLUSTRATION_PROMPT = `{{sceneLine}}
-Shot: {{shot}}.
+const DRAFT_ILLUSTRATION_PROMPT = `{{descriptionLine}}
+{{textLine}}
+镜头节奏：{{shot}}。
 {{titleLine}}
 {{castLine}}
 {{compositionRules}}
-No text, letters, captions, logos, or watermark in the image.
+画面中不得出现文字、字母、字幕、标志或水印。
 {{styleSpine}}`;
 
-const CHARACTER_REFERENCE_PROMPT = `Character reference sheet for {{name}} ({{roleLabel}}).
+const CHARACTER_REFERENCE_PROMPT = `请为{{name}}（{{roleLabel}}）生成一张儿童绘本角色参考图。
 {{appearanceNote}}
-One character only, full body in a relaxed standing three-quarter pose, facing the viewer, simple warm neutral background, soft even lighting, no props, no other people.
-No text, captions, logos, or watermark.
+只表现一个角色：全身、放松站立、四分之三侧身朝向观者，置于简洁温暖的中性背景，柔和均匀的光线，不要道具，不要其他人物。
+画面中不得出现文字、字幕、标志或水印。
 {{styleSpine}}`;
 
-const FAMILY_CHARACTER_PROMPT = `Transform the person or pet in the reference image into one premium children's storybook character design for {{subject}}.
-Preserve recognizable face shape, hairstyle, hair color, visual age, skin tone, glasses, and distinctive features from the reference.
+const FAMILY_CHARACTER_PROMPT = `请把参考图中的人物或宠物转换为{{subject}}的高品质儿童绘本角色形象。
+保留参考图中可辨认的脸型、发型、发色、视觉年龄、肤色、眼镜和其他明显特征。
 {{characterNotes}}
 {{ageGuidance}}
-Show a friendly full-body three-quarter pose on a simple warm neutral studio background.
-Premium soft 3D cartoon illustration, rounded clay-like materials, gentle natural expression, polished children's publishing quality.
-One subject only. No text, captions, logos, watermark, extra people, duplicate body parts, or photorealistic rendering.`;
+展示友好自然的全身四分之三侧身姿态，置于简洁温暖的中性棚拍背景。
+采用柔和的高级三维卡通绘本风格、圆润的黏土质感、自然亲切的表情和适合儿童出版物的精致完成度。
+只表现一个主体。不得出现文字、字幕、标志、水印、其他人物、重复肢体、畸形身体或写实照片效果。`;
 
-const STORY_CHARACTER_ANCHOR_PROMPT = `Create one fixed full-body character anchor for a children's picture-book series.
-Use the labels before the reference images exactly: the real photo controls facial identity; the canonical cartoon reference controls the illustrated identity translation, hairstyle silhouette, body proportions, and material design.
+const STORY_CHARACTER_ANCHOR_PROMPT = `请为儿童绘本系列生成一张固定的全身角色定妆参考图。
+请严格按照参考图前的标签使用参考图：真实照片决定面部身份；标准卡通参考图决定插画化后的身份、发型轮廓、身体比例和材质设计。
 {{visualBible}}
-The written outfit lock is authoritative. Show the exact locked clothes clearly from head to toe, including garment type, colors, piping, patterns, layers, accessories, and footwear. Do not substitute or redesign any garment.
-Neutral warm studio background, centered full-body three-quarter standing pose, relaxed natural expression, arms visible, feet visible, even soft lighting, no scene props.
-One subject only. No text, captions, labels, logos, watermark, extra people, duplicate body parts, crop, border, or photorealistic rendering.`;
+文字中的服装锁定规则优先级最高。必须从头到脚清楚展示锁定的服装，包括衣物类型、颜色、滚边、图案、层次、配饰和鞋袜，不得替换或重新设计任何服装。
+使用温暖的中性棚拍背景，居中构图，全身四分之三侧身站立，表情自然放松，手臂和双脚完整可见，光线柔和均匀，不要场景道具。
+只表现一个主体。不得出现文字、字幕、标签、标志、水印、其他人物、重复肢体、裁切、边框或写实照片效果。`;
 
-const STORY_ILLUSTRATION_PROMPT = `Create one polished children's storybook illustration from the fixed character references and visual bible below.
-Match each labeled reference to its own wearer. Preserve face, age, hair and body proportions; follow the written outfit for this scene.
+const STORY_ILLUSTRATION_PROMPT = `请根据下方固定角色参考图和视觉圣经，生成一张精致的儿童绘本插画。
+将每个带标签的参考图匹配给对应的角色。保留每个人的脸型、年龄、发型和身体比例，并遵循本页规定的服装。
 {{scene}}
 {{visualBible}}
-Show the page action, props and setting in a full story scene.
-Render as a premium children's storybook character with soft rounded materials and polished animation quality. No text, captions, logos, watermark, duplicate people, distorted hands, or extra limbs.`;
+在完整的绘本场景中表现本页动作、道具和环境。
+使用高级儿童绘本卡通风格、柔和圆润的材质和精致的动画级完成度。不得出现文字、字幕、标志、水印、重复人物、畸形手部或多余肢体。`;
 
 export const PROMPT_DEFINITIONS: readonly PromptDefinition[] = [
   {
@@ -247,7 +248,8 @@ export const PROMPT_DEFINITIONS: readonly PromptDefinition[] = [
     label: "草稿插画",
     description: "草稿页插画（封面/内页/封底）的图片提示词。",
     variables: [
-      { name: "sceneLine", hint: "该页场景行（正文或画面描述）" },
+      { name: "descriptionLine", hint: "该页画面描述行（为空时回退到书名）" },
+      { name: "textLine", hint: "该页页面文字行" },
       { name: "shot", hint: "按页序选择的镜头节拍" },
       { name: "titleLine", hint: "封面上的书名行（非封面为空）" },
       { name: "castLine", hint: "角色名单与外貌/参考图说明" },

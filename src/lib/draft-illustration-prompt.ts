@@ -30,30 +30,30 @@ export type DraftIllustrationPromptInput = {
 };
 
 const ROLE_LABELS: Record<DraftCharacterRole, string> = {
-  child: "child protagonist",
-  parent: "parent",
-  grandparent: "grandparent",
-  sibling: "sibling",
-  pet: "pet",
-  other: "supporting character",
+  child: "儿童主角",
+  parent: "家长",
+  grandparent: "祖父母",
+  sibling: "兄弟姐妹",
+  pet: "宠物",
+  other: "配角",
 };
 
 const INNER_BEATS = [
-  "opening beat: wide establishing shot that shows the place and what is happening",
-  "next beat: medium-wide shot with one clear action and a visible reaction",
-  "development: dynamic action shot, the characters moving through the scene",
-  "turn: slightly closer shot on the small change, discovery, or feeling",
-  "highlight: the warmest, funniest, or most active moment with expressive body language",
-  "winding down: quieter wider shot as the moment settles",
+  "开场：宽幅全景，交代地点和正在发生的事情",
+  "推进：中远景，突出一个清晰动作和可见反应",
+  "发展：动态动作镜头，表现角色在场景中的移动",
+  "转折：稍近的镜头，突出细微变化、发现或情绪",
+  "高潮：最温暖、最有趣或最活跃的时刻，使用生动的肢体语言",
+  "收束：更安静的宽幅镜头，表现事情逐渐平静下来",
 ];
 
 const COVER_BEAT =
-  "cover composition: the main character inside a clear storybook scene, full or three-quarter body, calm space left for the title";
+  "封面构图：主角置于明确的绘本场景中，展示全身或四分之三身，留出安静的空间放置书名";
 const BACK_BEAT =
-  "closing scene: quiet resolved image with warm atmosphere, no new action";
+  "封底构图：安静且已经收束的画面，氛围温暖，不添加新的动作";
 
 const COMPOSITION_RULES =
-  "Story-first composition: illustrate the exact page event with setting, props, action, and emotion. The main character should occupy 25-45% of the frame with full or three-quarter body visible when possible. Do not repeat a front-facing portrait, passport photo, selfie, or giant head close-up.";
+  "以故事场景为先的构图：准确表现本页事件、环境、道具、动作和情绪。主角通常占画面 25% 至 45%，尽量展示全身或四分之三身。不要重复正面肖像、证件照、自拍或巨大头部特写。";
 
 function beatFor(pageKind: DraftIllustrationPageKind, page: number, innerPageCount: number) {
   if (pageKind === "cover") return COVER_BEAT;
@@ -70,7 +70,7 @@ function beatFor(pageKind: DraftIllustrationPageKind, page: number, innerPageCou
 function castLine(characters: DraftIllustrationCharacter[]) {
   if (!characters.length) return null;
   const names = characters
-    .map((character) => `${character.name} (${ROLE_LABELS[character.role]})`)
+    .map((character) => `${character.name}（${ROLE_LABELS[character.role]}）`)
     .join(", ");
   const referenceNames = characters
     .filter((character) => character.hasReference)
@@ -78,35 +78,35 @@ function castLine(characters: DraftIllustrationCharacter[]) {
     .join(", ");
   const notes = characters
     .filter((character) => character.appearance?.trim())
-    .map((character) => `${character.name}: ${character.appearance!.trim()}`)
-    .join("; ");
+    .map((character) => `${character.name}：${character.appearance!.trim()}`)
+    .join("；");
   return [
-    `Cast: ${names}.`,
+    `角色：${names}。`,
     referenceNames
-      ? `Reference images are attached for: ${referenceNames}. Match each reference image's face, hair, age, body proportions and outfit for that character.`
+      ? `已为以下角色附加参考图：${referenceNames}。请让每个角色匹配对应参考图中的脸型、发型、年龄、身体比例和服装。`
       : null,
-    "Keep the same face, hair, age, body proportions, and clothing for each character across every page of this book.",
-    notes ? `Character notes: ${notes}.` : null,
+    "每个角色在整本绘本中保持相同的脸型、发型、年龄、身体比例和服装。",
+    notes ? `角色外观备注：${notes}。` : null,
   ]
     .filter(Boolean)
     .join(" ");
 }
 
 /**
- * The page text is the scene; the title is only a fallback so a picture is still
- * produced when the family leaves a page blank.
+ * The picture description and the page text are separate prompt variables; the
+ * title is only a fallback so a picture is still produced when both are blank.
  */
 export function buildDraftIllustrationPrompt(input: DraftIllustrationPromptInput) {
-  const scene =
-    input.text.replace(/\s+/g, " ").trim() ||
-    input.description?.trim() ||
-    input.title.trim();
+  const text = input.text.replace(/\s+/g, " ").trim();
+  const description = input.description?.replace(/\s+/g, " ").trim() ?? "";
+  const scene = description || (text ? "" : input.title.trim());
 
   return resolvePromptSystem("draft_illustration", {
-    sceneLine: scene ? `Scene: ${scene}.` : "",
+    descriptionLine: scene ? `画面描述：${scene}` : "",
+    textLine: text ? `页面文字：${text}` : "",
     shot: beatFor(input.pageKind, input.page, input.innerPageCount),
     titleLine: input.pageKind === "cover" && input.title.trim()
-      ? `Book title for context only: ${input.title.trim()}.`
+      ? `封面书名仅供参考：${input.title.trim()}`
       : "",
     castLine: castLine(input.characters) ?? "",
     compositionRules: COMPOSITION_RULES,
