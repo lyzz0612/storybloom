@@ -353,7 +353,7 @@ async function composeCover(book: PublishedBook, page: PublishedBookPage | undef
 
 export async function composeBackPage(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, theme: BookThemeTokens) {
   const layers: sharp.OverlayOptions[] = [];
-  const artSize = Math.round(PAGE_W * 0.5);
+  const artSize = Math.round(IMG_W * 0.84);
   const artLeft = Math.round((PAGE_W - artSize) / 2);
   const artTop = 190;
   if (image) {
@@ -364,6 +364,7 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
     });
   }
   const fontFamily = BOOK_FONT_STACKS[theme.font];
+  const ruleY = PAGE_H - MARGIN - 214;
   const bodyText = page?.text.trim() || "";
   const body = bodyText
     ? (() => {
@@ -374,7 +375,9 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
           lineHeightRatio: 1.6,
         });
         const blockH = fitted.lines.length * fitted.lineHeight;
-        const centerY = Math.round(PAGE_H * 0.56);
+        const centerY = image
+          ? Math.round((artTop + artSize + ruleY) / 2)
+          : Math.round(PAGE_H * 0.56);
         const firstBaseline = centerY - blockH / 2 + fitted.size * 0.7;
         return textBlockSvg(fitted, {
           x: PAGE_W / 2,
@@ -412,7 +415,6 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
 
   const brandSize = Math.round(PT_TO_PX * 12);
   const noteSize = Math.round(PT_TO_PX * 9);
-  const ruleY = PAGE_H - MARGIN - 214;
   const overlay = `
     ${body}
     <line x1="${MARGIN}" y1="${ruleY}" x2="${PAGE_W - MARGIN}" y2="${ruleY}" stroke="${theme.accent}" stroke-opacity="0.4" stroke-width="2"/>
