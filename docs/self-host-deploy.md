@@ -94,6 +94,7 @@ data/fonts/
 - **PDF / 封面成图**：由容器内 fontconfig 解析，`docker/boot.cjs` 启动时把 `FONTCONFIG_FILE` 指向 `data/fonts/fonts.conf`。运行中的进程无法重新扫描字体，**新上传的字体需要重启容器（`docker compose restart storybloom`）才会进入导出**；后台会显示待重启列表，期间导出自动回落默认字体并继续成功。
 - 字体被删除或停用后，已发布绘本在网页与导出中都回落默认字体。
 - 可选变量：`STORYBLOOM_FONTS_DIR`（上传目录）、`STORYBLOOM_BUILTIN_FONT_DIR`（内置字体目录）。
+- 审计记录里的账号取 `ADMIN_ACCOUNT`，未设置时记为 `admin`；每次上传、停用、删除都会写入 `font_audit` 表并在后台展示。
 
 ## 单副本约束
 

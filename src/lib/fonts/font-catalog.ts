@@ -32,7 +32,8 @@ export const BOOK_FONT_UPLOAD_LIMITS: Record<BookFontUsage, number> = {
   body: 30 * 1024 * 1024,
 };
 
-export const BOOK_FONT_MAX_LICENSE_LENGTH = 4000;
+/** Kept small: the text travels in the upload query string and is audited. */
+export const BOOK_FONT_MAX_LICENSE_LENGTH = 1000;
 export const BOOK_FONT_MAX_NAME_LENGTH = 40;
 
 /** A sample of the 500 most frequent Chinese characters, used for coverage. */
