@@ -29,6 +29,12 @@
   --wash: var(--sb-sage-soft);
 }
 
+.entry[data-kind=inspirations] {
+  --tone: var(--sb-navy);
+  --wash: color-mix(in srgb, var(--sb-navy) 9%, var(--sb-surface));
+  text-decoration: none;
+}
+
 .entry strong {
   font: bold clamp(var(--sb-lg), 2vw, 1.75rem)/1.4 var(--sb-serif);
   color: var(--sb-ink);
@@ -53,6 +59,19 @@
 .entry:focus-visible { outline: var(--sb-focus); outline-offset: var(--sb-space-1); }
 .entry:is(:hover, :focus-visible) { box-shadow: var(--sb-shadow); border-color: var(--tone); }
 .entry:is(:hover, :focus-visible) .sketch { transform: translateY(-53%) rotate(-3deg); }
+
+.mark {
+  position: absolute;
+  right: 7%;
+  top: 50%;
+  width: 34%;
+  max-width: 7rem;
+  transform: translateY(-50%);
+  color: var(--tone);
+  opacity: .5;
+  transition: transform var(--sb-motion);
+}
+.entry:is(:hover, :focus-visible) .mark { transform: translateY(-53%) rotate(-6deg); }
 
 .recent { margin-top: clamp(var(--sb-space-6), 4vw, 3rem); }
 .recent h2 { margin: 0 0 var(--sb-space-4); font: 700 var(--sb-lg)/1.5 var(--sb-serif); }

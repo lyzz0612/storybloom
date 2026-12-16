@@ -3,14 +3,14 @@
 import React, { type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Lightbulb, PenNib, UserCircle } from "@phosphor-icons/react";
+import { BookOpen, PenNib, UserCircle } from "@phosphor-icons/react";
 import { pageInfo, rootNavigation } from "./nav";
 import { useShell } from "./useShell";
 import DesktopShell, { Brand } from "./DesktopShell";
 import MobileShell from "./MobileShell";
 import styles from "./Shell.module.css";
 
-const icons = { pen: PenNib, bulb: Lightbulb, user: UserCircle };
+const icons = { pen: PenNib, book: BookOpen, user: UserCircle };
 
 export default function AppShell({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   const pathname = usePathname();

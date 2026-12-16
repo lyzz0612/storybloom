@@ -67,9 +67,9 @@ StoryBloom 是一个可自托管的家庭绘本应用。电脑和手机都使用
 | `/`、`/en` | 中文与英文首页，提供示例阅读、礼物绘本和进入创作中心的入口 |
 | `/gifts` | 3 本礼物绘本展示与阅读入口 |
 | `/gifts/summer-pocket`、`/gifts/joy-day`、`/gifts/birthday-star` | 礼物绘本阅读页 |
-| `/create`、`/create/select/[kind]` | 创作中心、来源选择；可选灵感、故事、草稿或绘本 |
+| `/create`、`/create/select/[kind]` | 创作中心（含「管理灵感」入口）、来源选择；可选灵感、故事、草稿或绘本 |
 | `/create/story/new`、`/create/story/[id]` | 新建、编辑故事和生成分镜 |
-| `/inspirations`、`/inspirations/new`、`/inspirations/[id]` | 灵感时间轴、新建和详情；桌面可在列表旁打开抽屉 |
+| `/inspirations`、`/inspirations/new`、`/inspirations/[id]` | 灵感时间轴、新建和详情，从创作台「管理灵感」进入；桌面可在列表旁打开抽屉 |
 | `/me` | 个人中心：五个平级内容入口，另有设置 |
 | `/me/inspirations`、`/me/stories`、`/me/drafts`、`/me/books`、`/me/characters` | 我的灵感、我的故事、我的草稿、我的绘本、我的角色 |
 | `/drafts/[id]` | 分镜、页面、角色、预览，支持修订恢复与发布 |
@@ -78,6 +78,8 @@ StoryBloom 是一个可自托管的家庭绘本应用。电脑和手机都使用
 | `/login` | 用户名 + 密码登录；账号由管理员在 `/admin` 创建，没有自助注册 |
 | `/admin` | 管理后台：建号、重置密码、停用、删除用户，模型接口与密钥配置，画风/版式预设与封面标签管理 |
 | `/install` | 手机添加到主屏幕指引；Service Worker 仅生产模式注册，完整离线阅读尚未实现，见 [Web App 说明](docs/webapp.md) |
+
+两端导航常驻「创作 / 绘本 / 我的」。`/me/books` 是「绘本」主标签，因此已发布绘本列表与续读也在这里，同时仍是「我的」的五个内容入口之一。
 
 ## 开源说明
 

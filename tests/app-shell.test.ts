@@ -16,9 +16,14 @@ afterEach(() => {
 describe("application shell", () => {
   it("maps each detail route to a root and supplies direct-entry back targets", () => {
     expect(activeRoot("/create/story/new").id).toBe("create");
-    expect(activeRoot("/inspirations/123").id).toBe("inspirations");
+    expect(activeRoot("/inspirations/123").id).toBe("create");
     expect(activeRoot("/me/inspirations").id).toBe("me");
-    expect(pageInfo("/inspirations").back).toBeNull();
+    expect(activeRoot("/me/books").id).toBe("books");
+    expect(activeRoot("/books/b").id).toBe("books");
+    expect(activeRoot("/me").id).toBe("me");
+    expect(pageInfo("/inspirations").back).toBe("/create");
+    expect(pageInfo("/inspirations/123").back).toBe("/inspirations");
+    expect(pageInfo("/me/books").back).toBeNull();
     expect(pageInfo("/books/b").back).toBe("/me/books");
     expect(pageInfo("/drafts/d").back).toBe("/me/drafts");
   });
@@ -38,7 +43,7 @@ describe("application shell", () => {
     expect(initial.match(/aria-current="page"/g)).toHaveLength(1);
     expect(initial.match(/单一内容区/g)).toHaveLength(1);
     const links = initial.split("<nav ")[1].split("</nav>")[0];
-    expect(rootNavigation.map(i => i.label)).toEqual(["创作", "灵感", "我的"]);
+    expect(rootNavigation.map(i => i.label)).toEqual(["创作", "绘本", "我的"]);
     expect([...links.matchAll(/href="([^"]+)"/g)].map(m => m[1])).toEqual(rootNavigation.map(i => i.href));
     expect(error).not.toHaveBeenCalled();
   });

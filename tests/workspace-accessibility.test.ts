@@ -7,11 +7,12 @@ import CreationHub from "@/features/create/hub/CreationHub";
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 describe("workspace controls", () => {
-  it("names the two creation actions and leaves the inspiration action on its own tab", () => {
+  it("names the two creation actions and links inspiration management from the hub", () => {
     const html = renderToStaticMarkup(createElement(CreationHub));
     expect(html).toContain('aria-label="创建故事"');
     expect(html).toContain('aria-label="创建草稿"');
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2);
+    expect(html).toContain('href="/inspirations"');
     expect(html).not.toContain("创建灵感");
   });
 
