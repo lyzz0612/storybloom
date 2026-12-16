@@ -8,8 +8,9 @@ import {
   type BookFontSizes,
   type BookPageStyleOverrides,
   type BookStyleTokens,
-  type BookThemeFont,
 } from "@/lib/book-layout";
+import BookFontFace from "@/components/book/BookFontFace";
+import type { BookFontOption } from "@/lib/fonts/font-catalog";
 import { Button, Field } from "@/ui";
 import styles from "./Studio.module.css";
 
@@ -26,6 +27,8 @@ type Props = {
   /** Global admin values; empty inputs fall back to these. */
   globalTokens: BookStyleTokens;
   globalLabel: { text: string; note: string };
+  /** Unified registry (built-in + uploaded); drives the font dropdown. */
+  fonts?: BookFontOption[];
   value?: BookPageStyleOverrides;
   disabled?: boolean;
   onChange: (next: BookPageStyleOverrides | undefined) => void;
@@ -47,7 +50,7 @@ function compact(value: BookPageStyleOverrides) {
  * admin value as its placeholder; leaving it empty means "use the global one",
  * so a draft can never end up with a blank label.
  */
-export default function PageStyle({ kind, globalTokens, globalLabel, value, disabled, onChange }: Props) {
+export default function PageStyle({ kind, globalTokens, globalLabel, fonts = [], value, disabled, onChange }: Props) {
   const current = value ?? {};
   const name = kind === "cover" ? "封面" : "封底";
   const [colors, setColors] = useState(() => ({
@@ -116,14 +119,27 @@ export default function PageStyle({ kind, globalTokens, globalLabel, value, disa
             onBlur={(event) => commitColor(key, event.target.value)} />
         </Field>)}
     </div>
-    <Field label="字体" hint="留空沿用全局">
-      <select value={current.font ?? ""} disabled={disabled}
-        onChange={(event) => update({ font: (event.target.value || undefined) as BookThemeFont | undefined })}>
-        <option value="">沿用全局（{globalTokens.font === "serif" ? "衬线" : "无衬线"}）</option>
-        <option value="serif">衬线（楷体栈）</option>
-        <option value="sans">无衬线（黑体栈）</option>
+    <Field label="字体" hint="留空沿用全局；列表与后台版式共用同一字体注册表">
+      <select value={current.fontId ?? ""} disabled={disabled}
+        onChange={(event) => {
+          const next = fonts.find((font) => font.id === event.target.value);
+          update({ fontId: next?.id });
+        }}>
+        <option value="">沿用全局（{globalTokens.fontId
+          ? fonts.find((font) => font.id === globalTokens.fontId)?.name ?? "默认"
+          : globalTokens.font === "serif" ? "衬线" : "无衬线"}）</option>
+        {fonts.map((font) =>
+          <option key={font.id} value={font.id}>{font.name}（{font.source === "builtin" ? "内置" : "已上传"}）</option>)}
       </select>
     </Field>
+    {fonts.length > 0 && <div className={styles.fontPreviews} aria-label="字体预览">
+      {fonts.map((font) =>
+        <span key={font.id}>
+          <BookFontFace fontId={font.id} text={`小满的绘本${font.name}`} />
+          <b style={{ fontFamily: font.stack }}>{font.name}</b>
+          <i style={{ fontFamily: font.stack }}>小满蹲在门口，系好了鞋带。</i>
+        </span>)}
+    </div>}
     <div className={styles.pageStyleGrid}>
       {SIZE_FIELDS.map((field) =>
         <Field key={field.key} label={`${field.label}（pt）`}>

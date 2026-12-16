@@ -8,7 +8,7 @@ const nextConfig = {
       { key: "Service-Worker-Allowed", value: "/" },
     ] }];
   },
-  serverExternalPackages: ["puppeteer", "ws", "better-sqlite3"],
+  serverExternalPackages: ["puppeteer", "ws", "better-sqlite3", "fontkit", "subset-font", "wawoff2"],
   images: {
     // Serve source images directly; media bytes come from the local media route.
     unoptimized: true,

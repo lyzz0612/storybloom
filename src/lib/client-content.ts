@@ -4,6 +4,7 @@ import type { StoryDraftView } from "@/lib/drafts/draft-model";
 import type { CreateDraftInput, UpdateDraftInput, listDraftSummaries } from "@/lib/drafts/draft-store";
 import type { PublishedBook, BookCategorySummary } from "@/lib/books/book-model";
 import type { BookStyleTokens } from "@/lib/book-layout";
+import type { BookFontOption } from "@/lib/fonts/font-catalog";
 
 export class ContentError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -71,6 +72,8 @@ export const bookCategories = {
 export type BookStyleOptions = {
   styles: Array<{ id: string; name: string }>;
   layouts: Array<{ id: string; name: string; tokens: BookStyleTokens }>;
+  /** Unified font registry: built-in faces plus admin uploads. */
+  fonts: BookFontOption[];
 };
 
 export const bookStyles = {

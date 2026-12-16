@@ -37,12 +37,15 @@ RUN groupadd --system --gid 1001 storybloom \
 
 COPY --from=builder --chown=storybloom:storybloom /app/.next ./.next
 COPY --from=builder --chown=storybloom:storybloom /app/public ./public
+# Built-in fonts (LXGW WenKai, the two Noto CJK faces, ZCOOL KuaiLe) are read by
+# the font route and by fontconfig for PDF export.
+COPY --from=builder --chown=storybloom:storybloom /app/assets/fonts ./assets/fonts
 COPY --from=builder --chown=storybloom:storybloom /app/next.config.js ./next.config.js
 COPY --from=builder --chown=storybloom:storybloom /app/package.json ./package.json
 COPY --from=builder --chown=storybloom:storybloom /app/docker/boot.cjs ./boot.cjs
 COPY --from=production-dependencies --chown=storybloom:storybloom /app/node_modules ./node_modules
 
-RUN mkdir -p /data/db /data/media \
+RUN mkdir -p /data/db /data/media /data/fonts \
     && chown -R storybloom:storybloom /data
 
 USER storybloom
