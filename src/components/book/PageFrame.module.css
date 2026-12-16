@@ -38,10 +38,20 @@
   background: color-mix(in srgb, var(--page-ink) 7%, var(--page-paper));
 }
 
-.imageArea img,
-.backArt img,
-.coverArt img {
+.imageArea img {
   object-fit: contain;
+}
+
+/* The cover and the back cover share one art slot: the whole A5 page, filled
+   with `cover` semantics so neither leaves a letterboxed band. */
+.pageArt {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.pageArt img {
+  object-fit: cover;
 }
 
 .textZone {
@@ -76,11 +86,6 @@
   background: #101826;
   color: #fff6e6;
   padding: 0;
-}
-
-.coverArt {
-  position: absolute;
-  inset: 0;
 }
 
 .coverShade {
@@ -126,25 +131,32 @@
 
 .back { padding: 6.7568cqw; }
 
+.backArt {
+  background: color-mix(in srgb, var(--page-ink) 7%, var(--page-paper));
+}
+
+/* Mirrors the cover shade: the paper fades in over the art so the back-cover
+   copy and the ISBN area stay readable. */
+.backShade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 30%,
+    color-mix(in srgb, var(--page-paper) 94%, transparent) 100%
+  );
+}
+
 .backInner {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
-.backArt {
-  position: relative;
-  margin-top: 8cqw;
-  width: 84%;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 2.6cqw;
-  background: color-mix(in srgb, var(--page-ink) 7%, var(--page-paper));
-}
-
 .backText {
-  margin: 6cqw 0 0;
+  margin: auto 0 0;
   max-width: 88%;
   text-align: center;
   font-size: var(--page-size-back-text);
@@ -153,7 +165,7 @@
 }
 
 .backFoot {
-  margin-top: auto;
+  margin-top: 4cqw;
   width: 100%;
   display: flex;
   align-items: flex-end;

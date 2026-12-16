@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -50,5 +51,34 @@ describe("PageFrame", () => {
     expect(html).toContain("--page-size-back-text:3.814cqw");
     expect(html).toContain("--page-size-brand:2.622cqw");
     expect(html).toContain("--page-size-cover-summary:2.860cqw");
+  });
+
+  it("puts the cover and the back-cover image into the same art slot", () => {
+    const cover = renderToStaticMarkup(createElement(PageFrame, {
+      variant: "cover", tokens, label: { text: "我的书房", note: "" }, title: "标题", imageUrl: "/cover.webp",
+    }));
+    const back = renderToStaticMarkup(createElement(PageFrame, {
+      variant: "back", tokens, label: { text: "我的书房", note: "" }, text: "完", imageUrl: "/back.webp",
+    }));
+
+    // The shared `pageArt` slot carries the full-bleed geometry for both pages;
+    // the variant class only adds its own placeholder tint.
+    expect(cover).toMatch(/class="[^"]*_pageArt_\w+ _coverArt_\w+"/);
+    expect(back).toMatch(/class="[^"]*_pageArt_\w+ _backArt_\w+"/);
+  });
+
+  it("keeps the back-cover art free of its own size or inset overrides", () => {
+    const css = readFileSync(new URL("../src/components/book/PageFrame.module.css", import.meta.url), "utf8");
+    const rule = (selector: string) => {
+      const match = new RegExp(`\\${selector}[^{]*\\{([^}]*)\\}`).exec(css);
+      expect(match, selector).toBeTruthy();
+      return match![1];
+    };
+
+    expect(rule(".pageArt")).toContain("inset: 0");
+    expect(rule(".pageArt img")).toContain("object-fit: cover");
+    // Any size, inset or margin here would make the back cover smaller than the cover.
+    const backArt = rule(".backArt");
+    expect(backArt).not.toMatch(/width|height|aspect-ratio|inset|margin/);
   });
 });

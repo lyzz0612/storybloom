@@ -53,7 +53,7 @@ export default function PageFrame({
   if (variant === "cover") {
     return <div className={styles.shell} style={style}>
       <article className={`${styles.page} ${styles.cover}`} aria-label={title ? `封面：${title}` : "封面"}>
-        <div className={styles.coverArt}>
+        <div className={`${styles.pageArt} ${styles.coverArt}`}>
           {imageUrl ? (
             <Image src={imageUrl} alt={imageAlt || "封面插画"} fill unoptimized sizes="100vw" onError={onImageError} />
           ) : (
@@ -73,12 +73,13 @@ export default function PageFrame({
   if (variant === "back") {
     return <div className={styles.shell} style={style}>
       <article className={`${styles.page} ${styles.back}`} aria-label="封底">
+        <div className={`${styles.pageArt} ${styles.backArt}`}>
+          {imageUrl ? (
+            <Image src={imageUrl} alt={imageAlt || "封底插画"} fill unoptimized sizes="100vw" onError={onImageError} />
+          ) : null}
+        </div>
+        <div className={styles.backShade} aria-hidden="true" />
         <div className={styles.backInner}>
-          <div className={styles.backArt}>
-            {imageUrl ? (
-              <Image src={imageUrl} alt={imageAlt || "封底插画"} fill unoptimized sizes="50vw" onError={onImageError} />
-            ) : null}
-          </div>
           {text && <p className={styles.backText}>{text}</p>}
           <div className={styles.backFoot}>
             <div className={styles.backMeta}>

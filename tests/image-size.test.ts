@@ -6,7 +6,7 @@ describe("page image sizes", () => {
   it("derives requested sizes from the layout ratios", () => {
     expect(bookImageSize("inner")).toBe("1024x1200");
     expect(bookImageSize("cover")).toBe("1024x1456");
-    expect(bookImageSize("back")).toBe("1024x1024");
+    expect(bookImageSize("back")).toBe("1024x1456");
   });
 });
 

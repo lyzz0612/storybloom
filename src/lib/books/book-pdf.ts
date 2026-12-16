@@ -249,6 +249,21 @@ async function containImage(data: Buffer, width: number, height: number) {
     .toBuffer();
 }
 
+/**
+ * The cover and the back cover share one art slot: the full A5 page, filled
+ * with `cover` semantics so the illustration never leaves a letterboxed band
+ * around the page. Only inner pages letterbox into their shorter slot.
+ */
+const PAGE_ART = { left: 0, top: 0, width: PAGE_W, height: PAGE_H } as const;
+
+async function fullPageArt(data: Buffer) {
+  return sharp(data, { limitInputPixels: 30_000_000 })
+    .rotate()
+    .resize({ width: PAGE_ART.width, height: PAGE_ART.height, fit: "cover" })
+    .png()
+    .toBuffer();
+}
+
 async function renderPage(background: string, layers: sharp.OverlayOptions[]) {
   return sharp({
     create: { width: PAGE_W, height: PAGE_H, channels: 3, background },
@@ -306,9 +321,9 @@ export async function composeCover(book: PublishedBook, page: PublishedBookPage 
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
-      input: await containImage(image, PAGE_W, PAGE_H),
-      left: 0,
-      top: 0,
+      input: await fullPageArt(image),
+      left: PAGE_ART.left,
+      top: PAGE_ART.top,
     });
   }
   const fontFamily = BOOK_FONT_STACKS[layout.font];
@@ -371,14 +386,11 @@ export async function composeCover(book: PublishedBook, page: PublishedBookPage 
 
 export async function composeBackPage(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, theme: BookLayoutSnapshot) {
   const layers: sharp.OverlayOptions[] = [];
-  const artSize = Math.round(IMG_W * 0.84);
-  const artLeft = Math.round((PAGE_W - artSize) / 2);
-  const artTop = 190;
   if (image) {
     layers.push({
-      input: await containImage(image, artSize, artSize),
-      left: artLeft,
-      top: artTop,
+      input: await fullPageArt(image),
+      left: PAGE_ART.left,
+      top: PAGE_ART.top,
     });
   }
   const fontFamily = BOOK_FONT_STACKS[theme.font];
@@ -393,10 +405,7 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
           lineHeightRatio: 1.6,
         });
         const blockH = fitted.lines.length * fitted.lineHeight;
-        const centerY = image
-          ? Math.round((artTop + artSize + ruleY) / 2)
-          : Math.round(PAGE_H * 0.56);
-        const firstBaseline = centerY - blockH / 2 + fitted.size * 0.7;
+        const firstBaseline = ruleY - 40 - blockH + fitted.size * 0.7;
         return textBlockSvg(fitted, {
           x: PAGE_W / 2,
           y: firstBaseline,
@@ -405,6 +414,18 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
           fontFamily,
         });
       })()
+    : "";
+
+  // The art is full-bleed on the back cover too, so the paper fades in towards
+  // the bottom to keep the copy and the ISBN area readable.
+  const shade = image
+    ? `<defs>
+        <linearGradient id="back-fade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0.3" stop-color="${theme.paper}" stop-opacity="0"/>
+          <stop offset="1" stop-color="${theme.paper}" stop-opacity="0.94"/>
+        </linearGradient>
+      </defs>
+      <rect width="${PAGE_W}" height="${PAGE_H}" fill="url(#back-fade)"/>`
     : "";
 
   const isbn = book.isbn.trim();
@@ -439,6 +460,7 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
     ? `<text x="${MARGIN}" y="${ruleY + 152}" font-family="${escapeXml(fontFamily)}" font-size="${label.noteSize}" fill="${theme.accent}" opacity="0.8">${escapeXml(label.note)}</text>`
     : "";
   const overlay = `
+    ${shade}
     ${body}
     <line x1="${MARGIN}" y1="${ruleY}" x2="${PAGE_W - MARGIN}" y2="${ruleY}" stroke="${theme.accent}" stroke-opacity="0.4" stroke-width="2"/>
     ${brandSvg}

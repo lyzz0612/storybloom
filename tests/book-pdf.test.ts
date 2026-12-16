@@ -9,9 +9,10 @@ import { createDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { publishDraft } from "@/lib/books/book-publish-store";
 import { getBook } from "@/lib/books/book-store";
-import { bookPdfLabelLayout, buildBookPdf, composeBackPage } from "@/lib/books/book-pdf";
+import { bookPdfLabelLayout, buildBookPdf, composeBackPage, composeCover } from "@/lib/books/book-pdf";
 import {
   BOOK_LAYOUT_PRESET_SEEDS,
+  bookPageSnapshot,
   bookStyleTokens,
   type BookLayoutSnapshot,
 } from "@/lib/book-layout";
@@ -102,6 +103,34 @@ describe("book PDF export", () => {
     };
     expect(await read(without)).toBeGreaterThan(240);
     expect(await read(withIsbn)).toBeLessThan(120);
+  });
+
+  it("fills the whole page with the cover and back-cover art", async () => {
+    // A landscape illustration only reaches the page edges under `cover`
+    // semantics: `contain` would letterbox it and the old back cover would draw
+    // an inset square over the paper.
+    const art = await sharp({
+      create: { width: 400, height: 200, channels: 3, background: "#ff0000" },
+    }).png().toBuffer();
+    const theme = snapshot();
+    const book = sampleBook("");
+    const pages = {
+      cover: await composeCover(book, book.pages[0], art, bookPageSnapshot(theme, "cover")),
+      back: await composeBackPage(book, book.pages[2], art, bookPageSnapshot(theme, "back")),
+    };
+
+    for (const [kind, buffer] of Object.entries(pages)) {
+      const { data, info } = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
+      expect(info.width, kind).toBe(1165);
+      expect(info.height, kind).toBe(1654);
+      for (const [x, y] of [[0, 0], [info.width - 1, 0]] as const) {
+        const offset = (y * info.width + x) * info.channels;
+        const [r, g, b] = [data[offset], data[offset + 1], data[offset + 2]];
+        expect(r, `${kind} (${x},${y})`).toBeGreaterThan(200);
+        expect(g, `${kind} (${x},${y})`).toBeLessThan(60);
+        expect(b, `${kind} (${x},${y})`).toBeLessThan(60);
+      }
+    }
   });
 
   it("derives label text and font sizes from the snapshot and hides empty labels", () => {

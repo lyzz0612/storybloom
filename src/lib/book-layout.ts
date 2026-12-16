@@ -294,11 +294,21 @@ export function normalizeBookIsbn(value: unknown) {
   return typeof value === "string" ? value.trim().slice(0, BOOK_ISBN_MAX_LENGTH) : "";
 }
 
+/**
+ * The cover and the back cover print their art across the whole page, so both
+ * ask the provider for the same A5 portrait ratio; only inner pages use the
+ * shorter image slot.
+ */
+const FULL_PAGE_IMAGE_RATIO = {
+  width: BOOK_LAYOUT.pageWidthMm,
+  height: BOOK_LAYOUT.pageHeightMm,
+} as const;
+
 /** Width / height targets used when asking an image provider for a page image. */
 export const BOOK_IMAGE_RATIOS = {
   inner: { width: BOOK_LAYOUT.imageWidthMm, height: BOOK_LAYOUT.imageHeightMm },
-  cover: { width: BOOK_LAYOUT.pageWidthMm, height: BOOK_LAYOUT.pageHeightMm },
-  back: { width: 74, height: 74 },
+  cover: FULL_PAGE_IMAGE_RATIO,
+  back: FULL_PAGE_IMAGE_RATIO,
 } as const;
 
 function roundTo8(value: number) {

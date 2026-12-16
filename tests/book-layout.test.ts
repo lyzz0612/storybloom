@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  BOOK_IMAGE_RATIOS,
   BOOK_LAYOUT,
   BOOK_LAYOUT_PRESET_SEEDS,
   DEFAULT_BOOK_THEME_ID,
   bookFrameCssVars,
+  bookImageSize,
   normalizeBookLayoutSnapshot,
   normalizeBookIsbn,
   normalizeBookSummary,
@@ -25,6 +27,15 @@ describe("book layout geometry", () => {
     expect(
       BOOK_LAYOUT.marginMm + BOOK_LAYOUT.imageHeightMm + BOOK_LAYOUT.textZoneHeightMm + BOOK_LAYOUT.marginMm,
     ).toBe(BOOK_LAYOUT.pageHeightMm);
+  });
+
+  it("gives the back cover the same full-page image slot as the cover", () => {
+    expect(BOOK_IMAGE_RATIOS.back).toEqual(BOOK_IMAGE_RATIOS.cover);
+    expect(BOOK_IMAGE_RATIOS.cover).toEqual({
+      width: BOOK_LAYOUT.pageWidthMm,
+      height: BOOK_LAYOUT.pageHeightMm,
+    });
+    expect(bookImageSize("back")).toBe(bookImageSize("cover"));
   });
 });
 
