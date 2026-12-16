@@ -12,6 +12,12 @@ export interface BookManifestPage {
 
 export interface BookManifest {
   id: string;
+  /**
+   * Cross-repository contract: changes on every publication. Readers append it
+   * to sibling image URLs (`page-01.webp?v=<version>`) so an overwritten book
+   * cannot be served from an old cache. Falls back to `updatedAt` for old data.
+   */
+  version: string;
   title: string;
   summary: string;
   /** Shared cross-repository contract: single category name, "" when unset. */
@@ -51,6 +57,7 @@ export function buildBookManifest(
 
   return {
     id: book.id,
+    version: book.version ?? book.updatedAt,
     title: book.title,
     summary: book.summary,
     category: book.category,

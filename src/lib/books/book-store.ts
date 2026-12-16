@@ -119,7 +119,7 @@ export type PublishBookInput = {
 
 export class BookStoreError extends Error {
   constructor(
-    readonly code: "BOOK_NOT_FOUND" | "BOOK_INPUT_INVALID",
+    readonly code: "BOOK_NOT_FOUND" | "BOOK_INPUT_INVALID" | "BOOK_REPLACE_CONFLICT",
     message: string,
   ) {
     super(message);
@@ -175,7 +175,24 @@ function normalizeStyle(value: string): IllustrationStyle {
   return value.trim() || DEFAULT_STYLE_PRESET_ID;
 }
 
+/**
+ * Changes whenever the frozen content of a book changes. It is appended to
+ * every image URL, so overwriting a book moves readers off the old bytes even
+ * though the file names (`page-01.webp` …) stay the same and media is cached
+ * immutably by the browser and any CDN in front of it.
+ */
+function bookVersion(row: BookRow) {
+  return crypto
+    .createHash("sha256")
+    .update(
+      `${row.updated_at}|${row.pages_snapshot}|${row.characters_snapshot}|${row.layout_style ?? ""}`,
+    )
+    .digest("hex")
+    .slice(0, 10);
+}
+
 function hydrate(row: BookRow): PublishedBook {
+  const version = bookVersion(row);
   const pages = JSON.parse(row.pages_snapshot) as StoredBookPage[];
   const characters = JSON.parse(
     row.characters_snapshot,
@@ -191,6 +208,7 @@ function hydrate(row: BookRow): PublishedBook {
 
   return {
     id: row.id,
+    version,
     ...(row.draft_id ? { draftId: row.draft_id } : {}),
     publishedAt: row.published_at ?? row.created_at,
     isPublic: row.is_public === 1,
@@ -209,7 +227,7 @@ function hydrate(row: BookRow): PublishedBook {
       text: page.text,
       ...(page.imagePath &&
       page.imagePath.startsWith(`${row.user_id}/${row.id}/`)
-        ? { imageUrl: buildMediaUrl(BOOK_BUCKET, page.imagePath) }
+        ? { imageUrl: `${buildMediaUrl(BOOK_BUCKET, page.imagePath)}?v=${version}` }
         : {}),
     })),
     characters,
@@ -310,12 +328,14 @@ function decodeImageDataUri(source: string) {
 async function readSourceImage(source: string | undefined, userId: string) {
   if (!source) return null;
   if (source.startsWith("data:")) return decodeImageDataUri(source);
+  // Published URLs carry a cache-busting `?v=` token; only the path matters.
+  const [path] = source.split(/[?#]/);
 
   const draftPrefix = "/api/media/drafts/";
-  if (source.startsWith(draftPrefix)) {
+  if (path.startsWith(draftPrefix)) {
     let candidate: string;
     try {
-      candidate = decodeURIComponent(source.slice(draftPrefix.length));
+      candidate = decodeURIComponent(path.slice(draftPrefix.length));
     } catch {
       return null;
     }
@@ -331,9 +351,9 @@ async function readSourceImage(source: string | undefined, userId: string) {
   const prefix = `/api/media/${BOOK_BUCKET}/`;
   let candidate: string;
   try {
-    candidate = source.startsWith(prefix)
-      ? decodeURIComponent(source.slice(prefix.length))
-      : source;
+    candidate = path.startsWith(prefix)
+      ? decodeURIComponent(path.slice(prefix.length))
+      : path;
   } catch {
     return null;
   }
@@ -436,7 +456,15 @@ export async function publishBook(
 
   const existing = rawInput.bookId ? selectRowById(userId, rawInput.bookId) : undefined;
   if (rawInput.bookId && !existing) {
-    throw new BookStoreError("BOOK_NOT_FOUND", "没有找到原绘本。");
+    throw new BookStoreError("BOOK_NOT_FOUND", "没有找到要替换的绘本。");
+  }
+  // Replacing must never steal a book from another draft: that draft would then
+  // overwrite a book it does not own on its next publish.
+  if (existing && draftId && existing.draft_id && existing.draft_id !== draftId) {
+    throw new BookStoreError(
+      "BOOK_REPLACE_CONFLICT",
+      "这本绘本来自另一份草稿，不能替换。请选择发布为新绘本。",
+    );
   }
 
   // Overwriting reuses the book id: reading links, favorites, reading progress,
@@ -485,6 +513,13 @@ export async function publishBook(
     await fs.rename(staging, target);
     swapped = true;
     withTransaction((db) => {
+      if (draftId) {
+        // One draft owns at most one book: it is what the next publish replaces
+        // by default, so a stale binding would make it overwrite the wrong book.
+        db.prepare(
+          "UPDATE books SET draft_id = NULL WHERE user_id = ? AND draft_id = ? AND id <> ?",
+        ).run(userId, draftId, bookId);
+      }
       if (existing) {
         db.prepare(
           `UPDATE books SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, page_count = ?,

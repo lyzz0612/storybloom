@@ -10,6 +10,8 @@ export interface R2UploadObject {
   key: string;
   body: Uint8Array;
   contentType: string;
+  /** Defaults to the bucket policy when omitted. */
+  cacheControl?: string;
 }
 
 export type R2Sender = (input: {
@@ -17,6 +19,7 @@ export type R2Sender = (input: {
   key: string;
   body: Uint8Array;
   contentType: string;
+  cacheControl?: string;
 }) => Promise<unknown>;
 
 /** Lists every object key below one prefix (a single book folder). */
@@ -63,13 +66,14 @@ function createR2Client(config: R2Config) {
 
 export function createR2Sender(config: R2Config): R2Sender {
   const client = createR2Client(config);
-  return async ({ bucket, key, body, contentType }) => {
+  return async ({ bucket, key, body, contentType, cacheControl }) => {
     await client.send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: key,
         Body: body,
         ContentType: contentType,
+        ...(cacheControl ? { CacheControl: cacheControl } : {}),
       }),
     );
   };

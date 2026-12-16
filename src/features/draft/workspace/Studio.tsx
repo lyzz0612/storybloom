@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phosphor-icons/react";
-import { ContentError, bookStyles, contentRequest, drafts } from "@/lib/client-content";
+import { ContentError, bookStyles, books as bookApi, contentRequest, drafts } from "@/lib/client-content";
 import type { BookStyleOptions } from "@/lib/client-content";
 import {
   resolveBookPageSnapshot,
@@ -28,6 +28,12 @@ import PageStyle from "./PageStyle";
 import PageFrame from "@/components/book/PageFrame";
 import BookFontFace from "@/components/book/BookFontFace";
 import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage } from "./editing";
+import {
+  NEW_BOOK_TARGET,
+  defaultPublishTarget,
+  publishTargetOptions,
+  type PublishTargetOption,
+} from "./publishing";
 import styles from "./Studio.module.css";
 
 const tabs = [
@@ -82,6 +88,12 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [bookId, setBookId] = useState("");
+  const [published, setPublished] = useState<"new" | "replace">("new");
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishTargets, setPublishTargets] = useState<PublishTargetOption[]>([]);
+  const [publishChoice, setPublishChoice] = useState(NEW_BOOK_TARGET);
+  const [publishError, setPublishError] = useState("");
+  const [publishLoading, setPublishLoading] = useState(false);
   const requests = useRef(new Set<string>());
   const [views, setViews] = useState<Record<string, IllustrationView>>({});
   const mounted = useRef(true);
@@ -292,6 +304,26 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     }
   }
 
+  /** Publishing asks first: replace a chosen book or create a new one. */
+  async function openPublish() {
+    if (busy || requests.current.size || unfinished.length) return;
+    setPublishOpen(true);
+    setPublishLoading(true);
+    setPublishError("");
+    try {
+      const options = publishTargetOptions(await bookApi.list(), draft.id);
+      setPublishTargets(options);
+      setPublishChoice(defaultPublishTarget(options));
+    } catch (cause) {
+      // Without the list only "publish as new" is safe to offer.
+      setPublishTargets([]);
+      setPublishChoice(NEW_BOOK_TARGET);
+      setPublishError(message(cause));
+    } finally {
+      setPublishLoading(false);
+    }
+  }
+
   async function commit(action: "publish" | "snapshot" | number) {
     if (busy || requests.current.size || (action === "publish" && unfinished.length)) return;
     setBusy(true); setError(""); setBookId("");
@@ -302,7 +334,16 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       setDraft(next); setLayoutStyle(next.layoutStyle); setLabel(next.label);
       setElementDefaults(next.pageElements);
       setHistoryOpen(false); setSaving(false); setSaveError("");
-      if (action === "publish") setBookId((await drafts.publish(draft.id)).id);
+      if (action === "publish") {
+        const replacing = publishChoice !== NEW_BOOK_TARGET;
+        const book = await drafts.publish(
+          draft.id,
+          replacing ? { bookId: publishChoice } : { asNew: true },
+        );
+        setPublished(replacing ? "replace" : "new");
+        setBookId(book.id);
+        setPublishOpen(false);
+      }
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
@@ -332,7 +373,9 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     {saveError && <Toast tone="error">{saveError} <Button variant="ghost" onClick={() => { setSaving(true); queue.schedule(latest.current, 0); }}>重试保存</Button></Toast>}
     {error && <Toast tone="error" onClose={() => setError("")}>{error}</Toast>}
     {notice && <Toast onClose={() => setNotice("")}>{notice}</Toast>}
-    {bookId && <Toast tone="success" onClose={() => setBookId("")}>绘本已发布。<Link href={`/books/${bookId}`}>前往阅读</Link></Toast>}
+    {bookId && <Toast tone="success" onClose={() => setBookId("")}>
+      {published === "replace" ? "已替换绘本。" : "绘本已发布。"}<Link href={`/books/${bookId}`}>前往阅读</Link>
+    </Toast>}
     <Tabs label="草稿工作区" value={tab} options={tabs} onChange={switchTab}>
       <fieldset className={styles.body} disabled={busy}>
         {tab === "board" ? <Storyboard pages={pages} onChange={next => change(applyDraftPages(latest.current, next))}
@@ -379,7 +422,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
             </div>
             {preview ? <div className={styles.footer}>
               {unfinished.length > 0 && <small>插画尚未完成：{unfinished.join("、")}</small>}
-              <Button disabled={!!unfinished.length} busy={busy} onClick={() => void commit("publish")}>发布绘本</Button>
+              <Button disabled={!!unfinished.length} busy={busy} onClick={() => void openPublish()}>发布绘本</Button>
             </div> : <div className={styles.properties}>
               {page.kind === "cover" && <PageStyle kind="cover" resolved={pageBaseStyle}
                 natural={{
@@ -425,6 +468,36 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
           </div>}
       </fieldset>
     </Tabs>
+    {publishOpen && <AdaptivePanel title="发布绘本" onClose={() => setPublishOpen(false)}>
+      <div className={styles.publish}>
+        <fieldset>
+          <legend>发布方式</legend>
+          <label>
+            <input type="radio" name="publish-target" value={NEW_BOOK_TARGET}
+              checked={publishChoice === NEW_BOOK_TARGET}
+              onChange={() => setPublishChoice(NEW_BOOK_TARGET)} />
+            <span>发布为新绘本</span>
+          </label>
+          {publishTargets.length > 0 && <p className={styles.publishGroup}>替换已有绘本</p>}
+          {publishTargets.map(option => <label key={option.id}>
+            <input type="radio" name="publish-target" value={option.id}
+              checked={publishChoice === option.id}
+              onChange={() => setPublishChoice(option.id)} />
+            <span>{option.title} · {option.code}{option.bound ? " · 当前草稿" : ""}</span>
+          </label>)}
+        </fieldset>
+        <p className={styles.publishHint}>
+          {publishChoice === NEW_BOOK_TARGET
+            ? "会生成一本新绘本，之前发布的那本保持原样。"
+            : "替换会更新这本书的封面、内页与导出包，阅读链接、收藏与公开状态保持不变。"}
+        </p>
+        {publishError && <Toast tone="error">{publishError}</Toast>}
+        <div className={styles.footer}>
+          <Button variant="secondary" onClick={() => setPublishOpen(false)}>取消</Button>
+          <Button busy={busy} disabled={publishLoading} onClick={() => void commit("publish")}>确认发布</Button>
+        </div>
+      </div>
+    </AdaptivePanel>}
     {historyOpen && <AdaptivePanel title="修订历史" onClose={() => setHistoryOpen(false)}>
       <div className={styles.history}>
         <Button busy={busy} disabled={!!requests.current.size} onClick={() => void commit("snapshot")}>保存为新版本</Button>

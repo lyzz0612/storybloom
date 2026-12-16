@@ -30,6 +30,9 @@ export type PublishBookToR2Options = {
  * `book.json` is always last and acts as the commit marker.
  */
 const R2_PICTURE_SUBDIRECTORY = "pictures";
+/** Image keys are overwritten in place, so readers version them with `?v=`. */
+const IMMUTABLE_IMAGE_CACHE = "public, max-age=31536000, immutable";
+const BOOK_JSON_CACHE = "no-cache";
 
 /** `<directory>/pictures/<story-slug>-<id-short>/`, with a trailing slash. */
 export function buildBookR2Prefix(
@@ -106,16 +109,21 @@ export async function publishBookToR2(
       key: objectKey("cover.webp"),
       body: pkg.cover,
       contentType: "image/webp",
+      cacheControl: IMMUTABLE_IMAGE_CACHE,
     },
     ...pkg.pageImages.map((image) => ({
       key: objectKey(image.name),
       body: image.data,
       contentType: "image/webp",
+      cacheControl: IMMUTABLE_IMAGE_CACHE,
     })),
     {
       key: objectKey("book.json"),
       body: pkg.bookJson,
       contentType: "application/json; charset=utf-8",
+      // Readers must see a replaced book.json immediately; the images it points
+      // at are versioned with its `version` field instead.
+      cacheControl: BOOK_JSON_CACHE,
     },
   ];
   const keys = await uploadR2Objects(options.sender ?? createR2Sender(config), config.bucket, objects);
