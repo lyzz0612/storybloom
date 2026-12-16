@@ -250,6 +250,7 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
       <PageFrame
         variant={entry.kind}
         tokens={pageSnapshot}
+        elements={pageSnapshot.elements}
         label={pageSnapshot.label}
         title={entry.kind === "cover" ? (entry.text.trim() || book.title) : undefined}
         summary={book.summary}

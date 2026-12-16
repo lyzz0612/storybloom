@@ -147,6 +147,30 @@
   gap: 14px;
 }
 
+/* Cover and back-cover element editors sit side by side; each has its own
+   dropdown, so the two pages are never edited in one shared form. */
+.elementBlocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.elementBlock {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid rgba(79, 57, 43, 0.1);
+  border-radius: 16px;
+  background: #fffdf9;
+}
+
+.elementBlock h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
 .drawerActions {
   display: flex;
   flex-wrap: wrap;

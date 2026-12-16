@@ -23,9 +23,15 @@ import {
 import {
   BOOK_ISBN_MAX_LENGTH,
   BOOK_SUMMARY_MAX_LENGTH,
+  BOOK_ELEMENT_POSITION_MAX,
+  BOOK_ELEMENT_POSITION_MIN,
+  BOOK_ELEMENT_TEXT_LIMITS,
   BOOK_FONT_SIZE_LIMITS,
   BOOK_LABEL_MAX_LENGTH,
   DEFAULT_BOOK_THEME_ID,
+  bookElementSizeLimits,
+  isBookFontId,
+  isBookPageElementId,
   isBookThemeFont,
   isValidBookColor,
   normalizeBookIsbn,
@@ -173,6 +179,31 @@ function pageStyleOverrides(value: unknown, name: string): BookPageStyleOverride
       const limits = BOOK_FONT_SIZE_LIMITS[key as keyof typeof BOOK_FONT_SIZE_LIMITS];
       check(!!limits && typeof size === "number" && Number.isFinite(size) && size >= limits.min && size <= limits.max,
         `${name}字号无效。`);
+    }
+  }
+  if (raw.elements !== undefined) {
+    check(raw.elements !== null && typeof raw.elements === "object" && !Array.isArray(raw.elements),
+      `${name}元素样式无效。`);
+    for (const [id, entry] of Object.entries(raw.elements as Record<string, unknown>)) {
+      check(isBookPageElementId(id), `${name}包含未知元素。`);
+      check(!!entry && typeof entry === "object" && !Array.isArray(entry), `${name}元素样式无效。`);
+      const item = entry as Record<string, unknown>;
+      check(item.text === undefined ||
+        (typeof item.text === "string" && item.text.length <= BOOK_ELEMENT_TEXT_LIMITS[id]),
+      `${name}文字不能超过 ${BOOK_ELEMENT_TEXT_LIMITS[id]} 字。`);
+      const limits = bookElementSizeLimits(id);
+      check(item.size === undefined ||
+        (typeof item.size === "number" && Number.isFinite(item.size) &&
+          item.size >= limits.min && item.size <= limits.max), `${name}字号无效。`);
+      check(item.color === undefined || isValidBookColor(item.color), `${name}颜色必须是 #rgb 或 #rrggbb。`);
+      for (const position of ["x", "y"] as const) {
+        check(item[position] === undefined ||
+          (typeof item[position] === "number" && Number.isFinite(item[position]) &&
+            item[position] >= BOOK_ELEMENT_POSITION_MIN && item[position] <= BOOK_ELEMENT_POSITION_MAX),
+        `${name}位置必须是 ${BOOK_ELEMENT_POSITION_MIN}-${BOOK_ELEMENT_POSITION_MAX} 的百分比。`);
+      }
+      check(item.font === undefined || isBookThemeFont(item.font), `${name}字体的衬线/无衬线类型无效。`);
+      check(item.fontId === undefined || item.fontId === "" || isBookFontId(item.fontId), `${name}字体标识无效。`);
     }
   }
   return normalizeBookPageStyleOverrides(raw) ?? undefined;

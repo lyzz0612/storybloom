@@ -1,6 +1,14 @@
 import Image from "next/image";
 import type { CSSProperties } from "react";
-import { bookFrameCssVars, type BookLabel, type BookStyleTokens } from "@/lib/book-layout";
+import {
+  bookElementCss,
+  bookFrameCssVars,
+  bookPageBaseElements,
+  type BookLabel,
+  type BookPageElementId,
+  type BookPageElements,
+  type BookStyleTokens,
+} from "@/lib/book-layout";
 import styles from "./PageFrame.module.css";
 
 export type PageFrameVariant = "cover" | "inner" | "back" | "blank";
@@ -9,6 +17,8 @@ export type PageFrameProps = {
   variant: PageFrameVariant;
   /** Resolved page style tokens (draft resolves the preset; a book uses its snapshot). */
   tokens: BookStyleTokens;
+  /** Resolved per-element text geometry; absent falls back to the token defaults. */
+  elements?: BookPageElements;
   /** Cover / back-cover label; an empty string hides that line. */
   label?: BookLabel;
   title?: string;
@@ -31,6 +41,7 @@ export type PageFrameProps = {
 export default function PageFrame({
   variant,
   tokens,
+  elements,
   label,
   title = "",
   summary = "",
@@ -43,6 +54,15 @@ export default function PageFrame({
   const style = bookFrameCssVars(tokens) as CSSProperties;
   const brand = label?.text?.trim() ?? "";
   const note = label?.note?.trim() ?? "";
+  const pageElements = elements ?? bookPageBaseElements(tokens);
+
+  /** One absolutely placed text element; its anchor matches the PDF export. */
+  function pageText(id: BookPageElementId, fallback: string) {
+    const element = pageElements[id];
+    const value = (element.text ?? fallback).trim();
+    if (!value) return null;
+    return <div key={id} className={styles.pageText} style={bookElementCss(id, element)}>{value}</div>;
+  }
 
   if (variant === "blank") {
     return <div className={styles.shell} style={style}>
@@ -61,11 +81,9 @@ export default function PageFrame({
           )}
         </div>
         <div className={styles.coverShade} aria-hidden="true" />
-        <div className={styles.coverCaption}>
-          {title && <h2>{title}</h2>}
-          {summary && <p>{summary}</p>}
-          {brand && <span className={styles.brand}>{brand}</span>}
-        </div>
+        {pageText("coverTitle", title)}
+        {pageText("coverSummary", summary)}
+        {pageText("coverLabel", brand)}
       </article>
     </div>;
   }
@@ -79,21 +97,16 @@ export default function PageFrame({
           ) : null}
         </div>
         <div className={styles.backShade} aria-hidden="true" />
-        <div className={styles.backInner}>
-          {text && <p className={styles.backText}>{text}</p>}
-          <div className={styles.backFoot}>
-            <div className={styles.backMeta}>
-              {brand && <span className={styles.brandInline}>{brand}</span>}
-              {note && <span>{note}</span>}
-            </div>
-            {isbn && (
-              <div className={styles.isbnBox}>
-                <span className={styles.isbnBars} aria-hidden="true" />
-                <span className={styles.isbnText}>{isbn}</span>
-              </div>
-            )}
+        {pageText("backText", text)}
+        {pageText("backLabel", brand)}
+        {pageText("backNote", note)}
+        <div className={styles.backRule} aria-hidden="true" />
+        {isbn && (
+          <div className={styles.isbnBox}>
+            <span className={styles.isbnBars} aria-hidden="true" />
+            <span className={styles.isbnText}>{isbn}</span>
           </div>
-        </div>
+        )}
       </article>
     </div>;
   }

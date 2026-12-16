@@ -1,0 +1,126 @@
+.editor {
+  display: grid;
+  gap: 10px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--sb-muted, #6f6358);
+}
+
+.field input,
+.field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--sb-line, #dcd1c1);
+  border-radius: 10px;
+  background: var(--sb-surface, #fffdf9);
+  color: inherit;
+  font: inherit;
+}
+
+.field input[type="range"] {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--sb-accent, #b79b7f);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--sb-muted, #8a7c6d);
+}
+
+.grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
+.fontPreview {
+  padding: 8px 10px;
+  border: 1px dashed var(--sb-line, #dcd1c1);
+  border-radius: 10px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.swatch {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 46px;
+  padding: 4px 6px;
+  border: 1px solid var(--sb-line, #dcd1c1);
+  border-radius: 9px;
+  background: var(--sb-surface, #fffdf9);
+  cursor: pointer;
+}
+
+.swatch i {
+  display: block;
+  width: 30px;
+  height: 18px;
+  border: 1px solid rgb(0 0 0 / 12%);
+  border-radius: 5px;
+}
+
+.swatch span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: inherit;
+}
+
+.swatch[aria-pressed="true"] {
+  outline: 2px solid var(--sb-accent, #b79b7f);
+  outline-offset: 1px;
+}
+
+.colorInput {
+  width: 44px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--sb-line, #dcd1c1);
+  border-radius: 9px;
+  cursor: pointer;
+  background: var(--sb-surface, #fffdf9);
+}
+
+.hex {
+  width: 96px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--sb-line, #dcd1c1);
+  border-radius: 9px;
+  background: var(--sb-surface, #fffdf9);
+  font: inherit;
+}
+
+.reset {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid var(--sb-line, #dcd1c1);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}

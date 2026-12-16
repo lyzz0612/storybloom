@@ -40,18 +40,19 @@ import {
 } from "@/lib/book-layout";
 import {
   buildBookLayoutSnapshot,
+  getBookPageElementDefaults,
   resolveBookLayoutPresetId,
   resolveStylePresetId,
 } from "@/lib/book-style-presets";
 import { DEFAULT_STYLE_PRESET_ID } from "@/lib/illustration-style-spines";
-import { withResolvedFontStack } from "@/lib/fonts/font-registry";
+import { withResolvedFontStack, withResolvedPageFonts } from "@/lib/fonts/font-registry";
 import { isValidCharacterReference } from "@/lib/draft-characters";
 
 /** Fills every `fontStack` a published snapshot needs, leaving frozen ones alone. */
 function freezeFontStacks(layout: BookLayoutSnapshot): BookLayoutSnapshot {
   return {
     ...withResolvedFontStack(layout),
-    ...(layout.cover ? { cover: withResolvedFontStack(layout.cover) } : {}),
+    ...(layout.cover ? { cover: withResolvedPageFonts(layout.cover) } : {}),
     ...(layout.back ? { back: withResolvedFontStack(layout.back) } : {}),
   };
 }
@@ -426,10 +427,11 @@ export async function publishBook(
   // The cover and back cover freeze their own resolved style so a later admin
   // edit cannot change a published book.
   const baseLayout = buildBookLayoutSnapshot(input.theme);
+  const elementDefaults = getBookPageElementDefaults();
   const layoutStyle: BookLayoutSnapshot = freezeFontStacks({
     ...baseLayout,
-    cover: resolveBookPageSnapshot(baseLayout, input.coverStyle),
-    back: resolveBookPageSnapshot(baseLayout, input.backStyle),
+    cover: resolveBookPageSnapshot(baseLayout, input.coverStyle, elementDefaults.cover),
+    back: resolveBookPageSnapshot(baseLayout, input.backStyle, elementDefaults.back),
   });
 
   const existing = rawInput.bookId ? selectRowById(userId, rawInput.bookId) : undefined;

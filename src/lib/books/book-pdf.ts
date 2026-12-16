@@ -14,8 +14,10 @@ import {
   BOOK_FONT_STACKS,
   BOOK_LAYOUT,
   DEFAULT_BOOK_FONT_SIZES,
+  bookPageElements,
   bookPageSnapshot,
   sequenceBookPages,
+  type BookElementStyle,
   type BookLayoutSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
@@ -313,14 +315,54 @@ async function composeInnerPage(
 
 /** Cover / back-cover label text and pixel font sizes derived from a snapshot. */
 export function bookPdfLabelLayout(layout: BookLayoutSnapshot) {
-  const brandSize = Math.round(PT_TO_PX * layout.sizes.brand);
-  const noteSize = Math.round(PT_TO_PX * Math.max(6, layout.sizes.brand * 0.9));
+  const elements = bookPageElements(bookPageSnapshot(layout, "back"));
   return {
-    text: layout.label.text.trim(),
-    note: layout.label.note.trim(),
-    brandSize,
-    noteSize,
+    text: (elements.backLabel.text ?? layout.label.text).trim(),
+    note: (elements.backNote.text ?? layout.label.note).trim(),
+    brandSize: Math.round(PT_TO_PX * elements.backLabel.size),
+    noteSize: Math.round(PT_TO_PX * elements.backNote.size),
   };
+}
+
+/** Resolves the SVG family of one element; the PDF falls back per element. */
+type ElementFontResolver = (element: BookElementStyle) => string;
+
+function defaultElementFont(element: BookElementStyle) {
+  return element.fontStack ?? BOOK_FONT_STACKS[element.font];
+}
+
+/**
+ * Draws one text element at its percentage anchor. `x`/`y` are the same numbers
+ * the browser uses in bookElementCss, so a slider moves the text identically in
+ * the canvas, the reader and the exported PDF.
+ */
+function elementSvg(element: BookElementStyle, fallbackText: string, fontFamily: string) {
+  const value = (element.text ?? fallbackText).trim();
+  if (!value) return "";
+  const centerX = (element.x / 100) * PAGE_W;
+  const centerY = (element.y / 100) * PAGE_H;
+  const maxWidth = element.align === "center"
+    ? PAGE_W - MARGIN * 2
+    : Math.max(120, PAGE_W - MARGIN - centerX);
+  const fitted = fitBookText(value, {
+    maxWidth,
+    maxHeight: Math.round(PT_TO_PX * element.size * element.lineHeight * 8),
+    maxSize: Math.round(PT_TO_PX * element.size),
+    minSize: 6,
+    lineHeightRatio: element.lineHeight,
+  });
+  const blockHeight = fitted.lines.length * fitted.lineHeight;
+  const top = centerY - blockHeight / 2;
+  return textBlockSvg(fitted, {
+    // The browser centres the text in its line box; match that baseline.
+    y: top + fitted.size * (element.lineHeight / 2 + 0.35),
+    x: centerX,
+    fill: element.color,
+    anchor: element.align === "center" ? "middle" : "start",
+    weight: element.weight,
+    letterSpacing: element.tracking ? element.tracking * fitted.size : undefined,
+    fontFamily,
+  });
 }
 
 export async function composeCover(
@@ -328,8 +370,9 @@ export async function composeCover(
   page: PublishedBookPage | undefined,
   image: Buffer | null,
   layout: BookLayoutSnapshot,
-  fontFamily = BOOK_FONT_STACKS[layout.font],
+  elementFont: ElementFontResolver = defaultElementFont,
 ) {
+  const elements = bookPageElements(layout);
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -338,40 +381,6 @@ export async function composeCover(
       top: PAGE_ART.top,
     });
   }
-  const titleText = page?.text.trim() || book.title;
-  const title = fitBookText(titleText, {
-    maxWidth: PAGE_W - MARGIN * 2,
-    maxHeight: Math.round(PT_TO_PX * layout.sizes.coverTitle * 1.35 * 2),
-    maxSize: Math.round(PT_TO_PX * layout.sizes.coverTitle),
-  });
-  const titleBlockHeight = title.lines.length * title.lineHeight;
-  const titleTop = PAGE_H - MARGIN - 220 - titleBlockHeight;
-  const titleFirstBaseline = titleTop + title.size * 0.9;
-
-  const summary = book.summary.trim();
-  const summarySvg = summary
-    ? (() => {
-        const fitted = fitBookText(summary, {
-          maxWidth: PAGE_W - MARGIN * 2,
-          maxHeight: Math.round(PT_TO_PX * layout.sizes.coverSummary * 1.5 * 2),
-          maxSize: Math.round(PT_TO_PX * layout.sizes.coverSummary),
-          lineHeightRatio: 1.5,
-        });
-        const first = titleTop + titleBlockHeight + fitted.lineHeight + 12;
-        return textBlockSvg(fitted, {
-          x: PAGE_W / 2,
-          y: first + fitted.size * 0.35,
-          fill: "#f3e6d2",
-          anchor: "middle",
-          fontFamily,
-        });
-      })()
-    : "";
-
-  const label = bookPdfLabelLayout(layout);
-  const labelSvg = label.text
-    ? `<text x="${PAGE_W / 2}" y="${PAGE_H - MARGIN - 24}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${label.brandSize}" fill="#f3e6d2" opacity="0.65" letter-spacing="8">${escapeXml(label.text)}</text>`
-    : "";
   const overlay = `
     <defs>
       <linearGradient id="cover-fade" x1="0" y1="0" x2="0" y2="1">
@@ -380,16 +389,9 @@ export async function composeCover(
       </linearGradient>
     </defs>
     <rect width="${PAGE_W}" height="${PAGE_H}" fill="url(#cover-fade)"/>
-    ${textBlockSvg(title, {
-      x: PAGE_W / 2,
-      y: titleFirstBaseline,
-      fill: "#fff6e6",
-      anchor: "middle",
-      weight: 600,
-      fontFamily,
-    })}
-    ${summarySvg}
-    ${labelSvg}
+    ${elementSvg(elements.coverTitle, page?.text.trim() || book.title, elementFont(elements.coverTitle))}
+    ${elementSvg(elements.coverSummary, book.summary, elementFont(elements.coverSummary))}
+    ${elementSvg(elements.coverLabel, layout.label.text, elementFont(elements.coverLabel))}
   `;
   layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
   return renderPage("#101826", layers);
@@ -400,8 +402,9 @@ export async function composeBackPage(
   page: PublishedBookPage | undefined,
   image: Buffer | null,
   theme: BookLayoutSnapshot,
-  fontFamily = BOOK_FONT_STACKS[theme.font],
+  elementFont: ElementFontResolver = defaultElementFont,
 ) {
+  const elements = bookPageElements(theme);
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -411,26 +414,6 @@ export async function composeBackPage(
     });
   }
   const ruleY = PAGE_H - MARGIN - 214;
-  const bodyText = page?.text.trim() || "";
-  const body = bodyText
-    ? (() => {
-        const fitted = fitBookText(bodyText, {
-          maxWidth: PAGE_W - MARGIN * 2,
-          maxHeight: Math.round(PT_TO_PX * theme.sizes.backText * 1.6 * 3),
-          maxSize: Math.round(PT_TO_PX * theme.sizes.backText),
-          lineHeightRatio: 1.6,
-        });
-        const blockH = fitted.lines.length * fitted.lineHeight;
-        const firstBaseline = ruleY - 40 - blockH + fitted.size * 0.7;
-        return textBlockSvg(fitted, {
-          x: PAGE_W / 2,
-          y: firstBaseline,
-          fill: theme.ink,
-          anchor: "middle",
-          fontFamily,
-        });
-      })()
-    : "";
 
   // The art is full-bleed on the back cover too, so the paper fades in towards
   // the bottom to keep the copy and the ISBN area readable.
@@ -468,19 +451,12 @@ export async function composeBackPage(
     `;
   }
 
-  const label = bookPdfLabelLayout(theme);
-  const brandSvg = label.text
-    ? `<text x="${MARGIN}" y="${ruleY + 110}" font-family="${escapeXml(fontFamily)}" font-size="${label.brandSize}" fill="${theme.accent}" letter-spacing="4">${escapeXml(label.text)}</text>`
-    : "";
-  const noteSvg = label.note
-    ? `<text x="${MARGIN}" y="${ruleY + 152}" font-family="${escapeXml(fontFamily)}" font-size="${label.noteSize}" fill="${theme.accent}" opacity="0.8">${escapeXml(label.note)}</text>`
-    : "";
   const overlay = `
     ${shade}
-    ${body}
+    ${elementSvg(elements.backText, page?.text.trim() || "", elementFont(elements.backText))}
     <line x1="${MARGIN}" y1="${ruleY}" x2="${PAGE_W - MARGIN}" y2="${ruleY}" stroke="${theme.accent}" stroke-opacity="0.4" stroke-width="2"/>
-    ${brandSvg}
-    ${noteSvg}
+    ${elementSvg(elements.backLabel, theme.label.text, elementFont(elements.backLabel))}
+    ${elementSvg(elements.backNote, theme.label.note, elementFont(elements.backNote))}
     ${isbnSvg}
   `;
   layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
@@ -510,6 +486,20 @@ export async function buildBookPdf(userId: string, bookId: string) {
     if (selection.fellBack && selection.warning) fontWarnings.add(selection.warning);
     return selection.family;
   };
+  // Each element may carry its own face, so the fallback is resolved per element.
+  const fontForElement = (element: BookElementStyle) => {
+    const selection = resolvePdfFontSelection({
+      paper: theme.paper,
+      ink: theme.ink,
+      accent: theme.accent,
+      font: element.font,
+      ...(element.fontId ? { fontId: element.fontId } : {}),
+      ...(element.fontStack ? { fontStack: element.fontStack } : {}),
+      sizes: theme.sizes,
+    });
+    if (selection.fellBack && selection.warning) fontWarnings.add(selection.warning);
+    return selection.family;
+  };
   const pdf = await PDFDocument.create();
   pdf.setTitle(book.title);
   pdf.setAuthor(book.layoutStyle.label.text.trim() || "StoryBloom");
@@ -526,10 +516,10 @@ export async function buildBookPdf(userId: string, bookId: string) {
       const image = await readPageImage(userId, bookId, entry.page);
       if (entry.page.kind === "cover") {
         const snapshot = bookPageSnapshot(theme, "cover");
-        jpg = await composeCover(book, entry.page, image, snapshot, fontFor(snapshot));
+        jpg = await composeCover(book, entry.page, image, snapshot, fontForElement);
       } else if (entry.page.kind === "back") {
         const snapshot = bookPageSnapshot(theme, "back");
-        jpg = await composeBackPage(book, entry.page, image, snapshot, fontFor(snapshot));
+        jpg = await composeBackPage(book, entry.page, image, snapshot, fontForElement);
       } else {
         jpg = await composeInnerPage(entry.page, image, theme, fontFor(theme));
       }

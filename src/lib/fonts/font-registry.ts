@@ -2,7 +2,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
-import { BOOK_FONT_STACKS, type BookStyleTokens, type BookThemeFont } from "@/lib/book-layout";
+import { BOOK_FONT_STACKS, type BookPageElementId, type BookPageSnapshot, type BookStyleTokens, type BookThemeFont } from "@/lib/book-layout";
 import {
   BOOK_BUILTIN_FONTS,
   bookFontStack,
@@ -129,6 +129,22 @@ export function bookFontStackForId(fontId: string | null | undefined, kind: Book
 export function withResolvedFontStack<T extends BookStyleTokens>(tokens: T): T {
   if (!tokens.fontId) return tokens;
   return { ...tokens, fontStack: bookFontStackForId(tokens.fontId, tokens.font) };
+}
+
+/**
+ * Resolves the page stack and every element stack, because each cover/back
+ * element can pick its own registry font. Frozen into the published snapshot.
+ */
+export function withResolvedPageFonts<T extends BookPageSnapshot>(page: T): T {
+  const resolved = withResolvedFontStack(page);
+  if (!resolved.elements) return resolved;
+  const elements = { ...resolved.elements };
+  for (const id of Object.keys(elements) as BookPageElementId[]) {
+    const element = elements[id];
+    if (!element.fontId) continue;
+    elements[id] = { ...element, fontStack: bookFontStackForId(element.fontId, element.font) };
+  }
+  return { ...resolved, elements };
 }
 
 /** Bytes for the web route; null when the font is gone or disabled. */

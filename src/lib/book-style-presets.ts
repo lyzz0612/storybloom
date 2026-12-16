@@ -3,20 +3,31 @@ import "server-only";
 import { createWorkspaceId } from "@/lib/content-id";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import {
+  BOOK_ELEMENT_POSITION_MAX,
+  BOOK_ELEMENT_POSITION_MIN,
+  BOOK_ELEMENT_TEXT_LIMITS,
   BOOK_FONT_SIZE_LIMITS,
   BOOK_LAYOUT_PRESET_SEEDS,
   DEFAULT_BOOK_FONT_SIZES,
   DEFAULT_BOOK_LABEL,
   DEFAULT_BOOK_THEME_ID,
+  bookElementSizeLimits,
   bookStyleTokens,
   isBookFontId,
+  isBookPageElementId,
   isBookThemeFont,
   isValidBookColor,
+  normalizeBookElementOverrides,
   normalizeBookFontSizes,
+  normalizeBookPageElementDefaults,
+  resolveBookPageSnapshot,
+  type BookElementOverrides,
   type BookFontSizes,
   type BookLabel,
   type BookLayoutPreset,
   type BookLayoutSnapshot,
+  type BookPageElementDefaults,
+  type BookPageSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
 import { bookFontStackForId, listBookFontOptions, resolveBookFont } from "@/lib/fonts/font-registry";
@@ -28,6 +39,8 @@ import {
 
 const LABEL_TEXT_KEY = "BOOK_LABEL_TEXT";
 const LABEL_NOTE_KEY = "BOOK_LABEL_NOTE";
+/** Admin defaults for the six independently styled cover/back elements. */
+const PAGE_ELEMENTS_KEY = "BOOK_PAGE_ELEMENTS";
 const MAX_NAME_LENGTH = 40;
 const MAX_PROMPT_LENGTH = 10_000;
 const MAX_LABEL_LENGTH = 40;
@@ -225,7 +238,97 @@ export function saveBookLabel(input: { text?: unknown; note?: unknown }): BookLa
 /** The concrete layout tokens plus current label, used when publishing a book. */
 export function buildBookLayoutSnapshot(themeId: unknown): BookLayoutSnapshot {
   const preset = resolveBookLayoutPreset(themeId);
-  return { ...bookStyleTokens(preset), label: getBookLabel() };
+  const tokens = bookStyleTokens(preset);
+  const label = getBookLabel();
+  const defaults = getBookPageElementDefaults();
+  const base: BookPageSnapshot = { ...tokens, label };
+  return {
+    ...tokens,
+    label,
+    // Each page freezes the admin defaults for its own elements; the draft then
+    // layers its overrides on top when publishing.
+    cover: resolveBookPageSnapshot(base, undefined, defaults.cover),
+    back: resolveBookPageSnapshot(base, undefined, defaults.back),
+  };
+}
+
+/** Admin defaults for the cover/back elements; every draft falls back to these. */
+export function getBookPageElementDefaults(): BookPageElementDefaults {
+  const db = database();
+  if (!db) return { cover: {}, back: {} };
+  const row = db
+    .prepare("SELECT value FROM app_settings WHERE key = ?")
+    .get(PAGE_ELEMENTS_KEY) as { value: string } | undefined;
+  if (!row) return { cover: {}, back: {} };
+  try {
+    return normalizeBookPageElementDefaults(JSON.parse(row.value));
+  } catch {
+    return { cover: {}, back: {} };
+  }
+}
+
+function elementLabel(kind: "cover" | "back") {
+  return kind === "cover" ? "封面" : "封底";
+}
+
+/** Strict validation so a bad slider value never reaches the database. */
+function validateElementOverrides(kind: "cover" | "back", value: unknown): BookElementOverrides {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new StylePresetError(`${elementLabel(kind)}文字样式无效。`);
+  }
+  for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!isBookPageElementId(id)) throw new StylePresetError(`${elementLabel(kind)}文字样式包含未知元素。`);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new StylePresetError(`${elementLabel(kind)}文字样式无效。`);
+    }
+    const item = raw as Record<string, unknown>;
+    if (item.text !== undefined &&
+      (typeof item.text !== "string" || item.text.length > BOOK_ELEMENT_TEXT_LIMITS[id])) {
+      throw new StylePresetError(`${elementLabel(kind)}文字不能超过 ${BOOK_ELEMENT_TEXT_LIMITS[id]} 字。`);
+    }
+    const limits = bookElementSizeLimits(id);
+    if (item.size !== undefined &&
+      (typeof item.size !== "number" || !Number.isFinite(item.size) ||
+        item.size < limits.min || item.size > limits.max)) {
+      throw new StylePresetError(`${elementLabel(kind)}字号无效（允许 ${limits.min}-${limits.max}pt）。`);
+    }
+    if (item.color !== undefined && !isValidBookColor(item.color)) {
+      throw new StylePresetError(`${elementLabel(kind)}颜色必须是 #rgb 或 #rrggbb。`);
+    }
+    for (const position of ["x", "y"] as const) {
+      if (item[position] !== undefined &&
+        (typeof item[position] !== "number" || !Number.isFinite(item[position]) ||
+          item[position] < BOOK_ELEMENT_POSITION_MIN || item[position] > BOOK_ELEMENT_POSITION_MAX)) {
+        throw new StylePresetError(`${elementLabel(kind)}位置必须是 ${BOOK_ELEMENT_POSITION_MIN}-${BOOK_ELEMENT_POSITION_MAX} 的百分比。`);
+      }
+    }
+    if (item.font !== undefined && !isBookThemeFont(item.font)) {
+      throw new StylePresetError(`${elementLabel(kind)}字体无效。`);
+    }
+    if (item.fontId !== undefined && item.fontId !== "" && !isBookFontId(item.fontId)) {
+      throw new StylePresetError(`${elementLabel(kind)}字体标识无效。`);
+    }
+  }
+  return normalizeBookElementOverrides(value) ?? {};
+}
+
+export function saveBookPageElementDefaults(input: unknown): BookPageElementDefaults {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new StylePresetError("文字样式无效。");
+  }
+  const raw = input as Record<string, unknown>;
+  const current = getBookPageElementDefaults();
+  const next: BookPageElementDefaults = {
+    cover: raw.cover === undefined ? current.cover : validateElementOverrides("cover", raw.cover),
+    back: raw.back === undefined ? current.back : validateElementOverrides("back", raw.back),
+  };
+  const db = database();
+  if (!db) throw new StylePresetError("数据库不可用。");
+  db.prepare(
+    `INSERT INTO app_settings (key, value, is_secret, updated_at) VALUES (?, ?, 0, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, is_secret = 0, updated_at = excluded.updated_at`,
+  ).run(PAGE_ELEMENTS_KEY, JSON.stringify(next), nowIso());
+  return next;
 }
 
 export function listBookStyleOptions() {

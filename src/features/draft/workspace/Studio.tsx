@@ -8,13 +8,13 @@ import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phos
 import { ContentError, bookStyles, contentRequest, drafts } from "@/lib/client-content";
 import type { BookStyleOptions } from "@/lib/client-content";
 import {
-  BOOK_FONT_STACKS,
   resolveBookPageSnapshot,
   type BookLabel,
+  type BookPageElementDefaults,
   type BookPageSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
-import { BOOK_FONT_PREVIEW_TEXT, bookFontStackFromOptions } from "@/lib/fonts/font-catalog";
+import { BOOK_FONT_PREVIEW_TEXT, resolvePageFontStacks } from "@/lib/fonts/font-catalog";
 import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type StoryDraftView, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
@@ -70,6 +70,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const persisted = useRef<StoryDraft>(initial);
   const [layoutStyle, setLayoutStyle] = useState<BookStyleTokens>(initial.layoutStyle);
   const [label, setLabel] = useState<BookLabel>(initial.label);
+  const [elementDefaults, setElementDefaults] = useState<BookPageElementDefaults>(initial.pageElements);
   const [styleOptions, setStyleOptions] = useState<BookStyleOptions>();
   const [pageId, setPageId] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -108,21 +109,25 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const page = view(source);
   const basePageStyle: BookPageSnapshot = { ...layoutStyle, label };
   // The server resolves saved stacks; for an unsaved font pick resolve it from
-  // the registry so the canvas switches the moment the dropdown changes.
+  // the registry so the canvas switches the moment the dropdown changes. The
+  // same applies per element: a slider or font change must be visible at once.
   const withFontStack = (snapshot: BookPageSnapshot): BookPageSnapshot =>
-    snapshot.fontId && !snapshot.fontStack
-      ? {
-          ...snapshot,
-          fontStack: bookFontStackFromOptions(
-            snapshot.fontId,
-            styleOptions?.fonts ?? [],
-            BOOK_FONT_STACKS[snapshot.font],
-          ),
-        }
-      : snapshot;
+    resolvePageFontStacks(snapshot, styleOptions?.fonts ?? []);
   const pageStyle = page.kind === "inner"
     ? withFontStack(basePageStyle)
-    : withFontStack(resolveBookPageSnapshot(basePageStyle, page.kind === "cover" ? draft.coverStyle : draft.backStyle));
+    : withFontStack(resolveBookPageSnapshot(
+      basePageStyle,
+      page.kind === "cover" ? draft.coverStyle : draft.backStyle,
+      page.kind === "cover" ? elementDefaults.cover : elementDefaults.back,
+    ));
+  // The editor's placeholders and colour swatches must show the value a blank
+  // field would fall back to: page-level draft overrides + admin element
+  // defaults, but not this draft's element overrides.
+  const pageBaseStyle = page.kind === "inner" ? pageStyle : withFontStack(resolveBookPageSnapshot(
+    basePageStyle,
+    { ...(page.kind === "cover" ? draft.coverStyle : draft.backStyle), elements: undefined },
+    page.kind === "cover" ? elementDefaults.cover : elementDefaults.back,
+  ));
   const unfinished = unfinishedPages(shown);
   const [queue] = useState(() => new SaveQueue(async value => {
     const changes = textChanges(persisted.current, value);
@@ -295,6 +300,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       const next = await drafts.update(draft.id, typeof action === "number" ? { restore: action } : { snapshot: true });
       persisted.current = latest.current = next;
       setDraft(next); setLayoutStyle(next.layoutStyle); setLabel(next.label);
+      setElementDefaults(next.pageElements);
       setHistoryOpen(false); setSaving(false); setSaveError("");
       if (action === "publish") setBookId((await drafts.publish(draft.id)).id);
     } catch (cause) { setError(message(cause)); }
@@ -309,7 +315,13 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     .filter(character => !character.familyCharacterId && !character.referenceImage)
     .map(character => character.name);
   return <main className={styles.studio}>
-    {[...new Set([layoutStyle.fontId, draft.coverStyle?.fontId, draft.backStyle?.fontId])]
+    {[...new Set([
+      layoutStyle.fontId,
+      draft.coverStyle?.fontId,
+      draft.backStyle?.fontId,
+      ...Object.values(draft.coverStyle?.elements ?? {}).map(element => element?.fontId),
+      ...Object.values(draft.backStyle?.elements ?? {}).map(element => element?.fontId),
+    ])]
       .filter((fontId): fontId is string => Boolean(fontId))
       .map((fontId) => (
         <BookFontFace key={fontId} fontId={fontId}
@@ -349,6 +361,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
                 <PageFrame
                   variant={page.kind}
                   tokens={pageStyle}
+                  elements={pageStyle.elements}
                   label={pageStyle.label}
                   title={page.kind === "cover" ? (page.text.trim() || draft.title) : undefined}
                   summary={draft.summary}
@@ -368,10 +381,20 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
               {unfinished.length > 0 && <small>插画尚未完成：{unfinished.join("、")}</small>}
               <Button disabled={!!unfinished.length} busy={busy} onClick={() => void commit("publish")}>发布绘本</Button>
             </div> : <div className={styles.properties}>
-              {page.kind === "cover" && <PageStyle kind="cover" globalTokens={layoutStyle} globalLabel={label}
+              {page.kind === "cover" && <PageStyle kind="cover" resolved={pageBaseStyle}
+                natural={{
+                  coverTitle: page.text.trim() || draft.title,
+                  coverSummary: draft.summary,
+                  coverLabel: label.text,
+                }}
                 fonts={styleOptions?.fonts ?? []} value={draft.coverStyle} disabled={busy}
                 onChange={next => change({ ...latest.current, coverStyle: next })} />}
-              {page.kind === "back" && <PageStyle kind="back" globalTokens={layoutStyle} globalLabel={label}
+              {page.kind === "back" && <PageStyle kind="back" resolved={pageBaseStyle}
+                natural={{
+                  backText: page.text,
+                  backLabel: label.text,
+                  backNote: label.note,
+                }}
                 fonts={styleOptions?.fonts ?? []} value={draft.backStyle} disabled={busy}
                 onChange={next => change({ ...latest.current, backStyle: next })} />}
               {page.kind === "cover" && <Field label="封面简介" hint="显示在封面的故事简介，最多 200 字">

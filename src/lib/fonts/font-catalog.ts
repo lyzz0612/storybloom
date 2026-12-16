@@ -1,4 +1,4 @@
-import { BOOK_FONT_STACKS, type BookThemeFont } from "@/lib/book-layout";
+import { BOOK_FONT_STACKS, type BookPageElementId, type BookPageSnapshot, type BookThemeFont } from "@/lib/book-layout";
 
 /**
  * Shared font catalogue used by the admin console, the draft cover editor and
@@ -245,6 +245,33 @@ export function bookFontStackFromOptions(
 ) {
   if (!fontId) return fallback;
   return fonts.find((font) => font.id === fontId)?.stack ?? fallback;
+}
+
+/**
+ * Fills the page stack and every element stack from the picker's registry, so
+ * a font picked in the editor previews immediately without saving first.
+ */
+export function resolvePageFontStacks<T extends BookPageSnapshot>(
+  page: T,
+  fonts: ReadonlyArray<{ id: string; stack: string }>,
+): T {
+  const next: T = page.fontId && !page.fontStack
+    ? { ...page, fontStack: bookFontStackFromOptions(page.fontId, fonts, BOOK_FONT_STACKS[page.font]) }
+    : { ...page };
+  if (!next.elements) return next;
+  let changed = false;
+  const elements = { ...next.elements };
+  for (const id of Object.keys(elements) as BookPageElementId[]) {
+    const element = elements[id];
+    if (!element.fontId || element.fontStack) continue;
+    elements[id] = {
+      ...element,
+      fontStack: bookFontStackFromOptions(element.fontId, fonts, BOOK_FONT_STACKS[element.font]),
+    };
+    changed = true;
+  }
+  if (changed) next.elements = elements;
+  return next;
 }
 
 export function formatFontSize(bytes: number) {

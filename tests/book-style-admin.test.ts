@@ -165,6 +165,32 @@ describe("admin style preset routes", () => {
     }));
     expect(invalid.status).toBe(400);
   });
+
+  it("saves the per-element cover/back defaults with validation", async () => {
+    const saved = await labelPut(adminRequest("http://127.0.0.1/api/admin/book-label", {
+      method: "PUT",
+      body: JSON.stringify({
+        elements: {
+          cover: { coverTitle: { x: 30, y: 25, color: "#abcdef", size: 40 } },
+          back: { backNote: { size: 12, text: "封底悄悄话" } },
+        },
+      }),
+    }));
+    expect(saved.status).toBe(200);
+    const savedBody = await saved.json();
+    expect(savedBody.elements.cover.coverTitle).toMatchObject({ x: 30, y: 25, color: "#abcdef" });
+    expect(savedBody.elements.back.backNote).toMatchObject({ size: 12, text: "封底悄悄话" });
+
+    const reread = await labelGet(adminRequest("http://127.0.0.1/api/admin/book-label"));
+    expect((await reread.json()).elements.cover.coverTitle.x).toBe(30);
+
+    const outOfRange = await labelPut(adminRequest("http://127.0.0.1/api/admin/book-label", {
+      method: "PUT", body: JSON.stringify({ elements: { cover: { coverTitle: { x: 120 } } } }),
+    }));
+    expect(outOfRange.status).toBe(400);
+    expect((await (await labelGet(adminRequest("http://127.0.0.1/api/admin/book-label"))).json())
+      .elements.cover.coverTitle.x).toBe(30);
+  });
 });
 
 describe("public book style options", () => {

@@ -3,15 +3,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowClockwise, Plus, UploadSimple, X } from "@phosphor-icons/react";
 import { notifyBookFontsChanged } from "@/components/book/BookFontFaces";
+import PageElementEditor from "@/components/book/PageElementEditor";
 import PageFrame from "@/components/book/PageFrame";
 import {
   BOOK_FONT_SIZE_LIMITS,
   BOOK_LAYOUT_PRESET_SEEDS,
   DEFAULT_BOOK_FONT_SIZES,
   DEFAULT_BOOK_LABEL,
+  bookStyleTokens,
+  resolveBookPageSnapshot,
   type BookFontSizes,
   type BookLabel,
   type BookLayoutPreset,
+  type BookPageElementDefaults,
+  type BookPageSnapshot,
   type BookStyleTokens,
   type BookThemeFont,
 } from "@/lib/book-layout";
@@ -22,6 +27,7 @@ import {
   BOOK_FONT_USAGE_LABELS,
   formatCjkCoverage,
   formatFontSize,
+  resolvePageFontStacks,
   type BookFontEntry,
   type BookFontOption,
   type FontAuditRecord,
@@ -126,6 +132,10 @@ export default function AdminStyles() {
   const [layoutPresets, setLayoutPresets] = useState<BookLayoutPreset[]>([]);
   const [label, setLabel] = useState<BookLabel>(DEFAULT_BOOK_LABEL);
   const [labelDraft, setLabelDraft] = useState<BookLabel>(DEFAULT_BOOK_LABEL);
+  // Per-element defaults: the same structure the draft editor uses, so a draft
+  // that overrides nothing falls back to exactly these values.
+  const [elements, setElements] = useState<BookPageElementDefaults>({ cover: {}, back: {} });
+  const [elementsDraft, setElementsDraft] = useState<BookPageElementDefaults>({ cover: {}, back: {} });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -144,7 +154,7 @@ export default function AdminStyles() {
     Promise.all([
       adminApi<{ presets: StylePreset[] }>("/api/admin/style-presets", { cache: "no-store" }),
       adminApi<{ presets: BookLayoutPreset[] }>("/api/admin/layout-presets", { cache: "no-store" }),
-      adminApi<{ label: BookLabel }>("/api/admin/book-label", { cache: "no-store" }),
+      adminApi<{ label: BookLabel; elements: BookPageElementDefaults }>("/api/admin/book-label", { cache: "no-store" }),
       adminApi<FontPayload>("/api/admin/fonts", { cache: "no-store" }),
     ]).then(([styleData, layoutData, labelData, fontData]) => {
       if (!active) return;
@@ -152,6 +162,8 @@ export default function AdminStyles() {
       setLayoutPresets(layoutData.presets);
       setLabel(labelData.label);
       setLabelDraft(labelData.label);
+      setElements(labelData.elements);
+      setElementsDraft(labelData.elements);
       setFonts(fontData.fonts);
       setFontAudit(fontData.audit);
       setFontExport(fontData.export);
@@ -317,13 +329,15 @@ export default function AdminStyles() {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await adminApi<{ label: BookLabel }>("/api/admin/book-label", {
-        method: "PUT",
-        body: JSON.stringify(labelDraft),
-      });
+      const result = await adminApi<{ label: BookLabel; elements: BookPageElementDefaults }>(
+        "/api/admin/book-label",
+        { method: "PUT", body: JSON.stringify({ ...labelDraft, elements: elementsDraft }) },
+      );
       setLabel(result.label);
       setLabelDraft(result.label);
-      setNotice("标签已保存，新发布的绘本会使用新标签。");
+      setElements(result.elements);
+      setElementsDraft(result.elements);
+      setNotice("标签与封面文字样式已保存，草稿未覆盖的部分会立即使用新值。");
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -331,7 +345,29 @@ export default function AdminStyles() {
     }
   }
 
-  const labelDirty = labelDraft.text !== label.text || labelDraft.note !== label.note;
+  /** Key-order independent comparison so a reload does not look dirty. */
+  function signature(value: unknown) {
+    return JSON.stringify(value, (_key, item: unknown) => (
+      item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+        : item
+    ));
+  }
+
+  const labelDirty = labelDraft.text !== label.text || labelDraft.note !== label.note
+    || signature(elementsDraft) !== signature(elements);
+
+  // Live preview: the default layout preset is the page these defaults apply to.
+  const previewTokens = bookStyleTokens(
+    layoutPresets.find((preset) => preset.isDefault) ?? layoutPresets[0] ?? BOOK_LAYOUT_PRESET_SEEDS[0],
+  );
+  const previewBase: BookPageSnapshot = { ...previewTokens, label: labelDraft };
+  const coverPreview = resolvePageFontStacks(
+    resolveBookPageSnapshot(previewBase, undefined, elementsDraft.cover), fontOptions,
+  );
+  const backPreview = resolvePageFontStacks(
+    resolveBookPageSnapshot(previewBase, undefined, elementsDraft.back), fontOptions,
+  );
 
   async function uploadFont(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -576,9 +612,12 @@ export default function AdminStyles() {
         </ul>
       </details>}
     </> : <>
-      <p className={shared.muted}>主标签印在封面与封底，也用作视频水印和 PDF 作者；副标签只印在封底。留空即不渲染对应文字。已发布绘本使用发布时的标签，不受这里的修改影响。</p>
+      <p className={shared.muted}>
+        封面与封底分开配置：先选择文字元素，再设置文字内容、字号、字体、颜色与上下左右位置，改动会立即反映在预览里。
+        草稿没有单独覆盖的参数沿用这里的默认值；已发布绘本使用发布时的快照，不受影响。
+      </p>
       <div className={styles.labelPane}>
-        <label className={styles.field}>封面主标签
+        <label className={styles.field}>封面主标签（同时用于视频水印与 PDF 作者）
           <input maxLength={40} value={labelDraft.text} disabled={busy}
             onChange={(event) => setLabelDraft({ ...labelDraft, text: event.target.value })} />
         </label>
@@ -586,12 +625,34 @@ export default function AdminStyles() {
           <input maxLength={40} value={labelDraft.note} disabled={busy}
             onChange={(event) => setLabelDraft({ ...labelDraft, note: event.target.value })} />
         </label>
-        <div className={styles.drawerActions}>
-          <button className={shared.button} type="button" disabled={busy || !labelDirty}
-            onClick={() => void saveLabel()}>{busy ? "正在保存…" : "保存标签"}</button>
-          <button className={shared.ghost} type="button" disabled={busy || !labelDirty}
-            onClick={() => setLabelDraft(label)}>放弃修改</button>
-        </div>
+      </div>
+      <div className={styles.elementBlocks}>
+        <section className={styles.elementBlock}>
+          <h3>封面文字</h3>
+          <PageElementEditor kind="cover" base={previewBase} fonts={fontOptions}
+            natural={{ coverTitle: "封面标题", coverSummary: "故事简介", coverLabel: labelDraft.text }}
+            value={elementsDraft.cover} disabled={busy}
+            onChange={(cover) => setElementsDraft((current) => ({ ...current, cover: cover ?? {} }))} />
+        </section>
+        <section className={styles.elementBlock}>
+          <h3>封底文字</h3>
+          <PageElementEditor kind="back" base={previewBase} fonts={fontOptions}
+            natural={{ backText: "封底正文", backLabel: labelDraft.text, backNote: labelDraft.note }}
+            value={elementsDraft.back} disabled={busy}
+            onChange={(back) => setElementsDraft((current) => ({ ...current, back: back ?? {} }))} />
+        </section>
+      </div>
+      <div className={styles.previewGrid} aria-label="封面与封底预览">
+        <PageFrame variant="cover" tokens={coverPreview} elements={coverPreview.elements}
+          label={labelDraft} title="封面标题" summary="一段故事简介" />
+        <PageFrame variant="back" tokens={backPreview} elements={backPreview.elements}
+          label={labelDraft} text="故事在这里安静地收尾。" />
+      </div>
+      <div className={styles.drawerActions}>
+        <button className={shared.button} type="button" disabled={busy || !labelDirty}
+          onClick={() => void saveLabel()}>{busy ? "正在保存…" : "保存标签与文字样式"}</button>
+        <button className={shared.ghost} type="button" disabled={busy || !labelDirty}
+          onClick={() => { setLabelDraft(label); setElementsDraft(elements); }}>放弃修改</button>
       </div>
     </>}
 

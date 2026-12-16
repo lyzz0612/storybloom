@@ -94,42 +94,18 @@
   background: linear-gradient(to bottom, rgb(7 12 22 / 0) 45%, rgb(7 12 22 / 72%) 100%);
 }
 
-.coverCaption {
+/* One absolutely placed text element. Left/top come from bookElementCss and are
+   percentages of the page, the same numbers the PDF export draws with. */
+.pageText {
   position: absolute;
-  left: 6.7568cqw;
-  right: 6.7568cqw;
-  bottom: 6.7568cqw;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.5cqw;
-  text-align: center;
-}
-
-.coverCaption h2 {
   margin: 0;
-  font-size: var(--page-size-cover-title);
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #fff6e6;
+  z-index: 1;
 }
 
-.coverCaption p {
-  margin: 0;
-  font-size: var(--page-size-cover-summary);
-  line-height: 1.5;
-  color: #f3e6d2;
+.back {
+  padding: 0;
+  background: var(--page-paper);
 }
-
-.brand {
-  font-size: var(--page-size-brand);
-  letter-spacing: 0.5em;
-  color: #f3e6d2;
-  opacity: 0.65;
-}
-
-.back { padding: 6.7568cqw; }
 
 .backArt {
   background: color-mix(in srgb, var(--page-ink) 7%, var(--page-paper));
@@ -147,47 +123,19 @@
   );
 }
 
-.backInner {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.backText {
-  margin: auto 0 0;
-  max-width: 88%;
-  text-align: center;
-  font-size: var(--page-size-back-text);
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-.backFoot {
-  margin-top: 4cqw;
-  width: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 3cqw;
-  padding-top: 2.5cqw;
+/* Matches the PDF rule at the same height (see book-pdf.ts ruleY). */
+.backRule {
+  position: absolute;
+  left: 6.7568cqw;
+  right: 6.7568cqw;
+  top: 82.3%;
   border-top: 1px solid color-mix(in srgb, var(--page-ink) 12%, transparent);
 }
 
-.backMeta {
-  display: grid;
-  gap: 0.6cqw;
-  font-size: 2.1cqw;
-  color: var(--page-accent);
-}
-
-.brandInline {
-  font-size: var(--page-size-brand);
-  letter-spacing: 0.2em;
-}
-
 .isbnBox {
+  position: absolute;
+  right: 6.7568cqw;
+  bottom: 6.7568cqw;
   max-width: 46%;
   display: grid;
   justify-items: center;

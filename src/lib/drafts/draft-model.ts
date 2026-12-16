@@ -15,6 +15,7 @@ import {
   normalizeBookIsbn,
   normalizeBookSummary,
   type BookLabel,
+  type BookPageElementDefaults,
   type BookPageSnapshot,
   type BookPageStyleOverrides,
   type BookStyleTokens,
@@ -94,6 +95,8 @@ export interface StoryDraftView extends StoryDraft {
   /** Inner-page tokens; cover and back cover resolve their own snapshots below. */
   layoutStyle: BookStyleTokens;
   label: BookLabel;
+  /** Admin element defaults the draft falls back to, element by element. */
+  pageElements: BookPageElementDefaults;
   /** Cover page style with the global values filled in for every unset field. */
   cover: BookPageSnapshot;
   /** Back-cover style with the global values filled in for every unset field. */
