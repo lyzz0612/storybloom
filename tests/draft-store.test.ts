@@ -12,7 +12,7 @@ import {
   updateLayoutPreset,
   updateStylePreset,
 } from "@/lib/book-style-presets";
-import { readMediaObject, removeMediaDirectory } from "@/lib/media/media-store";
+import { readMediaObject, removeMediaDirectory, writeMediaObject } from "@/lib/media/media-store";
 import { currentRevision, DRAFT_REVISION_LIMIT } from "@/lib/drafts/draft-model";
 import {
   createDraft, createDraftFromBook, deleteDraft, DraftStoreError, getDraft, listDrafts, updateDraft,
@@ -194,8 +194,29 @@ describe("draft store", () => {
     expect(copy.characters[0].familyCharacterId).toBeUndefined();
   });
 
-  it("rejects a malformed character reference image", () => {
+  it("deletes an uploaded character reference once the character leaves the cast", async () => {
     const draft = createDraft("alice", { ...seed })!;
+    const path = `alice/${draft.id}/char_1-abc123.webp`;
+    await writeMediaObject({
+      bucket: "character-references",
+      path,
+      data: Buffer.from("ref"),
+      contentType: "image/webp",
+    });
+    const character = {
+      id: "char_1", name: "小满", role: "child" as const, source: "story" as const,
+      referenceImage: { bucket: "character-references", path, source: "uploaded" as const },
+    };
+    updateDraft("alice", draft.id, { characters: [character] });
+    expect((await readMediaObject("character-references", path))?.byteSize).toBe(3);
+
+    updateDraft("alice", draft.id, { characters: [] });
+    await vi.waitFor(async () => {
+      expect(await readMediaObject("character-references", path)).toBeNull();
+    });
+  });
+
+  it("rejects a malformed character reference image", () => {    const draft = createDraft("alice", { ...seed })!;
     expect(() => updateDraft("alice", draft.id, {
       characters: [{
         id: "char_1", name: "小满", role: "child", source: "story",

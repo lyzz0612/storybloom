@@ -9,7 +9,7 @@ import { withTransaction } from "@/lib/db/sqlite";
  * Per-user data export and self-service deletion on SQLite + local media.
  * Replaces the hosted Supabase export/deletion pipeline.
  */
-const USER_BUCKETS = ["story-archive", "family-photos", "family-voice-samples", "growth-record-photos", "inspiration-photos", "books"] as const;
+const USER_BUCKETS = ["story-archive", "family-photos", "family-voice-samples", "growth-record-photos", "inspiration-photos", "character-references", "drafts", "books"] as const;
 
 type Row = Record<string, unknown>;
 

@@ -293,6 +293,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
             theme={draft.theme} styleOptions={styleOptions?.styles} layoutOptions={styleOptions?.layouts}
             onRecognize={() => void assist("cast")} recognizing={ai.cast}
             canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
+            flushSave={() => queue.flush()}
             onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })}
             onTheme={theme => {
               const option = styleOptions?.layouts.find(item => item.id === theme);

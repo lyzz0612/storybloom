@@ -16,7 +16,15 @@ export type DraftCharacterRole =
 
 export type DraftCharacterSource = "story" | "library" | "manual";
 
-export type DraftCharacterReferenceSource = "library" | "generated";
+export type DraftCharacterReferenceSource = "library" | "generated" | "uploaded";
+
+const CHARACTER_REFERENCE_SOURCES: ReadonlySet<string> = new Set([
+  "library",
+  "generated",
+  "uploaded",
+]);
+
+export const CHARACTER_REFERENCE_BUCKET = "character-references";
 
 export interface DraftCharacterReference {
   bucket: string;
@@ -34,7 +42,10 @@ export function isValidCharacterReference(value: unknown): value is DraftCharact
   if (reference.path.includes("\\") || reference.path.startsWith("/")) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(reference.path)) return false;
   if (reference.path.split("/").some((segment) => !segment || segment === "." || segment === "..")) return false;
-  return reference.source === "library" || reference.source === "generated";
+  return (
+    typeof reference.source === "string" &&
+    CHARACTER_REFERENCE_SOURCES.has(reference.source)
+  );
 }
 
 export function normalizeCharacterReference(value: unknown): DraftCharacterReference | undefined {

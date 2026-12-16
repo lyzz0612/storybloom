@@ -5,15 +5,18 @@ import { createWorkspaceId } from "@/lib/content-id";
 import { cancelAiTasksForDraft } from "@/lib/ai-tasks/ai-task-store";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import {
+  CHARACTER_REFERENCE_BUCKET,
   DRAFT_CHARACTER_LIMIT,
   DRAFT_CHARACTER_ROLE_LABELS,
   isValidCharacterReference,
   type DraftCharacter,
+  type DraftCharacterReference,
 } from "@/lib/draft-characters";
 import {
   buildMediaUrl,
   readMediaObject,
   removeMediaDirectory,
+  removeMediaObjects,
   writeMediaObject,
 } from "@/lib/media/media-store";
 import {
@@ -170,6 +173,39 @@ function insertDraft(userId: string, draft: StoryDraft, storyId?: string) {
   return draft;
 }
 
+/**
+ * Reference images live one file per character under `<userId>/<draftId>/`.
+ * A character that leaves the cast (removed here, or dropped by re-recognition)
+ * takes its image with it; replacing or clearing the image of a character that
+ * stays is handled by the reference-image route itself, so a lagging autosave
+ * can never delete a freshly uploaded file.
+ */
+function retiredCharacterReferencePaths(
+  userId: string,
+  draftId: string,
+  before: DraftCharacter[],
+  after: DraftCharacter[],
+) {
+  const prefix = `${userId}/${draftId}/`;
+  const keptIds = new Set(after.map((character) => character.id));
+  const keptPaths = new Set(
+    after
+      .map((character) => character.referenceImage?.path)
+      .filter((path): path is string => Boolean(path)),
+  );
+  const retired = before
+    .filter((character) => !keptIds.has(character.id))
+    .map((character) => character.referenceImage)
+    .filter((reference): reference is DraftCharacterReference => Boolean(reference))
+    .filter((reference) =>
+      reference.bucket === CHARACTER_REFERENCE_BUCKET &&
+      reference.path.startsWith(prefix) &&
+      !keptPaths.has(reference.path),
+    )
+    .map((reference) => reference.path);
+  return Array.from(new Set(retired));
+}
+
 export function createDraft(userId: string, input: CreateDraftInput) {
   check(input && Array.isArray(input.innerTexts) && input.innerTexts.length >= 1 &&
     input.innerTexts.length <= BOOK_INNER_PAGE_MAX && input.innerTexts.every(t => validText(t)) &&
@@ -192,7 +228,8 @@ export function createDraft(userId: string, input: CreateDraftInput) {
 }
 
 export function updateDraft(userId: string, id: string, patch: UpdateDraftInput) {
-  return withTransaction(db => {
+  let retiredReferences: string[] = [];
+  const result = withTransaction(db => {
     let draft = getDraft(userId, id);
     if (!draft) return null;
     check(patch && typeof patch === "object" && !Array.isArray(patch), "草稿更新无效。");
@@ -233,6 +270,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     }
     if (characters !== undefined) {
       validateCharacters(characters);
+      retiredReferences = retiredCharacterReferencePaths(userId, id, draft.characters, characters);
       draft.characters = characters;
     }
     check(snapshot === undefined || typeof snapshot === "boolean", "修订参数无效。");
@@ -256,6 +294,10 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     }
     return draft;
   });
+  if (retiredReferences.length) {
+    void removeMediaObjects(CHARACTER_REFERENCE_BUCKET, retiredReferences).catch(() => {});
+  }
+  return result;
 }
 
 /** Marks one page as owned by a background task. Returns the page it changed. */
@@ -386,7 +428,7 @@ export function deleteDraft(userId: string, id: string) {
   const deleted = getDatabase().prepare("DELETE FROM drafts WHERE user_id = ? AND id = ?").run(userId, id).changes > 0;
   if (deleted) {
     void removeMediaDirectory(DRAFT_IMAGE_BUCKET, `${userId}/${id}`).catch(() => {});
-    void removeMediaDirectory("character-references", `${userId}/${id}`).catch(() => {});
+    void removeMediaDirectory(CHARACTER_REFERENCE_BUCKET, `${userId}/${id}`).catch(() => {});
   }
   return deleted;
 }

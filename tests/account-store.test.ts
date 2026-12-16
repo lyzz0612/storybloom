@@ -53,6 +53,10 @@ async function seed() {
   await createInspiration(USER, { childName: "星星", occurredOn: "2026-12-01", statement: "first-snow" });
   await ctx.media.writeMediaObject({ bucket: "story-archive", path: `${USER}/s-mine/page-01.webp`, data: Buffer.from("img") });
   await ctx.media.writeMediaObject({ bucket: "story-archive", path: `${OTHER}/s-other/page-01.webp`, data: Buffer.from("img") });
+  await ctx.media.writeMediaObject({ bucket: "character-references", path: `${USER}/draft-1/char_1-aaaa.webp`, data: Buffer.from("ref") });
+  await ctx.media.writeMediaObject({ bucket: "character-references", path: `${OTHER}/draft-2/char_1-bbbb.webp`, data: Buffer.from("ref") });
+  await ctx.media.writeMediaObject({ bucket: "drafts", path: `${USER}/draft-1/page-01.webp`, data: Buffer.from("page") });
+  await ctx.media.writeMediaObject({ bucket: "drafts", path: `${OTHER}/draft-2/page-01.webp`, data: Buffer.from("page") });
   ctx.family.upsertFamilyCharacter(USER, { id: CHARACTER, display_name: "妈妈", relationship: "妈妈", kind: "person" });
   return ctx;
 }
@@ -72,7 +76,10 @@ describe("account store", () => {
     expect(text).toContain("account.json");
     expect(text).toContain("stories/s-mine.json");
     expect(text).toContain(`media/story-archive/${USER}/s-mine/page-01.webp`);
+    expect(text).toContain(`media/character-references/${USER}/draft-1/char_1-aaaa.webp`);
+    expect(text).toContain(`media/drafts/${USER}/draft-1/page-01.webp`);
     expect(text).not.toContain("s-other");
+    expect(text).not.toContain("char_1-bbbb.webp");
     expect(text).toContain("first-snow");
     expect(text).not.toContain("other-private-text");
   });
@@ -86,5 +93,7 @@ describe("account store", () => {
     const left = (sqlite.getDatabase().prepare("SELECT id FROM stories").all() as Array<{ id: string }>).map((row) => row.id);
     expect(left).toEqual(["s-other"]);
     await expect(readdir(path.join(dataRoot, "media", "story-archive"))).resolves.toEqual([OTHER]);
+    await expect(readdir(path.join(dataRoot, "media", "character-references"))).resolves.toEqual([OTHER]);
+    await expect(readdir(path.join(dataRoot, "media", "drafts"))).resolves.toEqual([OTHER]);
   });
 });

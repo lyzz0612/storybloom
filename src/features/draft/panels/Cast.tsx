@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "@phosphor-icons/react";
 import { contentRequest } from "@/lib/client-content";
+import { isSupportedPrivateImage, preparePrivateImage } from "@/lib/client-images";
 import {
   DRAFT_CHARACTER_LIMIT,
   DRAFT_CHARACTER_ROLE_LABELS,
@@ -28,6 +29,8 @@ type Props = {
   onRecognize: () => void;
   recognizing: boolean;
   canRecognize: boolean;
+  /** Flushes the draft autosave so the server sees the latest cast before a write. */
+  flushSave?: () => Promise<void>;
 };
 
 type Member = {
@@ -46,6 +49,36 @@ function mediaUrl(bucket: string, path: string) {
   return `/api/media/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+async function referenceImageRequest(
+  draftId: string,
+  characterId: string,
+  method: "POST" | "DELETE",
+  image?: Blob,
+) {
+  const query = `draftId=${encodeURIComponent(draftId)}&characterId=${encodeURIComponent(characterId)}`;
+  const response = await fetch(`/api/draft-characters/reference-image?${query}`, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    ...(image
+      ? { headers: { "Content-Type": image.type || "image/webp" }, body: image }
+      : {}),
+  });
+  const body = (await response.json().catch(() => null)) as
+    | { error?: string; characters?: DraftCharacter[] }
+    | null;
+  if (!response.ok || !body?.characters) {
+    throw new Error(body?.error || "形象图片操作失败，请稍后重试。");
+  }
+  return body.characters;
+}
+
+function referenceSourceLabel(character: DraftCharacter) {
+  if (character.familyCharacterId) return "我的角色";
+  if (character.referenceImage?.source === "uploaded") return "上传形象";
+  return character.referenceImage ? "本书形象" : "未定形象";
+}
+
 export default function Cast({
   draftId,
   characters,
@@ -59,13 +92,16 @@ export default function Cast({
   onRecognize,
   recognizing,
   canRecognize,
+  flushSave,
 }: Props) {
   const [members, setMembers] = useState<Member[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const [error, setError] = useState("");
   const [referenceBusy, setReferenceBusy] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const styleChoices = (styleOptions?.length ? styleOptions : [{ id: style, name: style }])
     .map(item => ({ value: item.id, label: item.name }));
   const layoutChoices = (layoutOptions?.length ? layoutOptions : [{ id: theme, name: theme }])
@@ -82,6 +118,9 @@ export default function Cast({
   }, [attempt]);
 
   function update(id: string, patch: Partial<DraftCharacter>) {
+    // Image writes are authoritative on the server; editing mid-upload would
+    // autosave a cast that still lacks the new reference.
+    if (imageBusy) return;
     onCharacters(characters.map(character => character.id === id ? { ...character, ...patch } : character));
   }
 
@@ -121,6 +160,39 @@ export default function Cast({
     }
   }
 
+  async function uploadReference(character: DraftCharacter, file: File) {
+    if (imageBusy) return;
+    if (!isSupportedPrivateImage(file)) {
+      setError("请选择 8MB 内的 JPG、PNG 或 WebP 图片。");
+      return;
+    }
+    setImageBusy(character.id);
+    setError("");
+    try {
+      await flushSave?.();
+      const image = await preparePrivateImage(file, { maxDimension: 1600, quality: 0.9 });
+      onCharacters(await referenceImageRequest(draftId, character.id, "POST", image));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "形象图片上传失败，请重试。");
+    } finally {
+      setImageBusy(null);
+    }
+  }
+
+  async function removeReference(character: DraftCharacter) {
+    if (imageBusy || !character.referenceImage) return;
+    setImageBusy(character.id);
+    setError("");
+    try {
+      await flushSave?.();
+      onCharacters(await referenceImageRequest(draftId, character.id, "DELETE"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "形象图片移除失败，请重试。");
+    } finally {
+      setImageBusy(null);
+    }
+  }
+
   async function saveAsFamily(character: DraftCharacter) {
     if (!character.referenceImage || savingId) return;
     setSavingId(character.id);
@@ -156,7 +228,7 @@ export default function Cast({
     <section className={styles.card}>
       <div className={styles.bar}>
         <h2>出场角色 · {characters.length} / {DRAFT_CHARACTER_LIMIT}</h2>
-        <Button variant="secondary" disabled={!canRecognize} busy={recognizing} onClick={onRecognize}>
+        <Button variant="secondary" disabled={!canRecognize || imageBusy !== null} busy={recognizing} onClick={onRecognize}>
           {recognizing ? "正在识别角色…" : characters.length ? "重新识别角色" : "AI 识别角色"}
         </Button>
       </div>
@@ -169,8 +241,8 @@ export default function Cast({
         return <div key={character.id} className={styles.person}>
           <div className={styles.personHead}>
             <strong>{character.name}</strong>
-            <small>{DRAFT_CHARACTER_ROLE_LABELS[character.role]} · {character.familyCharacterId ? "我的角色" : character.referenceImage ? "本书形象" : "未定形象"}</small>
-            <IconButton label={`移除${character.name}`} onClick={() => { setError(""); onCharacters(characters.filter(item => item.id !== character.id)); }}><X /></IconButton>
+            <small>{DRAFT_CHARACTER_ROLE_LABELS[character.role]} · {referenceSourceLabel(character)}</small>
+            <IconButton label={`移除${character.name}`} disabled={imageBusy !== null} onClick={() => { setError(""); onCharacters(characters.filter(item => item.id !== character.id)); }}><X /></IconButton>
           </div>
           <div className={styles.personBody}>
             <div className={styles.reference}>
@@ -180,21 +252,52 @@ export default function Cast({
               <Field label="形象描述">
                 <textarea rows={2} maxLength={300} value={character.appearance ?? ""}
                   placeholder="例如：卷卷短发，喜欢黄色雨靴"
+                  disabled={imageBusy !== null}
                   onChange={event => update(character.id, { appearance: event.target.value })} />
               </Field>
               <div className={styles.personActions}>
                 <Field label="用我的角色">
-                  <select value={character.familyCharacterId ?? ""} disabled={!members?.length}
+                  <select value={character.familyCharacterId ?? ""} disabled={!members?.length || imageBusy !== null}
                     onChange={event => { if (event.target.value) bindFamily(character, event.target.value); }}>
                     <option value="">{failed ? "加载失败" : members ? (members.length ? "选择已有形象" : "我的角色为空") : "正在读取…"}</option>
                     {(members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name}</option>)}
                   </select>
                 </Field>
-                <Button variant="secondary" busy={busy} disabled={referenceBusy !== null && !busy} onClick={() => void generateReference(character)}>
+                <Button variant="secondary" busy={busy} disabled={(referenceBusy !== null && !busy) || imageBusy !== null} onClick={() => void generateReference(character)}>
                   {busy ? "正在生成参考图…" : "按描述生成参考图"}
                 </Button>
+                <Button
+                  variant="secondary"
+                  busy={imageBusy === character.id}
+                  disabled={imageBusy !== null && imageBusy !== character.id}
+                  onClick={() => fileInputs.current[character.id]?.click()}
+                >
+                  {imageBusy === character.id
+                    ? "正在上传…"
+                    : character.referenceImage ? "替换形象图" : "上传形象图"}
+                </Button>
+                <input
+                  ref={node => { fileInputs.current[character.id] = node; }}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  hidden
+                  onChange={event => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void uploadReference(character, file);
+                  }}
+                />
+                {character.referenceImage && (
+                  <Button
+                    variant="ghost"
+                    disabled={imageBusy !== null}
+                    onClick={() => void removeReference(character)}
+                  >
+                    移除形象图
+                  </Button>
+                )}
                 {character.referenceImage && !character.familyCharacterId && (
-                  <Button variant="secondary" busy={savingId === character.id} onClick={() => void saveAsFamily(character)}>
+                  <Button variant="secondary" busy={savingId === character.id} disabled={imageBusy !== null} onClick={() => void saveAsFamily(character)}>
                     {savingId === character.id ? "正在保存…" : "保存为我的角色"}
                   </Button>
                 )}
