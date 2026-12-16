@@ -15,6 +15,8 @@ import {
   normalizeBookIsbn,
   normalizeBookSummary,
   type BookLabel,
+  type BookPageSnapshot,
+  type BookPageStyleOverrides,
   type BookStyleTokens,
   type BookThemeId,
 } from "@/lib/book-layout";
@@ -71,6 +73,13 @@ export interface StoryDraft {
   summary: string;
   /** Optional ISBN/barcode line printed on the back cover. */
   isbn: string;
+  /**
+   * Cover-page text/style overrides for this draft only. Unset fields fall back
+   * to the admin label and layout preset.
+   */
+  coverStyle?: BookPageStyleOverrides;
+  /** Back-cover text/style overrides, with the same fallback rule. */
+  backStyle?: BookPageStyleOverrides;
   /** Characters chosen for this draft only; the story text is never changed. */
   characters: DraftCharacter[];
   /** Illustration style shared by every page of this draft. */
@@ -82,8 +91,13 @@ export interface StoryDraft {
 
 /** API view of a draft: the stored preset references plus their resolved values. */
 export interface StoryDraftView extends StoryDraft {
+  /** Inner-page tokens; cover and back cover resolve their own snapshots below. */
   layoutStyle: BookStyleTokens;
   label: BookLabel;
+  /** Cover page style with the global values filled in for every unset field. */
+  cover: BookPageSnapshot;
+  /** Back-cover style with the global values filled in for every unset field. */
+  back: BookPageSnapshot;
 }
 
 export const DRAFT_REVISION_LIMIT = 20;

@@ -23,9 +23,15 @@ import {
 import {
   BOOK_ISBN_MAX_LENGTH,
   BOOK_SUMMARY_MAX_LENGTH,
+  BOOK_FONT_SIZE_LIMITS,
+  BOOK_LABEL_MAX_LENGTH,
   DEFAULT_BOOK_THEME_ID,
+  isBookThemeFont,
+  isValidBookColor,
   normalizeBookIsbn,
+  normalizeBookPageStyleOverrides,
   normalizeBookSummary,
+  type BookPageStyleOverrides,
   type BookThemeId,
 } from "@/lib/book-layout";
 import {
@@ -90,6 +96,9 @@ export type CreateDraftInput = Partial<SceneDescriptions> & {
 };
 
 export type UpdateDraftInput = Partial<Pick<StoryDraft, "title" | "style" | "theme" | "summary" | "isbn" | "characters">> & {
+  /** `null` clears the override so the cover falls back to the global values. */
+  coverStyle?: BookPageStyleOverrides | null;
+  backStyle?: BookPageStyleOverrides | null;
   pages?: DraftPage[];
   pageTexts?: Pick<DraftPage, "id" | "text" | "description">[];
   snapshot?: boolean;
@@ -141,21 +150,76 @@ function validateCharacters(characters: DraftCharacter[]) {
   );
 }
 
-type DraftRow = Pick<StoryDraft, "id" | "title" | "style" | "theme" | "summary" | "isbn" | "createdAt" | "updatedAt"> & { characters: string };
-const selectDraft = `SELECT id, title, style, theme, summary, isbn, characters, created_at AS createdAt, updated_at AS updatedAt
+/**
+ * Strict client-facing validation of one cover/back-cover style. Empty values
+ * are dropped by the normalizer, which is what makes an unset field fall back
+ * to the global label/preset instead of rendering nothing.
+ */
+function pageStyleOverrides(value: unknown, name: string): BookPageStyleOverrides | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) throw new DraftStoreError(`${name}无效。`);
+  const raw = value as Record<string, unknown>;
+  for (const key of ["text", "note"] as const) {
+    check(raw[key] === undefined || (typeof raw[key] === "string" && raw[key].length <= BOOK_LABEL_MAX_LENGTH),
+      `${name}文字不能超过 ${BOOK_LABEL_MAX_LENGTH} 字。`);
+  }
+  for (const key of ["paper", "ink", "accent"] as const) {
+    check(raw[key] === undefined || isValidBookColor(raw[key]), `${name}颜色必须是 #rgb 或 #rrggbb。`);
+  }
+  check(raw.font === undefined || isBookThemeFont(raw.font), `${name}字体无效。`);
+  if (raw.sizes !== undefined) {
+    check(raw.sizes !== null && typeof raw.sizes === "object" && !Array.isArray(raw.sizes), `${name}字号无效。`);
+    for (const [key, size] of Object.entries(raw.sizes as Record<string, unknown>)) {
+      const limits = BOOK_FONT_SIZE_LIMITS[key as keyof typeof BOOK_FONT_SIZE_LIMITS];
+      check(!!limits && typeof size === "number" && Number.isFinite(size) && size >= limits.min && size <= limits.max,
+        `${name}字号无效。`);
+    }
+  }
+  return normalizeBookPageStyleOverrides(raw) ?? undefined;
+}
+
+function storedPageStyle(value: string | null) {
+  if (!value) return undefined;
+  try {
+    return normalizeBookPageStyleOverrides(JSON.parse(value)) ?? undefined;
+  } catch {
+    // Corrupted override JSON falls back to the global values.
+    return undefined;
+  }
+}
+
+function serializePageStyle(value: BookPageStyleOverrides | undefined) {
+  return value ? JSON.stringify(value) : null;
+}
+
+type DraftRow = Pick<StoryDraft, "id" | "title" | "style" | "theme" | "summary" | "isbn" | "createdAt" | "updatedAt"> & {
+  characters: string;
+  coverStyle: string | null;
+  backStyle: string | null;
+};
+const selectDraft = `SELECT id, title, style, theme, summary, isbn, characters, cover_style AS coverStyle,
+                     back_style AS backStyle, created_at AS createdAt, updated_at AS updatedAt
                      FROM drafts WHERE user_id = ?`;
 
 function hydrate(row: DraftRow): StoryDraft {
   const revisions = getDatabase().prepare(`SELECT revision, created_at AS createdAt, page_count AS pageCount,
     pages_snapshot AS pages FROM draft_revisions WHERE draft_id = ? ORDER BY revision`).all(row.id) as
     Array<{ revision: number; createdAt: string; pageCount: number; pages: string }>;
+  const coverStyle = storedPageStyle(row.coverStyle);
+  const backStyle = storedPageStyle(row.backStyle);
   return {
-    ...row,
+    id: row.id,
+    title: row.title,
+    style: row.style,
     theme: row.theme || DEFAULT_BOOK_THEME_ID,
     summary: normalizeBookSummary(row.summary),
     isbn: normalizeBookIsbn(row.isbn),
+    ...(coverStyle ? { coverStyle } : {}),
+    ...(backStyle ? { backStyle } : {}),
     characters: JSON.parse(row.characters),
     revisions: revisions.map(r => ({ ...r, pages: JSON.parse(r.pages) })),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -202,9 +266,11 @@ function writePages(draft: StoryDraft) {
 }
 
 function insertDraft(userId: string, draft: StoryDraft, storyId?: string) {
-  getDatabase().prepare(`INSERT INTO drafts (id, user_id, story_id, title, style, theme, summary, isbn, characters, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(draft.id, userId, storyId ?? null, draft.title, draft.style,
-      draft.theme, draft.summary, draft.isbn, JSON.stringify(draft.characters), draft.createdAt, draft.updatedAt);
+  getDatabase().prepare(`INSERT INTO drafts (id, user_id, story_id, title, style, theme, summary, isbn,
+    cover_style, back_style, characters, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(draft.id, userId, storyId ?? null, draft.title, draft.style,
+      draft.theme, draft.summary, draft.isbn, serializePageStyle(draft.coverStyle), serializePageStyle(draft.backStyle),
+      JSON.stringify(draft.characters), draft.createdAt, draft.updatedAt);
   writePages(draft);
   return draft;
 }
@@ -269,7 +335,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     let draft = getDraft(userId, id);
     if (!draft) return null;
     check(patch && typeof patch === "object" && !Array.isArray(patch), "草稿更新无效。");
-    const { title, style, theme, summary, isbn, characters, pageTexts, restore, snapshot } = patch;
+    const { title, style, theme, summary, isbn, characters, coverStyle, backStyle, pageTexts, restore, snapshot } = patch;
     let { pages } = patch;
     if (pageTexts !== undefined) {
       check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 && pageTexts.length <= 18 &&
@@ -304,6 +370,8 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       check(validText(isbn, BOOK_ISBN_MAX_LENGTH), "ISBN 无效。");
       draft.isbn = normalizeBookIsbn(isbn);
     }
+    if (coverStyle !== undefined) draft.coverStyle = pageStyleOverrides(coverStyle, "封面样式");
+    if (backStyle !== undefined) draft.backStyle = pageStyleOverrides(backStyle, "封底样式");
     if (characters !== undefined) {
       validateCharacters(characters);
       retiredReferences = retiredCharacterReferencePaths(userId, id, draft.characters, characters);
@@ -320,8 +388,10 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       draft = applyDraftPages(draft, pages, now);
     }
     draft.updatedAt = now;
-    db.prepare(`UPDATE drafts SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
-      .run(draft.title, draft.style, draft.theme, draft.summary, draft.isbn, JSON.stringify(draft.characters), now, userId, id);
+    db.prepare(`UPDATE drafts SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, cover_style = ?,
+      back_style = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
+      .run(draft.title, draft.style, draft.theme, draft.summary, draft.isbn, serializePageStyle(draft.coverStyle),
+        serializePageStyle(draft.backStyle), JSON.stringify(draft.characters), now, userId, id);
     // Only the attempts that no longer match their page are retired: editing one
     // page must not cancel the pictures the other pages are still drawing.
     if (pages !== undefined || restore !== undefined) {

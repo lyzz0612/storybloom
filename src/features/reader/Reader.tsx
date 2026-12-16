@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, Globe, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
+import { bookPageSnapshot } from "@/lib/book-layout";
 import { books, bookCategories, drafts } from "@/lib/client-content";
 import type { BookCategorySummary, PublishedBook } from "@/lib/books/book-model";
 import { Button, EmptyState, IconButton, PageHeader, Toast } from "@/ui";
@@ -71,6 +72,8 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const caption = entry.kind === "cover" ? "封面"
     : entry.kind === "back" ? "封底 · 已读完"
       : `第 ${entry.page} 页`;
+  // The cover and back cover carry their own frozen style; inner pages use the book style.
+  const pageSnapshot = entry.kind === "inner" ? book.layoutStyle : bookPageSnapshot(book.layoutStyle, entry.kind);
   const narration = entry.text.trim() || (entry.kind === "cover" ? book.title : "");
   // Progress stays page-index based (cover=0, inner pages, back).
   const contentPage = index;
@@ -238,8 +241,8 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
       }}>
       <PageFrame
         variant={entry.kind}
-        tokens={book.layoutStyle}
-        label={book.layoutStyle.label}
+        tokens={pageSnapshot}
+        label={pageSnapshot.label}
         title={entry.kind === "cover" ? (entry.text.trim() || book.title) : undefined}
         summary={book.summary}
         text={entry.text}

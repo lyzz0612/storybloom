@@ -6,6 +6,7 @@ import {
   type PublishedBook,
 } from "@/lib/books/book-model";
 import { buildBookManifest } from "@/lib/books/book-manifest";
+import { composeExportedPageImages } from "@/lib/books/book-page-image";
 import { getBook } from "@/lib/books/book-store";
 import { createZip } from "@/lib/books/zip";
 import { listMediaObjects, readMediaObject } from "@/lib/media/media-store";
@@ -61,7 +62,7 @@ export async function buildBookArchive(
     throw new BookExportError("BOOK_NOT_FOUND", "没有找到这本绘本。");
   }
 
-  const images = await readBookImages(userId, bookId);
+  const images = await composeExportedPageImages(book, await readBookImages(userId, bookId));
   const manifest = buildBookManifest(book, new Set(images.keys()), "complete");
   const entries: Array<{ name: string; data: Uint8Array }> = [];
   for (const page of manifest.pages) {
@@ -98,7 +99,7 @@ export async function buildR2BookPackage(
     throw new BookExportError("BOOK_NOT_FOUND", "没有找到这本绘本。");
   }
 
-  const images = await readBookImages(userId, bookId);
+  const images = await composeExportedPageImages(book, await readBookImages(userId, bookId));
   const cover = images.get("cover.webp");
   if (!cover) {
     throw new BookExportError("BOOK_INCOMPLETE", "这本绘本缺少封面图，无法发布到 R2。");

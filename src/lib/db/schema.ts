@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -348,6 +348,9 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "drafts", column: "theme", definition: "TEXT NOT NULL DEFAULT 'default'" },
   { table: "drafts", column: "summary", definition: "TEXT NOT NULL DEFAULT ''" },
   { table: "drafts", column: "isbn", definition: "TEXT NOT NULL DEFAULT ''" },
+  // Per-draft cover/back-cover text and style overrides; NULL keeps the global values.
+  { table: "drafts", column: "cover_style", definition: "TEXT" },
+  { table: "drafts", column: "back_style", definition: "TEXT" },
   { table: "books", column: "theme", definition: "TEXT NOT NULL DEFAULT 'default'" },
   { table: "books", column: "summary", definition: "TEXT NOT NULL DEFAULT ''" },
   { table: "books", column: "isbn", definition: "TEXT NOT NULL DEFAULT ''" },

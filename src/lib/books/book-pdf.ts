@@ -14,6 +14,7 @@ import {
   BOOK_FONT_STACKS,
   BOOK_LAYOUT,
   DEFAULT_BOOK_FONT_SIZES,
+  bookPageSnapshot,
   sequenceBookPages,
   type BookLayoutSnapshot,
   type BookStyleTokens,
@@ -301,7 +302,7 @@ export function bookPdfLabelLayout(layout: BookLayoutSnapshot) {
   };
 }
 
-async function composeCover(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, layout: BookLayoutSnapshot) {
+export async function composeCover(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, layout: BookLayoutSnapshot) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -480,9 +481,9 @@ export async function buildBookPdf(userId: string, bookId: string) {
     } else {
       const image = await readPageImage(userId, bookId, entry.page);
       if (entry.page.kind === "cover") {
-        jpg = await composeCover(book, entry.page, image, theme);
+        jpg = await composeCover(book, entry.page, image, bookPageSnapshot(theme, "cover"));
       } else if (entry.page.kind === "back") {
-        jpg = await composeBackPage(book, entry.page, image, theme);
+        jpg = await composeBackPage(book, entry.page, image, bookPageSnapshot(theme, "back"));
       } else {
         jpg = await composeInnerPage(entry.page, image, theme);
       }

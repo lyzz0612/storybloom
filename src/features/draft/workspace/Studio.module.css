@@ -27,3 +27,7 @@
 :global(html[data-shell=mobile]) .footer { position: fixed; z-index: 25; inset: auto 0 var(--sb-tab-height); padding: var(--sb-space-2) max(var(--sb-space-4), env(safe-area-inset-right)) var(--sb-space-2) max(var(--sb-space-4), env(safe-area-inset-left)); background: var(--sb-surface); border-top: 1px solid var(--sb-line); }
 :global(html[data-shell=mobile]) .footer small { max-height: 64px; overflow-y: auto; }
 :global(html[data-shell=mobile]) .body { padding-bottom: 88px; }
+.pageStyle { display: grid; gap: var(--sb-space-3); border: 1px solid var(--sb-line); border-radius: var(--sb-radius-sm); padding: var(--sb-space-3); }
+.pageStyle summary { cursor: pointer; font-weight: bold; }
+.pageStyleHint { margin: 0; color: var(--sb-muted); font-size: var(--sb-sm); line-height: 1.5; }
+.pageStyleGrid { display: grid; gap: var(--sb-space-3); grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); }

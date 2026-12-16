@@ -42,8 +42,31 @@ export interface BookLabel {
   note: string;
 }
 
-export interface BookLayoutSnapshot extends BookStyleTokens {
+/** The concrete style of one page: layout tokens plus the label printed on it. */
+export interface BookPageSnapshot extends BookStyleTokens {
   label: BookLabel;
+}
+
+/**
+ * Per-page overrides saved on a draft. Every field is optional and an absent or
+ * empty field falls back to the global admin preset / label, so a draft never
+ * ends up with a blank label because only one value was customized.
+ */
+export interface BookPageStyleOverrides {
+  text?: string;
+  note?: string;
+  paper?: string;
+  ink?: string;
+  accent?: string;
+  font?: BookThemeFont;
+  sizes?: Partial<BookFontSizes>;
+}
+
+export interface BookLayoutSnapshot extends BookPageSnapshot {
+  /** Resolved cover-page style; absent on snapshots stored before this existed. */
+  cover?: BookPageSnapshot;
+  /** Resolved back-cover style; absent on snapshots stored before this existed. */
+  back?: BookPageSnapshot;
 }
 
 export interface BookLayoutPreset extends BookStyleTokens {
@@ -68,6 +91,8 @@ export const DEFAULT_BOOK_LABEL: BookLabel = {
   text: "StoryBloom",
   note: "家庭自制绘本",
 };
+
+export const BOOK_LABEL_MAX_LENGTH = 40;
 
 export const BOOK_FONT_SIZE_LIMITS: Record<keyof BookFontSizes, { min: number; max: number }> = {
   body: { min: 8, max: 24 },
@@ -126,18 +151,99 @@ export function normalizeBookStyleTokens(value: unknown): BookStyleTokens | null
 export function normalizeBookLabel(value: unknown): BookLabel {
   const source = value && typeof value === "object" ? (value as Partial<BookLabel>) : {};
   const pick = (input: unknown, fallback: string) =>
-    typeof input === "string" ? input.trim().slice(0, 40) : fallback;
+    typeof input === "string" ? input.trim().slice(0, BOOK_LABEL_MAX_LENGTH) : fallback;
   return {
     text: pick(source.text, DEFAULT_BOOK_LABEL.text),
     note: pick(source.note, DEFAULT_BOOK_LABEL.note),
   };
 }
 
+export function normalizeBookPageSnapshot(value: unknown): BookPageSnapshot | null {
+  const tokens = normalizeBookStyleTokens(value);
+  if (!tokens) return null;
+  return { ...tokens, label: normalizeBookLabel((value as { label?: unknown }).label) };
+}
+
+/**
+ * Keeps only the usable override fields; empty text and out-of-range values are
+ * dropped so the resolver falls back to the global value instead of rendering
+ * nothing. Returns null when nothing is overridden.
+ */
+export function normalizeBookPageStyleOverrides(value: unknown): BookPageStyleOverrides | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const overrides: BookPageStyleOverrides = {};
+  for (const key of ["text", "note"] as const) {
+    if (typeof raw[key] !== "string") continue;
+    const trimmed = (raw[key] as string).trim().slice(0, BOOK_LABEL_MAX_LENGTH);
+    if (trimmed) overrides[key] = trimmed;
+  }
+  for (const key of ["paper", "ink", "accent"] as const) {
+    if (isValidBookColor(raw[key])) overrides[key] = raw[key];
+  }
+  if (isBookThemeFont(raw.font)) overrides.font = raw.font;
+  const sizes = normalizePartialBookFontSizes(raw.sizes);
+  if (sizes) overrides.sizes = sizes;
+  return Object.keys(overrides).length ? overrides : null;
+}
+
+/** Only the keys that are present and within their limits; null when none are. */
+export function normalizePartialBookFontSizes(value: unknown): Partial<BookFontSizes> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const sizes: Partial<BookFontSizes> = {};
+  for (const key of Object.keys(DEFAULT_BOOK_FONT_SIZES) as Array<keyof BookFontSizes>) {
+    const size = raw[key];
+    const limits = BOOK_FONT_SIZE_LIMITS[key];
+    if (typeof size === "number" && Number.isFinite(size) && size >= limits.min && size <= limits.max) {
+      sizes[key] = size;
+    }
+  }
+  return Object.keys(sizes).length ? sizes : null;
+}
+
+/**
+ * Field-level fallback: anything the draft did not customize keeps the global
+ * value, so a partial override never leaves the cover or back cover empty.
+ */
+export function resolveBookPageSnapshot(
+  base: BookPageSnapshot,
+  value?: unknown,
+): BookPageSnapshot {
+  const overrides = normalizeBookPageStyleOverrides(value);
+  return {
+    paper: overrides?.paper ?? base.paper,
+    ink: overrides?.ink ?? base.ink,
+    accent: overrides?.accent ?? base.accent,
+    font: overrides?.font ?? base.font,
+    sizes: { ...base.sizes, ...overrides?.sizes },
+    label: {
+      text: overrides?.text ?? base.label.text,
+      note: overrides?.note ?? base.label.note,
+    },
+  };
+}
+
+/** The style a reader/export should use for a cover or back-cover page. */
+export function bookPageSnapshot(
+  layout: BookLayoutSnapshot,
+  kind: "cover" | "back",
+): BookPageSnapshot {
+  return (kind === "cover" ? layout.cover : layout.back) ?? layout;
+}
+
 export function normalizeBookLayoutSnapshot(value: unknown): BookLayoutSnapshot | null {
   const tokens = normalizeBookStyleTokens(value);
   if (!tokens) return null;
   const label = normalizeBookLabel((value as { label?: unknown }).label);
-  return { ...tokens, label };
+  const cover = normalizeBookPageSnapshot((value as { cover?: unknown }).cover);
+  const back = normalizeBookPageSnapshot((value as { back?: unknown }).back);
+  return {
+    ...tokens,
+    label,
+    ...(cover ? { cover } : {}),
+    ...(back ? { back } : {}),
+  };
 }
 
 export function defaultBookLayoutPreset(): BookLayoutPreset {

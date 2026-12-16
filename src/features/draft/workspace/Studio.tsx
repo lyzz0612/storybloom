@@ -7,7 +7,12 @@ import { useEffect, useRef, useState } from "react";
 import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phosphor-icons/react";
 import { ContentError, bookStyles, contentRequest, drafts } from "@/lib/client-content";
 import type { BookStyleOptions } from "@/lib/client-content";
-import type { BookLabel, BookStyleTokens } from "@/lib/book-layout";
+import {
+  resolveBookPageSnapshot,
+  type BookLabel,
+  type BookPageSnapshot,
+  type BookStyleTokens,
+} from "@/lib/book-layout";
 import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type StoryDraftView, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
@@ -17,6 +22,7 @@ import { Button, EmptyState, Field, IconButton, PageHeader, Tabs, Toast } from "
 import AdaptivePanel from "@/shell/AdaptivePanel";
 import Storyboard from "../panels/Storyboard";
 import Cast from "../panels/Cast";
+import PageStyle from "./PageStyle";
 import PageFrame from "@/components/book/PageFrame";
 import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage } from "./editing";
 import styles from "./Studio.module.css";
@@ -97,12 +103,17 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   };
   const shown = pages.map(view);
   const page = view(source);
+  const basePageStyle: BookPageSnapshot = { ...layoutStyle, label };
+  const pageStyle = page.kind === "inner"
+    ? basePageStyle
+    : resolveBookPageSnapshot(basePageStyle, page.kind === "cover" ? draft.coverStyle : draft.backStyle);
   const unfinished = unfinishedPages(shown);
   const [queue] = useState(() => new SaveQueue(async value => {
     const changes = textChanges(persisted.current, value);
     await drafts.update(value.id, {
       ...(changes === null ? { pages: currentRevision(value).pages } : changes.length ? { pageTexts: changes } : {}),
       style: value.style, theme: value.theme, summary: value.summary, isbn: value.isbn,
+      coverStyle: value.coverStyle ?? null, backStyle: value.backStyle ?? null,
       characters: value.characters,
     });
     persisted.current = value;
@@ -315,8 +326,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
               <div className={styles.frame}>
                 <PageFrame
                   variant={page.kind}
-                  tokens={layoutStyle}
-                  label={label}
+                  tokens={pageStyle}
+                  label={pageStyle.label}
                   title={page.kind === "cover" ? (page.text.trim() || draft.title) : undefined}
                   summary={draft.summary}
                   text={page.text}
@@ -335,6 +346,12 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
               {unfinished.length > 0 && <small>插画尚未完成：{unfinished.join("、")}</small>}
               <Button disabled={!!unfinished.length} busy={busy} onClick={() => void commit("publish")}>发布绘本</Button>
             </div> : <div className={styles.properties}>
+              {page.kind === "cover" && <PageStyle kind="cover" globalTokens={layoutStyle} globalLabel={label}
+                value={draft.coverStyle} disabled={busy}
+                onChange={next => change({ ...latest.current, coverStyle: next })} />}
+              {page.kind === "back" && <PageStyle kind="back" globalTokens={layoutStyle} globalLabel={label}
+                value={draft.backStyle} disabled={busy}
+                onChange={next => change({ ...latest.current, backStyle: next })} />}
               {page.kind === "cover" && <Field label="封面简介" hint="显示在封面的故事简介，最多 200 字">
                 <textarea rows={2} maxLength={200} value={draft.summary}
                   onChange={e => change({ ...latest.current, summary: e.target.value })} />

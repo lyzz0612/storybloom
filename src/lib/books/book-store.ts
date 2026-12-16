@@ -31,8 +31,11 @@ import {
   DEFAULT_BOOK_THEME_ID,
   normalizeBookIsbn,
   normalizeBookLayoutSnapshot,
+  normalizeBookPageStyleOverrides,
   normalizeBookSummary,
+  resolveBookPageSnapshot,
   type BookLayoutSnapshot,
+  type BookPageStyleOverrides,
   type BookThemeId,
 } from "@/lib/book-layout";
 import {
@@ -91,6 +94,9 @@ export type PublishBookInput = {
   theme?: BookThemeId;
   summary?: string;
   isbn?: string;
+  /** Cover / back-cover overrides; unset fields freeze the global values. */
+  coverStyle?: BookPageStyleOverrides;
+  backStyle?: BookPageStyleOverrides;
   pages: PublishBookPageInput[];
   characters: PublishedBookCharacter[];
 };
@@ -254,6 +260,8 @@ function validateInput(input: PublishBookInput) {
     theme: resolveBookLayoutPresetId(input.theme),
     summary: normalizeBookSummary(input.summary),
     isbn: normalizeBookIsbn(input.isbn),
+    coverStyle: normalizeBookPageStyleOverrides(input.coverStyle) ?? undefined,
+    backStyle: normalizeBookPageStyleOverrides(input.backStyle) ?? undefined,
     pages: buildBookPages(input.pages),
     characters: input.characters.map((character) => ({
       name: character.name.trim(),
@@ -400,7 +408,14 @@ export async function publishBook(
   draftId?: string,
 ): Promise<PublishedBook> {
   const input = validateInput(rawInput);
-  const layoutStyle = buildBookLayoutSnapshot(input.theme);
+  // The cover and back cover freeze their own resolved style so a later admin
+  // edit cannot change a published book.
+  const baseLayout = buildBookLayoutSnapshot(input.theme);
+  const layoutStyle: BookLayoutSnapshot = {
+    ...baseLayout,
+    cover: resolveBookPageSnapshot(baseLayout, input.coverStyle),
+    back: resolveBookPageSnapshot(baseLayout, input.backStyle),
+  };
 
   if (rawInput.bookId && !selectRowById(userId, rawInput.bookId)) {
     throw new BookStoreError("BOOK_NOT_FOUND", "没有找到原绘本。");

@@ -1,4 +1,5 @@
 import { bookAssetName, type PublishedBook } from "@/lib/books/book-model";
+import { bookPageSnapshot, type BookPageSnapshot } from "@/lib/book-layout";
 
 export type BookManifestScope = "reader" | "complete";
 
@@ -17,6 +18,10 @@ export interface BookManifest {
   category: string;
   format: "images";
   cover: string;
+  /** Frozen cover style with every unset draft field filled from the global values. */
+  coverStyle: BookPageSnapshot;
+  /** Frozen back-cover style, same fallback rule as `coverStyle`. */
+  backStyle: BookPageSnapshot;
   pages: BookManifestPage[];
 }
 
@@ -51,6 +56,8 @@ export function buildBookManifest(
     category: book.category,
     format: "images",
     cover: "cover.webp",
+    coverStyle: bookPageSnapshot(book.layoutStyle, "cover"),
+    backStyle: bookPageSnapshot(book.layoutStyle, "back"),
     pages,
   };
 }
