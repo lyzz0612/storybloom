@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { create as openFont } from "fontkit";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import sharp from "sharp";
@@ -35,6 +36,7 @@ import { getBuiltinFontRoot, getFontsRoot } from "@/lib/fonts/font-paths";
 import { resolvePdfFontSelection } from "@/lib/fonts/font-pdf";
 import { listBookFonts, listBookFontOptions, resolveBookFont, withResolvedFontStack } from "@/lib/fonts/font-registry";
 import { FontParseError, parseFontBuffer } from "@/lib/fonts/font-parse";
+import { subsetCharacters, subsetFontForWeb } from "@/lib/fonts/font-subset";
 import {
   FontUploadError,
   installUploadedFont,
@@ -364,6 +366,69 @@ describe("admin-only upload endpoint", () => {
     expect(list.status).toBe(401);
   });
 });
+
+describe("preview rendering per font", () => {
+  it("gives each preview row its own family instead of one shared face", async () => {
+    const first = await install(builtinBytes(ZCOOL), { name: "字体一" });
+    const second = await install(builtinBytes(NOTO_SERIF), { name: "字体二" });
+    const rows = listBookFontOptions().filter((font) => font.id === first.id || font.id === second.id);
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0].stack).not.toBe(rows[1].stack);
+    for (const font of rows) {
+      // The injected family always leads the stack, so a row can never borrow
+      // the neighbouring font's face.
+      expect(font.stack.startsWith(`"${bookFontWebFamily(font.id)}"`)).toBe(true);
+      expect(bookFontWebFamily(font.id)).toBe(`SBFont_${font.id}`);
+    }
+    const css = bookFontFacesCss(rows, BOOK_FONT_GLOBAL_WEB_TEXT);
+    const families = [...css.matchAll(/font-family:"([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(families).size).toBe(2);
+    expect(css).toContain(`/api/fonts/${first.id}?text=`);
+    expect(css).toContain(`/api/fonts/${second.id}?text=`);
+  });
+
+  it("keeps the panel sample copy inside every subset", () => {
+    const characters = subsetCharacters("小满回家");
+    for (const character of BOOK_FONT_PREVIEW_TEXT) expect(characters).toContain(character);
+  });
+
+  it("serves different bytes per font for the same text", async () => {
+    const text = BOOK_FONT_PREVIEW_TEXT;
+    const a = await subsetFontForWeb({
+      id: "font_aaa", version: "v1", source: builtinBytes(ZCOOL), format: "ttf", text,
+    });
+    const b = await subsetFontForWeb({
+      id: "font_bbb", version: "v1", source: builtinBytes(NOTO_SERIF), format: "otf", text,
+    });
+    // A cache keyed only by `text` would hand back the first font's bytes here.
+    expect(a.data.equals(b.data)).toBe(false);
+
+    const again = await subsetFontForWeb({
+      id: "font_aaa", version: "v1", source: builtinBytes(ZCOOL), format: "ttf", text,
+    });
+    expect(again.data).toBe(a.data);
+  });
+
+  it("keeps the sample glyphs in the served subset even for narrow book text", async () => {
+    const uploaded = await install(builtinBytes(ZCOOL), { name: "窄子集字体" });
+    const response = await readFontFile(
+      new Request(`http://localhost/api/fonts/${uploaded.id}?text=${encodeURIComponent("小满")}`),
+      { params: Promise.resolve({ id: uploaded.id }) },
+    );
+    expect(response.status).toBe(200);
+    const font = openFont(Buffer.from(await deferWoff2(Buffer.from(await response.arrayBuffer()))));
+    expect(font.hasGlyphForCodePoint("小".codePointAt(0)!)).toBe(true);
+    for (const character of "门口，系好了鞋带。") {
+      expect(font.hasGlyphForCodePoint(character.codePointAt(0)!)).toBe(true);
+    }
+  });
+});
+
+async function deferWoff2(data: Buffer) {
+  const { decompress } = await import("wawoff2");
+  return Buffer.from(await decompress(data));
+}
 
 describe("global @font-face injection", () => {
   it("covers every available font and skips disabled or missing ones", async () => {

@@ -2,6 +2,7 @@ import "server-only";
 
 import crypto from "node:crypto";
 import subsetFont from "subset-font";
+import { BOOK_FONT_PREVIEW_TEXT } from "@/lib/fonts/font-catalog";
 
 /**
  * CJK faces are 15–25 MB; shipping them whole would make the reader wait for
@@ -17,9 +18,16 @@ const BASE_CHARS = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 
 const cache = new Map<string, Buffer>();
 
-/** Unique characters to keep, in a stable order, capped to keep URLs short. */
+/**
+ * Unique characters to keep, in a stable order, capped to keep URLs short.
+ *
+ * The style panels' sample copy is always part of the result: a book-scoped
+ * `@font-face` overrides the global rule for the same family, so without this a
+ * book whose text misses "鞋" would paint the preview line in the fallback font
+ * and two different fonts would look identical in the admin list.
+ */
 export function subsetCharacters(text: string) {
-  const characters = new Set<string>(BASE_CHARS);
+  const characters = new Set<string>(`${BASE_CHARS}${BOOK_FONT_PREVIEW_TEXT}`);
   for (const character of text) {
     if (characters.size >= MAX_SUBSET_CHARS) break;
     characters.add(character);
