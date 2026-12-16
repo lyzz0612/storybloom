@@ -60,3 +60,23 @@ export function hashIllustrationInput(input: DraftIllustrationInput) {
     )
     .digest("hex");
 }
+
+/** Collapses the whitespace differences the prompt already ignores. */
+export function sameIllustrationText(left: string, right: string) {
+  return left.replace(/\s+/g, " ").trim() === right.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The page-facing part of a stored payload. Used to tell whether a running
+ * attempt still describes the page it is drawing, or a version that is gone.
+ */
+export function illustrationPageContent(payload: string) {
+  try {
+    const parsed = draftIllustrationSchema.safeParse(JSON.parse(payload));
+    if (!parsed.success) return null;
+    const { page, pageKind, text, description } = parsed.data;
+    return { page, pageKind, text, description: description ?? "" };
+  } catch {
+    return null;
+  }
+}

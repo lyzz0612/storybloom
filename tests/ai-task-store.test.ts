@@ -4,11 +4,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
 import {
-  cancelAiTasksForDraft,
+  cancelAiTask,
   createAiTask,
   finishAiTask,
   findActiveAiTask,
   getAiTask,
+  listActiveAiTasks,
   markAiTaskRunning,
   pruneFinishedAiTasks,
 } from "@/lib/ai-tasks/ai-task-store";
@@ -116,10 +117,13 @@ describe("ai task store", () => {
     expect(page.imageJobId).toBeUndefined();
   });
 
-  it("cancels running work for a draft and prunes old finished rows", () => {
+  it("cancels one task at a time and prunes old finished rows", () => {
     const { task, draftId } = startTask();
-    expect(cancelAiTasksForDraft(draftId, "已取消")).toBe(1);
+    expect(listActiveAiTasks(draftId).map((row) => row.id)).toEqual([task.id]);
+    expect(cancelAiTask(task.id, "已取消")).toBe(true);
     expect(getAiTask("alice", task.id)!.status).toBe("cancelled");
+    expect(listActiveAiTasks(draftId)).toEqual([]);
+    expect(cancelAiTask(task.id, "已取消")).toBe(false);
 
     getDatabase()
       .prepare("UPDATE ai_tasks SET finished_at = '2000-01-01T00:00:00.000Z' WHERE id = ?")

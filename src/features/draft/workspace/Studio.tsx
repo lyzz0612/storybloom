@@ -243,8 +243,12 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     setError("");
     setViews(current => ({ ...current, [target.id]: { status: "pending" } }));
     try {
+      // Persist the page first: the request carries this text, so an autosave
+      // landing afterwards must not look like a later edit.
+      await queue.flush();
+      const latestPage = currentRevision(latest.current).pages.find(item => item.id === target.id) ?? target;
       const { taskId } = await contentRequest<{ taskId: string }>(
-        "draft-illustration", "POST", illustrationInput(latest.current, target),
+        "draft-illustration", "POST", illustrationInput(latest.current, latestPage),
       );
       await follow(target.id, taskId);
     } catch (cause) {

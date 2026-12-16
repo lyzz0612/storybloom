@@ -186,14 +186,30 @@ export function finishAiTask(
     .run(status, error ?? null, nowIso(), id);
 }
 
-/** Usage: the draft replaced its pages wholesale, so running work is orphaned. */
-export function cancelAiTasksForDraft(draftId: string, error: string) {
-  return getDatabase()
+/**
+ * Active rows of one owner. The caller compares them with the content it just
+ * wrote, because only it knows which pages actually moved on.
+ */
+export function listActiveAiTasks(targetId: string) {
+  const rows = getDatabase()
     .prepare(
-      `UPDATE ai_tasks SET status = 'cancelled', error = ?, finished_at = ?
-        WHERE target_id = ? AND status IN ('queued','running')`,
+      `${selectTask} WHERE target_id = ? AND status IN ('queued','running')
+        ORDER BY started_at`,
     )
-    .run(error, nowIso(), draftId).changes;
+    .all(targetId) as Row[];
+  return rows.map(hydrate);
+}
+
+/** Retires one row; a task that already finished keeps its outcome. */
+export function cancelAiTask(id: string, error: string) {
+  return (
+    getDatabase()
+      .prepare(
+        `UPDATE ai_tasks SET status = 'cancelled', error = ?, finished_at = ?
+          WHERE id = ? AND status IN ('queued','running')`,
+      )
+      .run(error, nowIso(), id).changes > 0
+  );
 }
 
 /** Work left behind by a process that no longer exists. */

@@ -2,7 +2,8 @@ import "server-only";
 
 import { bookAssetName, BOOK_INNER_PAGE_MAX, isSequentialBookPages, type PublishedBookCharacter, type PublishedBookPage } from "@/lib/books/book-model";
 import { createWorkspaceId } from "@/lib/content-id";
-import { cancelAiTasksForDraft } from "@/lib/ai-tasks/ai-task-store";
+import { cancelAiTask, listActiveAiTasks } from "@/lib/ai-tasks/ai-task-store";
+import { illustrationPageContent, sameIllustrationText } from "@/lib/draft-illustration-task";
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import {
   CHARACTER_REFERENCE_BUCKET,
@@ -41,6 +42,41 @@ import {
 
 const DRAFT_IMAGE_BUCKET = "drafts";
 const DRAFT_IMAGE_URL = /^\/api\/media\/drafts\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.webp$/;
+const REPLACED_PAGE_TASK_ERROR = "草稿页面已被替换，本次生成已取消。";
+const EDITED_PAGE_TASK_ERROR = "这一页的内容已修改，本次生成已取消。";
+
+/**
+ * Cancels the illustration attempts whose page is gone, moved, or whose text
+ * and description changed after the attempt started. An attempt started from
+ * the content that is being saved stays alive, so an autosave that lands just
+ * after the request cannot kill the picture the user just asked for.
+ * Returns the pages that lost their attempt so the caller can mark them.
+ */
+function retireStalePageTasks(draft: StoryDraft) {
+  const pages = new Map(currentRevision(draft).pages.map(page => [page.id, page]));
+  const retired = new Set<string>();
+  for (const task of listActiveAiTasks(draft.id)) {
+    if (task.kind !== "draft_illustration" || !task.pageId) continue;
+    const page = pages.get(task.pageId);
+    const started = illustrationPageContent(task.payload);
+    if (!started) {
+      cancelAiTask(task.id, REPLACED_PAGE_TASK_ERROR);
+      if (page) retired.add(page.id);
+      continue;
+    }
+    if (!page) {
+      cancelAiTask(task.id, REPLACED_PAGE_TASK_ERROR);
+      continue;
+    }
+    if (started.page !== page.page || started.pageKind !== page.kind ||
+      !sameIllustrationText(started.text, page.text) ||
+      !sameIllustrationText(started.description, page.description)) {
+      cancelAiTask(task.id, EDITED_PAGE_TASK_ERROR);
+      retired.add(page.id);
+    }
+  }
+  return retired;
+}
 
 export type CreateDraftInput = Partial<SceneDescriptions> & {
   storyId?: string;
@@ -286,12 +322,17 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     draft.updatedAt = now;
     db.prepare(`UPDATE drafts SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
       .run(draft.title, draft.style, draft.theme, draft.summary, draft.isbn, JSON.stringify(draft.characters), now, userId, id);
-    if (pages || snapshot || restore !== undefined) writePages(draft);
-    // Replacing the whole page list retires the pages a running task would
-    // publish into, so that task must not keep going.
-    if (pages || restore !== undefined) {
-      cancelAiTasksForDraft(id, "草稿页面已被替换，本次生成已取消。");
+    // Only the attempts that no longer match their page are retired: editing one
+    // page must not cancel the pictures the other pages are still drawing.
+    if (pages !== undefined || restore !== undefined) {
+      const retired = retireStalePageTasks(draft);
+      if (retired.size) {
+        draft = applyDraftPages(draft, currentRevision(draft).pages.map(page => retired.has(page.id)
+          ? { ...page, imageStatus: "failed" as const, imageJobId: undefined, imageStartedAt: undefined, imageError: EDITED_PAGE_TASK_ERROR }
+          : page), now);
+      }
     }
+    if (pages || snapshot || restore !== undefined) writePages(draft);
     return draft;
   });
   if (retiredReferences.length) {

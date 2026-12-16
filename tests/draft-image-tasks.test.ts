@@ -129,6 +129,65 @@ describe("draft page image tasks", () => {
   });
 });
 
+describe("page edits and running attempts", () => {
+  function startPage(draftId: string, position: number, description: string) {
+    const draft = getDraft("alice", draftId)!;
+    const target = currentRevision(draft).pages[position];
+    const task = createAiTask({
+      userId: "alice",
+      kind: "draft_illustration",
+      targetId: draftId,
+      pageId: target.id,
+      payload: {
+        draftId, pageKind: target.kind, page: target.page,
+        innerPageCount: currentRevision(draft).pageCount, title: draft.title,
+        text: target.text, description, style: draft.style, characters: draft.characters,
+      },
+    });
+    beginDraftPageGeneration({ userId: "alice", draftId, pageId: target.id, jobId: task.id });
+    return task;
+  }
+
+  function editDescription(draftId: string, position: number, description: string) {
+    const target = currentRevision(getDraft("alice", draftId)!).pages[position];
+    updateDraft("alice", draftId, {
+      pageTexts: [{ id: target.id, text: target.text, description }],
+    });
+  }
+
+  it("keeps the other pages drawing when one description changes", () => {
+    const draft = createDraft("alice", { title: "月亮", innerTexts: ["月亮", "星星"] })!;
+    const first = startPage(draft.id, 1, "");
+    const second = startPage(draft.id, 2, "星星挂在树梢");
+
+    editDescription(draft.id, 2, "星星落进湖里");
+
+    expect(getAiTask("alice", first.id)!.status).toBe("queued");
+    expect(page(draft.id, first.pageId!).imageStatus).toBe("pending");
+    expect(getAiTask("alice", second.id)!.status).toBe("cancelled");
+    expect(page(draft.id, second.pageId!)).toMatchObject({
+      imageStatus: "failed",
+      imageError: "这一页的内容已修改，本次生成已取消。",
+    });
+  });
+
+  it("keeps an attempt that already drew the text being saved", () => {
+    const draft = createDraft("alice", { title: "月亮", innerTexts: ["月亮", "星星"] })!;
+    const description = "五岁女孩站在窗边看月亮";
+
+    // The request carries the description the autosave persists a moment later.
+    const task = startPage(draft.id, 1, description);
+    editDescription(draft.id, 1, description);
+
+    expect(getAiTask("alice", task.id)!.status).toBe("queued");
+    expect(page(draft.id, task.pageId!).imageStatus).toBe("pending");
+
+    editDescription(draft.id, 1, "五岁女孩趴在窗台上看月亮");
+
+    expect(getAiTask("alice", task.id)!.status).toBe("cancelled");
+  });
+});
+
 describe("illustration input fingerprint", () => {
   const input: DraftIllustrationInput = {
     draftId: "draft_1",
