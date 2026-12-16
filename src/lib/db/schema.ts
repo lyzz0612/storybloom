@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -209,6 +209,15 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     day TEXT NOT NULL,
     count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, day)
+  )`,
+  // v14: one quota charge per scope per day, so a book's illustrations, a
+  // draft's editing AI, or a day of narration only count once.
+  `CREATE TABLE IF NOT EXISTS generation_charges (
+    user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, day, scope)
   )`,
   // v4: model/provider settings edited in the admin console.
   `CREATE TABLE IF NOT EXISTS app_settings (

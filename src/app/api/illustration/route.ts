@@ -31,6 +31,8 @@ import {
   type StoryAssetRequestPrincipal,
 } from "@/lib/story-asset-principal";
 import { canAccessGenerationResource } from "@/lib/generation-authorization";
+import { QUOTA_EXHAUSTED_MESSAGE, quotaScopes, reserveGeneration } from "@/lib/auth/quota";
+import { getAuthenticatedUser } from "@/lib/auth/session";
 
 import {
   classifyGenerationError,
@@ -517,6 +519,35 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const sessionUser = await getAuthenticatedUser(req);
+  if (!sessionUser) {
+    return responseWithAssetSession(
+      NextResponse.json({ error: "请先登录后再继续。" }, { status: 401 }),
+      authorizationPrincipal,
+    );
+  }
+  // One book's illustrations cost one daily charge, however many pages or
+  // redraws follow; a book already charged today keeps working after the quota
+  // runs out.
+  const quota = reserveGeneration(sessionUser, {
+    scope: quotaScopes.storyIllustrations(parsed.data.storyId),
+  });
+  if (!quota.success) {
+    return responseWithAssetSession(
+      NextResponse.json(
+        { error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) },
+        {
+          status: 429,
+          headers: {
+            "X-RateLimit-Limit": String(quota.limit),
+            "X-RateLimit-Remaining": "0",
+          },
+        },
+      ),
+      authorizationPrincipal,
+    );
+  }
+
   const pending = await markPagePending(
     currentStory,
     parsed.data.page,
@@ -524,6 +555,7 @@ export async function POST(req: NextRequest) {
     regenerate,
   );
   if (!pending) {
+    await quota.release().catch(() => undefined);
     return responseWithAssetSession(
       NextResponse.json(
         { error: "故事状态已经变化，请刷新后重试。" },
@@ -535,6 +567,8 @@ export async function POST(req: NextRequest) {
   const responseStory = pending.story;
 
   if (!pending.started || !pending.attemptId) {
+    // Nothing was drawn (a pending attempt joined by this request): refund.
+    await quota.release().catch(() => undefined);
     const payload = getPagePayload(responseStory, parsed.data.page);
     if (payload && canReuseCompletedPage(payload.page, regenerate)) {
       return responseWithAssetSession(

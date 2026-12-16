@@ -232,6 +232,24 @@ describe("generate route reliable task contract", () => {
     );
   });
 
+  it("rejects story generation with 429 once the daily quota is used up", async () => {
+    mocks.reserveSync.mockImplementation(() => ({
+      success: false,
+      charged: false,
+      limit: 3,
+      remaining: 0,
+      release: mocks.release,
+    }));
+
+    const response = await POST(createRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(429);
+    expect(body.error).toContain("3");
+    expect(mocks.generateStoryText).not.toHaveBeenCalled();
+    expect(mocks.cacheStory).not.toHaveBeenCalled();
+  });
+
   it("allows an ordinary family protagonist without a personalization Anchor", async () => {
     const protagonistId = "11111111-1111-4111-8111-111111111111";
     mocks.listFamilyCharacters.mockReturnValueOnce([

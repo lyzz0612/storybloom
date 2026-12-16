@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ADMIN_NO_STORE, adminErrorResponse, requireAdmin } from "@/lib/admin/admin-session";
 import { countUserStories, createUser, listUsers, toPublicUser } from "@/lib/auth/users";
+import { getDailyFreeGenerationLimit } from "@/lib/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,10 @@ export async function GET(request: Request) {
       ...toPublicUser(row),
       storyCount: countUserStories(row.id),
     }));
-    return NextResponse.json({ users }, { headers: ADMIN_NO_STORE });
+    return NextResponse.json(
+      { users, defaultDailyLimit: getDailyFreeGenerationLimit() },
+      { headers: ADMIN_NO_STORE },
+    );
   } catch (error) {
     return adminErrorResponse(error);
   }

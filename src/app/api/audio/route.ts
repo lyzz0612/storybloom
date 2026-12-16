@@ -12,6 +12,7 @@ import {
   NARRATION_FORMATS,
   NARRATION_MODES,
   NarrationAudioError,
+  hasNarrationAudio,
   prepareNarrationAudio,
   resolveNarrationRequest,
   type NarrationAudioResult,
@@ -21,6 +22,7 @@ import {
   AuthenticationError,
   requireAuthenticatedUser,
 } from "@/lib/auth/session";
+import { QUOTA_EXHAUSTED_MESSAGE, quotaScopes, reserveGeneration } from "@/lib/auth/quota";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -68,6 +70,7 @@ function errorResponse(error: unknown) {
 
 function createAudioStream(
   request: Awaited<ReturnType<typeof resolveNarrationRequest>>,
+  releaseQuota?: () => Promise<void>,
 ) {
   const encoder = new TextEncoder();
 
@@ -100,10 +103,13 @@ function createAudioStream(
         },
       })
         .then((result: NarrationAudioResult) => {
+          // The audio was already on disk when synthesis finished: refund.
+          if (result.cached) void releaseQuota?.().catch(() => undefined);
           send("final", result);
           close();
         })
         .catch((error: unknown) => {
+          void releaseQuota?.().catch(() => undefined);
           console.error("[audio]", error);
           send("error", {
             error: error instanceof Error ? error.message : "音频生成失败。",
@@ -142,10 +148,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let releaseQuota: (() => Promise<void>) | undefined;
+
   try {
+    const user = await requireAuthenticatedUser(req);
     const familyVoice = parsed.data.familyCharacterId
       ? await getFamilyCharacterVoiceForNarration(
-          (await requireAuthenticatedUser(req)).id,
+          user.id,
           parsed.data.familyCharacterId,
         )
       : undefined;
@@ -160,8 +169,27 @@ export async function POST(req: NextRequest) {
       familyVoice: familyVoice || undefined,
     });
 
+    // Read-aloud costs at most one daily charge: cached audio, a joined
+    // in-flight request, and every further page that day are free.
+    const quota = (await hasNarrationAudio(narrationRequest))
+      ? null
+      : reserveGeneration(user, { scope: quotaScopes.narration });
+    if (quota && !quota.success) {
+      return NextResponse.json(
+        { error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) },
+        {
+          status: 429,
+          headers: {
+            "X-RateLimit-Limit": String(quota.limit),
+            "X-RateLimit-Remaining": "0",
+          },
+        },
+      );
+    }
+    releaseQuota = quota ? quota.release : undefined;
+
     if (req.nextUrl.searchParams.get("stream") === "1") {
-      return new Response(createAudioStream(narrationRequest), {
+      return new Response(createAudioStream(narrationRequest, releaseQuota), {
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache, no-transform",
@@ -171,8 +199,11 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await prepareNarrationAudio(narrationRequest);
+    // The audio turned out to be cached while this request waited: refund.
+    if (result.cached) await releaseQuota?.().catch(() => undefined);
     return NextResponse.json(result);
   } catch (error) {
+    await releaseQuota?.().catch(() => undefined);
     console.error("[audio]", error);
     return errorResponse(error);
   }

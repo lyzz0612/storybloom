@@ -6,13 +6,15 @@ import styles from "./admin.module.css";
 
 export default function AdminUsers() {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [defaultDailyLimit, setDefaultDailyLimit] = useState<number>();
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState<{ tone: "error" | "success"; text: string }>();
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const body = await adminApi<{ users: AdminUser[] }>("/api/admin/users");
+    const body = await adminApi<{ users: AdminUser[]; defaultDailyLimit: number }>("/api/admin/users");
     setUsers(body.users);
+    setDefaultDailyLimit(body.defaultDailyLimit);
     setLoaded(true);
   }, []);
 
@@ -69,11 +71,17 @@ export default function AdminUsers() {
 
   function changeLimit(user: AdminUser) {
     const value = window.prompt(
-      `「${user.username}」每日生成额度（留空表示使用默认值）：`,
+      `「${user.username}」每日生成额度（0–10000 的整数；留空 = 默认 ${defaultDailyLimit ?? "?"} 次/天）：`,
       user.dailyLimit === null ? "" : String(user.dailyLimit),
     );
     if (value === null) return;
     void patchUser(user, { dailyLimit: value.trim() === "" ? null : Number(value) }, "额度已更新。");
+  }
+
+  function limitLabel(user: AdminUser) {
+    return user.dailyLimit === null
+      ? `默认（${defaultDailyLimit ?? "?"} 次）`
+      : `${user.dailyLimit} 次`;
   }
 
   function removeUser(user: AdminUser) {
@@ -97,13 +105,33 @@ export default function AdminUsers() {
           <label className={styles.field}>用户名<input name="username" required autoComplete="off" /></label>
           <label className={styles.field}>初始密码<input name="password" type="text" required minLength={6} autoComplete="off" /></label>
           <label className={styles.field}>显示名（可选）<input name="displayName" autoComplete="off" /></label>
-          <label className={styles.field}>每日额度（可选）<input name="dailyLimit" type="number" min={0} /></label>
+          <label className={styles.field}>
+            每日生成额度（可选，留空 = 默认 {defaultDailyLimit ?? "?"} 次/天）
+            <input
+              name="dailyLimit"
+              type="number"
+              min={0}
+              placeholder={`默认 ${defaultDailyLimit ?? "?"} 次/天`}
+            />
+          </label>
           <button className={styles.button} type="submit" disabled={busy}>创建</button>
         </form>
       </section>
 
       <section className={styles.card}>
         <h2>用户（{users.length}）</h2>
+        <p className={styles.muted}>
+          每日生成额度：每个用户当天可发起的 AI 生成次数，未单独设置的用户按默认值（当前{" "}
+          <strong>{defaultDailyLimit ?? "?"} 次/天</strong>）执行；按用户分别计数，每天 0
+          点（中国时间 UTC+8）重置。
+        </p>
+        <p className={styles.muted}>
+          计次入口（共用同一份额度）：故事生成每次请求计 1 次；同一本绘本当天首次生成插画计 1
+          次，后续各页与重画不再计次；朗读当天首次合成计 1 次，分页播放与重听已合成的音频不计次；同一份草稿或故事文本当天首次生成画面描述、分镜计 1 次。
+        </p>
+        <p className={styles.muted}>
+          不计入额度：照片识别人物、家庭角色卡通形象（各自另有次数上限）。额度用尽后，以上计次入口会返回「今日生成额度已用完」。
+        </p>
         {!loaded ? (
           <p className={styles.muted}>正在读取…</p>
         ) : users.length === 0 ? (
@@ -127,7 +155,7 @@ export default function AdminUsers() {
                           {user.disabled ? "已停用" : "正常"}
                         </span>
                       </td>
-                      <td>{user.dailyLimit ?? "默认"}</td>
+                      <td>{limitLabel(user)}</td>
                       <td>{user.storyCount}</td>
                       <td>{formatDate(user.createdAt)}</td>
                       <td>
@@ -162,7 +190,7 @@ export default function AdminUsers() {
                   </div>
                   <p className={styles.userCardMeta}>
                     {user.displayName || "未设置显示名"} · {user.storyCount} 本绘本 · 额度{" "}
-                    {user.dailyLimit ?? "默认"} · {formatDay(user.createdAt)} 创建
+                    {limitLabel(user)} · {formatDay(user.createdAt)} 创建
                   </p>
                   <div className={styles.actions}>
                     <button className={styles.ghost} disabled={busy} onClick={() => resetPassword(user)} type="button">重置密码</button>

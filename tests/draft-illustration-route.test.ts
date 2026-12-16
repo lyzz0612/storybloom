@@ -31,6 +31,21 @@ vi.mock("@/lib/request-rate-limit", () => ({
   getClientIp: () => "127.0.0.1",
 }));
 
+vi.mock("@/lib/auth/quota", () => ({
+  QUOTA_EXHAUSTED_MESSAGE: (limit: number) =>
+    `今日生成额度（${limit} 次）已用完，请明天再试。`,
+  quotaScopes: {
+    draftIllustrations: (draftId: string) => `illustration:draft:${draftId}`,
+  },
+  reserveGeneration: () => ({
+    success: true,
+    charged: true,
+    limit: 3,
+    remaining: 2,
+    release: async () => undefined,
+  }),
+}));
+
 vi.mock("@/lib/image-generator", () => ({
   generateIllustration: mocks.generateIllustration,
 }));

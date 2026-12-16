@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getImageToImageProviderForPage: vi.fn(() => "openai"),
   regeneratePage: vi.fn(),
   executeIllustrationGeneration: vi.fn(),
+  reserveGeneration: vi.fn(),
   getIllustrationAssetMode: vi.fn<() =>
     | { enabled: false; reason: "flag_disabled" | "storage_not_ready" }
     | { enabled: true; reason: null }
@@ -67,6 +68,24 @@ vi.mock("@/lib/illustration-generation-executor", async (importOriginal) => {
 
 vi.mock("@/lib/auth/require-user-response", () => ({
   rejectAnonymous: async () => null,
+}));
+
+vi.mock("@/lib/auth/session", () => ({
+  getAuthenticatedUser: async () => ({
+    id: "user-1",
+    username: "mama",
+    displayName: null,
+    dailyLimit: null,
+  }),
+}));
+
+vi.mock("@/lib/auth/quota", () => ({
+  QUOTA_EXHAUSTED_MESSAGE: (limit: number) =>
+    `今日生成额度（${limit} 次）已用完，请明天再试。`,
+  quotaScopes: {
+    storyIllustrations: (storyId: string) => `illustration:story:${storyId}`,
+  },
+  reserveGeneration: (...args: unknown[]) => mocks.reserveGeneration(...args),
 }));
 
 vi.mock("@/lib/story-asset-principal", () => ({
@@ -190,6 +209,13 @@ describe("illustration route request control", () => {
     vi.clearAllMocks();
     vi.stubEnv("ILLUSTRATION_RATE_LIMIT_PER_STORY", "");
     mocks.allowIpRequest.mockResolvedValue(true);
+    mocks.reserveGeneration.mockReturnValue({
+      success: true,
+      charged: true,
+      limit: 3,
+      remaining: 2,
+      release: vi.fn().mockResolvedValue(undefined),
+    });
     mocks.getIllustrationAssetMode.mockReturnValue({
       enabled: false,
       reason: "flag_disabled",
@@ -223,6 +249,31 @@ describe("illustration route request control", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("rejects a new page with 429 once the daily quota is used up", async () => {
+    mocks.getCachedStory.mockResolvedValue(createStory(createPage({ imageStatus: "demo" })));
+    mocks.reserveGeneration.mockReturnValueOnce({
+      success: false,
+      charged: false,
+      limit: 3,
+      remaining: 0,
+      release: vi.fn(),
+    });
+
+    const response = await POST(createPageRequest(1));
+
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toMatchObject({
+      error: expect.stringContaining("额度"),
+    });
+    expect(mocks.reserveGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "user-1" }),
+      { scope: "illustration:story:story-12345678" },
+    );
+    // Nothing is drawn and the page state stays untouched.
+    expect(mocks.mutateCachedStory).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 
   it("replans a saved family-photo retry using the configured reference provider", async () => {

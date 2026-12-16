@@ -461,6 +461,16 @@ async function findStoredAudio(request: ResolvedNarrationRequest) {
   }
 }
 
+/**
+ * True when this narration costs no synthesis: the audio is on disk, another
+ * request is already generating it, or the family voice path bypasses caching.
+ */
+export async function hasNarrationAudio(request: ResolvedNarrationRequest) {
+  if (inflightAudio.has(request.cacheKey)) return true;
+  if (request.disablePersistentCache || !hasPersistentAudioCache()) return false;
+  return (await findStoredAudio(request)) !== null;
+}
+
 async function storeAudio(request: ResolvedNarrationRequest, audio: GeneratedAudio) {
   const path = storagePathForRequest(request);
   try {

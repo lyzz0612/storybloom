@@ -2,6 +2,11 @@ import { z } from "zod";
 import { getDatabase } from "@/lib/db/sqlite";
 import { BOOK_INNER_PAGE_MAX } from "@/lib/books/book-model";
 import { boardConnection, boardInstruction, boardJson, boardRequest, generateBoard } from "@/lib/stories/board-ai";
+import {
+  QUOTA_EXHAUSTED_MESSAGE,
+  quotaScopes,
+  reserveGenerationForUser,
+} from "@/lib/auth/quota";
 
 export const maxDuration = 150;
 
@@ -24,8 +29,20 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     }
     const connection = await boardConnection(request, userId);
     if (connection instanceof Response) return connection;
+    // Board regeneration shares one charge per draft/day with page descriptions.
+    const quota = reserveGenerationForUser(userId, {
+      scope: quotaScopes.draftEditing(id),
+    });
+    if (!quota.success) {
+      return boardJson({ error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) }, 429);
+    }
     // This is a preview. Only the draft editor may merge it with existing page IDs and images.
-    const board = await generateBoard(connection, { title: draft.title, pages, pageCount: inner.length, instruction }, request.signal);
-    return boardJson(board);
+    try {
+      const board = await generateBoard(connection, { title: draft.title, pages, pageCount: inner.length, instruction }, request.signal);
+      return boardJson(board);
+    } catch (error) {
+      await quota.release().catch(() => undefined);
+      throw error;
+    }
   });
 }

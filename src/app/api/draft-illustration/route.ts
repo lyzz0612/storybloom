@@ -29,6 +29,7 @@ import { selectDraftCastReferences } from "@/lib/draft-cast-references";
 import { buildDraftIllustrationPrompt } from "@/lib/draft-illustration-prompt";
 import { bookImageSize } from "@/lib/book-layout";
 import { allowIpRequest } from "@/lib/request-rate-limit";
+import { QUOTA_EXHAUSTED_MESSAGE, quotaScopes, reserveGeneration } from "@/lib/auth/quota";
 import { buildMediaUrl, removeMediaObjects, writeMediaObject } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
@@ -228,6 +229,15 @@ export async function POST(request: Request) {
     return errorResponse("生成太频繁了，请稍后再试。", 429);
   }
 
+  // One draft's illustrations cost one daily charge, however many pages or
+  // redraws follow; a draft already charged today keeps working.
+  const quota = reserveGeneration(user, {
+    scope: quotaScopes.draftIllustrations(input.draftId),
+  });
+  if (!quota.success) {
+    return errorResponse(QUOTA_EXHAUSTED_MESSAGE(quota.limit), 429);
+  }
+
   let task: AiTaskRecord;
   try {
     task = createAiTask({
@@ -246,7 +256,11 @@ export async function POST(request: Request) {
       targetId: input.draftId,
       pageId: page.id,
     });
-    if (raced) return accepted(raced);
+    if (raced) {
+      await quota.release().catch(() => undefined);
+      return accepted(raced);
+    }
+    await quota.release().catch(() => undefined);
     console.error("[draft-illustration] enqueue failed", error);
     return errorResponse("暂时无法创建生成任务，请稍后再试。", 503);
   }
@@ -259,6 +273,7 @@ export async function POST(request: Request) {
       jobId: task.id,
     })
   ) {
+    await quota.release().catch(() => undefined);
     finishAiTask(task.id, "cancelled", "页面已变化，请刷新后重试。");
     return errorResponse("草稿已经变化，请刷新后重试。", 409);
   }
