@@ -39,6 +39,7 @@
 .books button { align-self: start; display: grid; gap: var(--sb-space-2); font-size: clamp(.875rem, 1.3vw, 1.1rem); }
 .books img { width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 3px var(--sb-radius-sm) var(--sb-radius-sm) 3px; box-shadow: var(--sb-shadow), -3px 0 var(--sb-sage); transition: transform var(--sb-motion); margin-bottom: var(--sb-space-3); }
 .books button:hover img { transform: translateY(-5px) rotate(-2deg); }
+.books .emptyCover { width: 100%; aspect-ratio: 4 / 5; display: grid; place-items: center; border-radius: 3px var(--sb-radius-sm) var(--sb-radius-sm) 3px; box-shadow: var(--sb-shadow), -3px 0 var(--sb-sage); background: var(--sb-surface); color: var(--sb-sage); margin-bottom: var(--sb-space-3); font-size: clamp(2rem, 5vw, 3rem); }
 .books strong { font-family: var(--sb-serif); }
 .keepsakes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--sb-space-5); align-items: center; border-block: 1px solid var(--sb-line); padding-block: var(--sb-space-7); }
 .keepsakes img { width: 54px; height: 72px; border-radius: 3px; box-shadow: var(--sb-shadow); }
@@ -51,6 +52,7 @@
 .reader button:disabled { opacity: .35; cursor: default; }
 .spread { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); align-items: center; gap: var(--sb-space-5); margin-block: var(--sb-space-4); }
 .spread img { width: 100%; height: auto; max-height: 46dvh; object-fit: contain; }
+.noImage { display: grid; place-items: center; aspect-ratio: 1; max-height: 46dvh; border-radius: var(--sb-radius-sm); background: var(--sb-paper); color: var(--sb-sage); font-size: clamp(2.5rem, 8vw, 5rem); }
 .spread p { font: bold clamp(1.1rem, 2vw, 1.5rem)/1.6 var(--sb-serif); margin: 0 0 var(--sb-space-2); }
 .spread small { color: var(--sb-muted); line-height: 1.65; font-size: var(--sb-md); }
 .turn { margin-top: var(--sb-space-5); font-variant-numeric: tabular-nums; }

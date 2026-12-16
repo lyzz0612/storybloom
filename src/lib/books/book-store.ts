@@ -19,6 +19,7 @@ import {
   countBookInnerPages,
   isSequentialBookPages,
   normalizeBookTitle,
+  toPublicBookPreview,
   type BookPageKind,
   type PublishedBook,
   type PublishedBookCharacter,
@@ -125,6 +126,7 @@ type BookRow = {
   page_count: number;
   pages_snapshot: string;
   characters_snapshot: string;
+  is_public: number;
   created_at: string;
   updated_at: string;
 };
@@ -161,6 +163,7 @@ function hydrate(row: BookRow): PublishedBook {
     id: row.id,
     ...(row.draft_id ? { draftId: row.draft_id } : {}),
     publishedAt: row.published_at ?? row.created_at,
+    isPublic: row.is_public === 1,
     title: row.title,
     style: normalizeStyle(row.style),
     theme: row.theme || DEFAULT_BOOK_THEME_ID,
@@ -331,6 +334,39 @@ export function listBooks(userId: string) {
 export function getBook(userId: string, id: string) {
   const row = selectRowById(userId, id);
   return row ? hydrate(row) : null;
+}
+
+/** Only the owner can share or unshare their book. */
+export function setBookPublic(userId: string, id: string, isPublic: boolean) {
+  const row = selectRowById(userId, id);
+  if (!row) return null;
+  getDatabase()
+    .prepare("UPDATE books SET is_public = ? WHERE user_id = ? AND id = ?")
+    .run(isPublic ? 1 : 0, userId, id);
+  return getBook(userId, id);
+}
+
+/**
+ * Shared books for the home page, newest first. The audience is signed out, so
+ * the result only carries the public image URLs instead of session media.
+ */
+export function listPublicBooks(limit = 6) {
+  const rows = getDatabase()
+    .prepare(
+      `SELECT * FROM books WHERE is_public = 1
+       ORDER BY COALESCE(published_at, created_at) DESC, created_at DESC
+       LIMIT ?`,
+    )
+    .all(limit) as BookRow[];
+  return rows.map((row) => toPublicBookPreview(hydrate(row)));
+}
+
+/** Owner of a shared book; used to resolve its public image without a session. */
+export function findPublicBookOwner(id: string) {
+  const row = getDatabase()
+    .prepare("SELECT user_id FROM books WHERE id = ? AND is_public = 1")
+    .get(id) as { user_id: string } | undefined;
+  return row?.user_id ?? null;
 }
 
 export async function publishBook(

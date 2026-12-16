@@ -52,6 +52,8 @@ export const drafts = {
 export const books = {
   list: async () => (await contentRequest<{ books: PublishedBook[] }>("books")).books,
   get: async (id: string) => (await contentRequest<{ book: PublishedBook }>(`books/${idPath(id)}`)).book,
+  setPublic: async (id: string, isPublic: boolean) =>
+    (await contentRequest<{ book: PublishedBook }>(`books/${idPath(id)}`, "PATCH", { public: isPublic })).book,
   remove: (id: string) => contentRequest(`books/${idPath(id)}`, "DELETE"),
 };
 
