@@ -35,6 +35,12 @@ export interface PublishedBookCharacter {
 
 export interface PublishedBook {
   id: string;
+  /**
+   * Cache-busting token that changes on every publication of this book, so an
+   * overwritten book never keeps serving the previous images from a browser,
+   * CDN or R2 cache. Appended to image URLs and exported in `book.json`.
+   */
+  version?: string;
   draftId?: string;
   publishedAt?: string;
   /** Shared on the home page for everyone, including signed-out visitors. */
@@ -93,8 +99,9 @@ export function bookAssetName(page: Pick<BookPageLike, "kind" | "page">) {
 }
 
 /** Reads a shared book's image without a session, only while it stays public. */
-export function publicBookAssetUrl(bookId: string, asset: string) {
-  return `/api/public-books/${encodeURIComponent(bookId)}/${encodeURIComponent(asset)}`;
+export function publicBookAssetUrl(bookId: string, asset: string, version?: string) {
+  const url = `/api/public-books/${encodeURIComponent(bookId)}/${encodeURIComponent(asset)}`;
+  return version ? `${url}?v=${encodeURIComponent(version)}` : url;
 }
 
 export interface PublicBookPreviewPage {
@@ -131,7 +138,7 @@ export function toPublicBookPreview(book: PublishedBook): PublicBookPreview {
         page: page.page,
         text: page.text,
         ...(page.imageUrl
-          ? { imageUrl: publicBookAssetUrl(book.id, bookAssetName(page)) }
+          ? { imageUrl: publicBookAssetUrl(book.id, bookAssetName(page), book.version) }
           : {}),
       })),
   };

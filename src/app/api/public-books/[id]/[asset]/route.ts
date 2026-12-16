@@ -6,15 +6,17 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const BOOK_ASSET_PATTERN = /^(?:cover|back|page-\d{2})\.webp$/;
-// Short-lived so unpublishing stops new readers without a redeploy.
-const PUBLIC_CACHE = "public, max-age=60";
+// Versioned URLs may be cached forever; a bare one is short-lived so
+// unpublishing (and re-exporting) stops new readers without a redeploy.
+const VERSIONED_CACHE = "public, max-age=31536000, immutable";
+const UNVERSIONED_CACHE = "public, max-age=60";
 
 /**
  * Images of a shared book, readable without a session. A private or missing
  * book answers with the same 404 so book ids cannot be probed.
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; asset: string }> },
 ) {
   const { id, asset } = await context.params;
@@ -22,6 +24,7 @@ export async function GET(
     return new NextResponse(null, { status: 404 });
   }
 
+  const versioned = new URL(request.url).searchParams.has("v");
   const owner = findPublicBookOwner(id);
   if (!owner) return new NextResponse(null, { status: 404 });
 
@@ -35,7 +38,7 @@ export async function GET(
     headers: {
       "Content-Type": guessContentType(asset),
       "Content-Length": String(object.byteSize),
-      "Cache-Control": PUBLIC_CACHE,
+      "Cache-Control": versioned ? VERSIONED_CACHE : UNVERSIONED_CACHE,
       "X-Content-Type-Options": "nosniff",
     },
   });

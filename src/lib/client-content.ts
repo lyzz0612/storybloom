@@ -47,7 +47,8 @@ export const drafts = {
   update: async (id: string, data: UpdateDraftInput) => (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}`, "PATCH", data)).draft,
   remove: (id: string) => contentRequest(`drafts/${idPath(id)}`, "DELETE"),
   fromBook: async (bookId: string) => (await contentRequest<{ draft: StoryDraftView }>("drafts/from-book", "POST", { bookId })).draft,
-  publish: async (id: string) => (await contentRequest<{ book: PublishedBook }>(`drafts/${idPath(id)}/publish`, "POST")).book,
+  publish: async (id: string, target?: { bookId?: string; asNew?: boolean }) =>
+    (await contentRequest<{ book: PublishedBook }>(`drafts/${idPath(id)}/publish`, "POST", target ?? {})).book,
 };
 
 export const books = {

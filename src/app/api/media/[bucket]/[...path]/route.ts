@@ -19,14 +19,17 @@ export const dynamic = "force-dynamic";
 const SHARED_BUCKETS = new Set(["story-audio"]);
 const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 
-const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
+// A `?v=` token changes whenever the bytes behind a fixed path change (a book
+// re-export), so versioned URLs can be cached forever while bare paths cannot.
+const VERSIONED_CACHE = "private, max-age=31536000, immutable";
+const UNVERSIONED_CACHE = "private, max-age=60";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ bucket: string; path: string[] }> },
 ) {
   const { bucket, path: segments } = await context.params;
-  const user = await getAuthenticatedUser(_request);
+  const user = await getAuthenticatedUser(request);
   if (!user) return new NextResponse(null, { status: 404 });
   if (!SHARED_BUCKETS.has(bucket) && segments[0] !== user.id) {
     // Same response as "missing" so other users' paths cannot be probed.
@@ -68,12 +71,13 @@ export async function GET(
     return new NextResponse(null, { status: 404 });
   }
 
+  const versioned = new URL(request.url).searchParams.has("v");
   return new NextResponse(new Uint8Array(data), {
     status: 200,
     headers: {
       "Content-Type": guessContentType(resolved.relativePath),
       "Content-Length": String(size),
-      "Cache-Control": IMMUTABLE_CACHE,
+      "Cache-Control": versioned ? VERSIONED_CACHE : UNVERSIONED_CACHE,
       "X-Content-Type-Options": "nosniff",
     },
   });

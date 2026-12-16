@@ -33,11 +33,16 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+async function pngDataUri() {
+  const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: "red" } }).png().toBuffer();
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
+
 async function illustratedDraft(innerTexts: string[] = ["出发了"]) {
   const draft = createDraft(owner, { title: "小船", innerTexts })!;
-  const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: "red" } }).png().toBuffer();
+  const imageUrl = await pngDataUri();
   const pages = currentRevision(draft).pages.map(page => ({
-    ...page, imageStatus: "complete" as const, imageUrl: `data:image/png;base64,${png.toString("base64")}`,
+    ...page, imageStatus: "complete" as const, imageUrl,
   }));
   return updateDraft(owner, draft.id, { pages })!;
 }
@@ -145,6 +150,146 @@ describe("published book snapshots", () => {
     expect(getBook("user-b", original.id)).toBeNull();
   });
 
+  it("changes the cover and page image URLs on every overwrite", async () => {
+    const draft = await illustratedDraft();
+    const first = await publishDraft(owner, draft.id);
+    const publishedAt = first.publishedAt;
+    const coverBefore = first.pages.find(page => page.kind === "cover")!.imageUrl!;
+    const pageBefore = first.pages.find(page => page.kind === "inner")!.imageUrl!;
+
+    const pages = currentRevision(draft).pages;
+    pages[1].text = "回家了";
+    updateDraft(owner, draft.id, { pages });
+    const second = await publishDraft(owner, draft.id);
+
+    expect(second.id).toBe(first.id);
+    expect(second.publishedAt).toBe(publishedAt);
+    expect(second.version).toBeTruthy();
+    expect(second.version).not.toBe(first.version);
+    const coverAfter = second.pages.find(page => page.kind === "cover")!.imageUrl!;
+    const pageAfter = second.pages.find(page => page.kind === "inner")!.imageUrl!;
+    expect(coverAfter).not.toBe(coverBefore);
+    expect(pageAfter).not.toBe(pageBefore);
+    // Same path, new version: the browser cache key changes with the content.
+    expect(coverAfter.split("?")[0]).toBe(coverBefore.split("?")[0]);
+    expect(pageAfter).toBe(
+      `/api/media/books/${owner}/${first.id}/page-01.webp?v=${second.version}`,
+    );
+  });
+
+  it("replaces the chosen book and moves the draft binding to it", async () => {
+    const draftA = await illustratedDraft(["出发了"]);
+    const draftB = await illustratedDraft(["到岸了"]);
+    const bookA = await publishDraft(owner, draftA.id);
+    const bookB = await publishDraft(owner, draftB.id);
+    const loose = await publishBook(owner, {
+      title: "海边",
+      style: "watercolor",
+      pages: [
+        { kind: "cover", page: 0, text: "封面", imageUrl: await pngDataUri() },
+        { kind: "inner", page: 1, text: "浪花", imageUrl: await pngDataUri() },
+        { kind: "back", page: 2, text: "封底", imageUrl: await pngDataUri() },
+      ],
+      characters: [],
+    });
+    setBookPublic(owner, loose.id, true);
+    const category = createBookCategory(owner, "睡前")!;
+    getDatabase().prepare("UPDATE books SET category_id = ? WHERE id = ?").run(category.id, loose.id);
+
+    const replaced = await publishDraft(owner, draftA.id, { mode: "replace", bookId: loose.id });
+    expect(replaced.id).toBe(loose.id);
+    expect(replaced.title).toBe("小船");
+    expect(replaced.isPublic).toBe(true);
+    expect(replaced.category).toBe("睡前");
+    expect(replaced.createdAt).toBe(loose.createdAt);
+    expect(replaced.draftId).toBe(draftA.id);
+    // The book draftA produced before is released, draftB keeps its own book.
+    expect(getBook(owner, bookA.id)?.draftId).toBeUndefined();
+    expect(getBook(owner, bookB.id)?.draftId).toBe(draftB.id);
+    // Next export without a choice keeps hitting the new binding.
+    expect((await publishDraft(owner, draftA.id)).id).toBe(loose.id);
+  });
+
+  it("publishes a new book on request and releases the previous binding", async () => {
+    const draft = await illustratedDraft();
+    const original = await publishDraft(owner, draft.id);
+    const fresh = await publishDraft(owner, draft.id, { mode: "new" });
+    expect(fresh.id).not.toBe(original.id);
+    expect(fresh.draftId).toBe(draft.id);
+    expect(getBook(owner, original.id)?.draftId).toBeUndefined();
+    expect(listBooks(owner)).toHaveLength(2);
+    expect((await publishDraft(owner, draft.id)).id).toBe(fresh.id);
+  });
+
+  it("refuses to replace a book another draft is bound to", async () => {
+    const draftA = await illustratedDraft(["出发了"]);
+    const draftB = await illustratedDraft(["到岸了"]);
+    await publishDraft(owner, draftA.id);
+    const bookB = await publishDraft(owner, draftB.id);
+
+    await expect(
+      publishDraft(owner, draftA.id, { mode: "replace", bookId: bookB.id }),
+    ).rejects.toMatchObject({ code: "BOOK_REPLACE_CONFLICT" });
+    expect(getBook(owner, bookB.id)).toEqual(bookB);
+    expect(getBook(owner, bookB.id)?.draftId).toBe(draftB.id);
+  });
+
+  it("rejects a replace target that is missing or owned by someone else", async () => {
+    const draft = await illustratedDraft();
+    await expect(
+      publishDraft(owner, draft.id, { mode: "replace", bookId: "missing-book" }),
+    ).rejects.toMatchObject({ code: "BOOK_NOT_FOUND" });
+
+    const foreign = await publishBook("user-b", {
+      title: "别人的书",
+      style: "watercolor",
+      pages: [
+        { kind: "cover", page: 0, text: "封面", imageUrl: await pngDataUri() },
+        { kind: "inner", page: 1, text: "内页", imageUrl: await pngDataUri() },
+        { kind: "back", page: 2, text: "封底", imageUrl: await pngDataUri() },
+      ],
+      characters: [],
+    });
+    await expect(
+      publishDraft(owner, draft.id, { mode: "replace", bookId: foreign.id }),
+    ).rejects.toMatchObject({ code: "BOOK_NOT_FOUND" });
+    expect(listBooks(owner)).toEqual([]);
+    expect(getBook("user-b", foreign.id)).not.toBeNull();
+  });
+
+  it("accepts an explicit target through the publish API", async () => {
+    const login = { username: "publisher", password: "TestPublish123" };
+    const user = await createUser(login);
+    const session = await signIn(login.username, login.password);
+    const cookie = `${SESSION_COOKIE}=${session!.token}`;
+    const draft = createDraft(user.id, { title: "小船", innerTexts: ["出发了"] })!;
+    const image = await pngDataUri();
+    const pages = currentRevision(draft).pages.map(page => ({
+      ...page, imageStatus: "complete" as const, imageUrl: image,
+    }));
+    updateDraft(user.id, draft.id, { pages });
+
+    const first = await publishDraft(user.id, draft.id);
+    const context = { params: Promise.resolve({ id: draft.id }) };
+    const post = (body?: unknown) => POST(new NextRequest(
+      `http://localhost/api/drafts/${draft.id}/publish`,
+      { method: "POST", headers: { cookie }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
+    ), context);
+
+    const replaced = await post({ bookId: first.id });
+    expect(replaced.status).toBe(200);
+    expect((await replaced.json()).book.id).toBe(first.id);
+
+    const asNew = await post({ asNew: true });
+    expect(asNew.status).toBe(200);
+    const fresh = await asNew.json();
+    expect(fresh.book.id).not.toBe(first.id);
+    expect(fresh.book.draftId).toBe(draft.id);
+
+    expect((await post({ bookId: first.id, asNew: true })).status).toBe(400);
+    expect((await post({ bookId: "../escape" })).status).toBe(400);
+  });
+
   it("isolates owners and deletes only the selected snapshot, even on retry", async () => {
     const draft = await illustratedDraft();
     await expect(publishDraft("user-b", draft.id)).rejects.toMatchObject({ code: "BOOK_NOT_FOUND" });
@@ -200,10 +345,12 @@ describe("published book snapshots", () => {
     expect(new Set(shared.map(book => book.id))).toEqual(new Set([first.id, second.id]));
     const preview = shared.find(book => book.id === first.id)!;
     expect(preview).toMatchObject({ id: first.id, title: "小船", pageCount: 1 });
+    const version = getBook(owner, first.id)!.version;
+    expect(version).toBeTruthy();
     expect(preview.pages.map(page => page.imageUrl)).toEqual([
-      `/api/public-books/${first.id}/cover.webp`,
-      `/api/public-books/${first.id}/page-01.webp`,
-      `/api/public-books/${first.id}/back.webp`,
+      `/api/public-books/${first.id}/cover.webp?v=${version}`,
+      `/api/public-books/${first.id}/page-01.webp?v=${version}`,
+      `/api/public-books/${first.id}/back.webp?v=${version}`,
     ]);
     expect(listBooks(owner).find(book => book.id === first.id)?.isPublic).toBe(true);
 
