@@ -7,6 +7,8 @@ import DocumentLanguage from "@/components/layout/DocumentLanguage";
 import { APP_METADATA_BASE } from "@/lib/site-url";
 import { DEFAULT_SHARE_IMAGE, homeSearchCopy } from "@/lib/seo";
 import WebAppRuntime from "@/components/pwa/WebAppRuntime";
+import BookFontFaces from "@/components/book/BookFontFaces";
+import { listBookFontOptions } from "@/lib/fonts/font-registry";
 import Providers from "./providers";
 import "./globals.css";
 import "@/ui/tokens.css";
@@ -55,6 +57,8 @@ export default function RootLayout({
       </head>
       <body data-clarity-mask="true">
         <Providers>
+          {/* One @font-face per registry font for every surface in the app. */}
+          <BookFontFaces initialFonts={listBookFontOptions()} />
           {children}
           <GlobalMiniAudioPlayer />
         </Providers>

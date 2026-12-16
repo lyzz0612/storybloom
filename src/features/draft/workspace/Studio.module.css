@@ -35,3 +35,4 @@
 .fontPreviews span { display: grid; gap: 2px; }
 .fontPreviews b { font-size: var(--sb-sm); font-weight: normal; color: var(--sb-muted); }
 .fontPreviews i { font-style: normal; font-size: var(--sb-md); line-height: 1.5; }
+.fontPreviewActive { border-left: 2px solid var(--sb-accent, #b79b7f); padding-left: var(--sb-space-2); background: var(--sb-surface-2, rgba(183, 155, 127, 0.08)); }

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowClockwise, Plus, UploadSimple, X } from "@phosphor-icons/react";
 import BookFontFace from "@/components/book/BookFontFace";
+import { notifyBookFontsChanged } from "@/components/book/BookFontFaces";
 import PageFrame from "@/components/book/PageFrame";
 import {
   BOOK_FONT_SIZE_LIMITS,
@@ -168,6 +169,9 @@ export default function AdminStyles() {
     setFonts(payload.fonts);
     setFontAudit(payload.audit);
     setFontExport(payload.export);
+    // Refresh the root layout's @font-face list so a fresh upload previews here
+    // without a page reload.
+    notifyBookFontsChanged();
   }
 
   const fontOptions: BookFontOption[] = fonts
@@ -677,7 +681,7 @@ export default function AdminStyles() {
           </label>
           {layoutForm.fontId && <div className={styles.fontPreviews}>
             <BookFontFace fontId={layoutForm.fontId} text={`封面标题一段故事简介${layoutForm.name}`} />
-            <b>所选字体预览</b>
+            <b>所选字体预览：{fonts.find((font) => font.id === layoutForm.fontId)?.name ?? "未知字体"}</b>
             <i style={{ fontFamily: presetTokens(layoutForm).fontStack }}>小满蹲在门口，系好了鞋带。</i>
           </div>}
           <div className={styles.sizeGrid}>

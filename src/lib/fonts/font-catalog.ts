@@ -208,6 +208,45 @@ export function bookFontStack(id: string, family: string, kind: BookThemeFont) {
   return `"${bookFontWebFamily(id)}", "${family.replace(/"/g, "")}", ${BOOK_FONT_STACKS[kind]}`;
 }
 
+/**
+ * Sample copy every style panel renders. It is always part of the globally
+ * injected subset, so the admin layout preview and the draft cover panel look
+ * the same on a machine without any of these fonts installed.
+ */
+export const BOOK_FONT_PREVIEW_TEXT =
+  "小满蹲在门口，系好了鞋带。故事在这里安静地收尾。封面标题一段故事简介家庭自制绘本我的书房";
+
+/**
+ * Characters covered by the root-layout @font-face rules: the 400 most frequent
+ * Chinese characters plus the preview copy. Deduplicated and URL-encoded this
+ * stays well below the 8 KB request line most reverse proxies accept, and the
+ * browser only downloads a face when some text actually uses that family.
+ */
+export const BOOK_FONT_GLOBAL_WEB_TEXT =
+  `${[...COMMON_CJK_SAMPLE].slice(0, 400).join("")}${BOOK_FONT_PREVIEW_TEXT}`;
+
+/** One `@font-face` rule; the URL carries the characters the subset must keep. */
+export function bookFontFaceRule(fontId: string, text: string) {
+  const characters = [...new Set(text)].join("").slice(0, 600);
+  const url = `/api/fonts/${encodeURIComponent(fontId)}?text=${encodeURIComponent(characters)}`;
+  return `@font-face{font-family:"${bookFontWebFamily(fontId)}";src:url("${url}");font-style:normal;font-weight:100 900;font-display:swap;}`;
+}
+
+/** Rules for every available font, rendered once by the root layout. */
+export function bookFontFacesCss(fonts: ReadonlyArray<{ id: string }>, text: string) {
+  return fonts.map((font) => bookFontFaceRule(font.id, text)).join("");
+}
+
+/** Resolves the stack for a picker selection without a server round trip. */
+export function bookFontStackFromOptions(
+  fontId: string | undefined,
+  fonts: ReadonlyArray<{ id: string; stack: string }>,
+  fallback: string,
+) {
+  if (!fontId) return fallback;
+  return fonts.find((font) => font.id === fontId)?.stack ?? fallback;
+}
+
 export function formatFontSize(bytes: number) {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;

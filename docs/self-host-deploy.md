@@ -90,7 +90,7 @@ data/fonts/
   <id>/LICENSE          # 上传时填写的授权说明
 ```
 
-- **网页阅读**：`/api/fonts/<id>?text=…` 按书内字符现场子集化为 WOFF2，首屏只下载几十 KB。
+- **网页阅读**：根布局为每个可用字体注入一条 `@font-face`（服务端首屏即有），后台版式预览、草稿封面/封底面板、阅读页与编辑器共用同一套字体；具体书页再按书内字符向 `/api/fonts/<id>?text=…` 请求 WOFF2 子集，首屏只下载几十 KB，样式面板切换字体立即生效（无需保存或刷新）。
 - **PDF / 封面成图**：由容器内 fontconfig 解析，`docker/boot.cjs` 启动时把 `FONTCONFIG_FILE` 指向 `data/fonts/fonts.conf`。运行中的进程无法重新扫描字体，**新上传的字体需要重启容器（`docker compose restart storybloom`）才会进入导出**；后台会显示待重启列表，期间导出自动回落默认字体并继续成功。
 - 字体被删除或停用后，已发布绘本在网页与导出中都回落默认字体。
 - 可选变量：`STORYBLOOM_FONTS_DIR`（上传目录）、`STORYBLOOM_BUILTIN_FONT_DIR`（内置字体目录）。

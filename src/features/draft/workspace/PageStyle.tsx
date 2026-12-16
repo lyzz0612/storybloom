@@ -133,12 +133,14 @@ export default function PageStyle({ kind, globalTokens, globalLabel, fonts = [],
       </select>
     </Field>
     {fonts.length > 0 && <div className={styles.fontPreviews} aria-label="字体预览">
-      {fonts.map((font) =>
-        <span key={font.id}>
+      {fonts.map((font) => {
+        const active = font.id === (current.fontId ?? globalTokens.fontId);
+        return <span key={font.id} className={active ? styles.fontPreviewActive : undefined}>
           <BookFontFace fontId={font.id} text={`小满的绘本${font.name}`} />
-          <b style={{ fontFamily: font.stack }}>{font.name}</b>
+          <b>{font.name}{active ? " · 当前" : ""}</b>
           <i style={{ fontFamily: font.stack }}>小满蹲在门口，系好了鞋带。</i>
-        </span>)}
+        </span>;
+      })}
     </div>}
     <div className={styles.pageStyleGrid}>
       {SIZE_FIELDS.map((field) =>

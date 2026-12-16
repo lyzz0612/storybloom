@@ -8,11 +8,13 @@ import { CaretLeft, CaretRight, ClockCounterClockwise, ImageSquare } from "@phos
 import { ContentError, bookStyles, contentRequest, drafts } from "@/lib/client-content";
 import type { BookStyleOptions } from "@/lib/client-content";
 import {
+  BOOK_FONT_STACKS,
   resolveBookPageSnapshot,
   type BookLabel,
   type BookPageSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
+import { bookFontStackFromOptions } from "@/lib/fonts/font-catalog";
 import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type StoryDraftView, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
@@ -105,15 +107,21 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const shown = pages.map(view);
   const page = view(source);
   const basePageStyle: BookPageSnapshot = { ...layoutStyle, label };
-  // The server resolves saved stacks; for an unsaved font pick resolve it here
-  // so the preview updates immediately.
-  const withFontStack = (snapshot: BookPageSnapshot): BookPageSnapshot => {
-    if (!snapshot.fontId || snapshot.fontStack) return snapshot;
-    const option = styleOptions?.fonts.find(item => item.id === snapshot.fontId);
-    return option ? { ...snapshot, fontStack: option.stack } : snapshot;
-  };
+  // The server resolves saved stacks; for an unsaved font pick resolve it from
+  // the registry so the canvas switches the moment the dropdown changes.
+  const withFontStack = (snapshot: BookPageSnapshot): BookPageSnapshot =>
+    snapshot.fontId && !snapshot.fontStack
+      ? {
+          ...snapshot,
+          fontStack: bookFontStackFromOptions(
+            snapshot.fontId,
+            styleOptions?.fonts ?? [],
+            BOOK_FONT_STACKS[snapshot.font],
+          ),
+        }
+      : snapshot;
   const pageStyle = page.kind === "inner"
-    ? basePageStyle
+    ? withFontStack(basePageStyle)
     : withFontStack(resolveBookPageSnapshot(basePageStyle, page.kind === "cover" ? draft.coverStyle : draft.backStyle));
   const unfinished = unfinishedPages(shown);
   const [queue] = useState(() => new SaveQueue(async value => {

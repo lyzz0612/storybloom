@@ -8,6 +8,7 @@ import sharp from "sharp";
 import subsetFont from "subset-font";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BookFontFace from "@/components/book/BookFontFace";
+import BookFontFaces from "@/components/book/BookFontFaces";
 import { buildBookManifest } from "@/lib/books/book-manifest";
 import { buildBookPdf } from "@/lib/books/book-pdf";
 import { publishDraft } from "@/lib/books/book-publish-store";
@@ -18,14 +19,21 @@ import { createDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import {
   BOOK_BUILTIN_FONTS,
+  BOOK_FONT_GLOBAL_WEB_TEXT,
+  BOOK_FONT_PREVIEW_TEXT,
   BOOK_FONT_UPLOAD_LIMITS,
+  bookFontFaceRule,
+  bookFontFacesCss,
+  bookFontStack,
+  bookFontStackFromOptions,
   bookFontWebFamily,
   detectFontFormat,
 } from "@/lib/fonts/font-catalog";
+import { BOOK_FONT_STACKS, bookFrameCssVars, resolveBookPageSnapshot } from "@/lib/book-layout";
 import { prepareFontconfig } from "@/lib/fonts/font-fontconfig";
 import { getBuiltinFontRoot, getFontsRoot } from "@/lib/fonts/font-paths";
 import { resolvePdfFontSelection } from "@/lib/fonts/font-pdf";
-import { listBookFonts, resolveBookFont } from "@/lib/fonts/font-registry";
+import { listBookFonts, listBookFontOptions, resolveBookFont, withResolvedFontStack } from "@/lib/fonts/font-registry";
 import { FontParseError, parseFontBuffer } from "@/lib/fonts/font-parse";
 import {
   FontUploadError,
@@ -35,6 +43,7 @@ import {
   setUploadedFontEnabled,
 } from "@/lib/fonts/font-store";
 import { GET as readFontFile } from "@/app/api/fonts/[id]/route";
+import { GET as listFonts } from "@/app/api/fonts/route";
 import { GET as readAdminFonts, POST as uploadFont } from "@/app/api/admin/fonts/route";
 
 const ZCOOL = BOOK_BUILTIN_FONTS.find((font) => font.id === "zcool-kuaile")!;
@@ -353,6 +362,93 @@ describe("admin-only upload endpoint", () => {
 
     const list = await readAdminFonts(new Request("http://localhost/api/admin/fonts"));
     expect(list.status).toBe(401);
+  });
+});
+
+describe("global @font-face injection", () => {
+  it("covers every available font and skips disabled or missing ones", async () => {
+    const uploaded = await install(builtinBytes(ZCOOL), { name: "会被停用的字体" });
+    const available = listBookFontOptions();
+    const css = bookFontFacesCss(available, BOOK_FONT_GLOBAL_WEB_TEXT);
+
+    expect(css.match(/@font-face/g)).toHaveLength(available.length);
+    for (const font of available) expect(css).toContain(bookFontWebFamily(font.id));
+
+    setUploadedFontEnabled(uploaded.id, false, "admin");
+    const after = bookFontFacesCss(listBookFontOptions(), BOOK_FONT_GLOBAL_WEB_TEXT);
+    expect(after).not.toContain(bookFontWebFamily(uploaded.id));
+    // Nothing available means no rule at all: every stack keeps its fallbacks.
+    expect(bookFontFacesCss([], "小满")).toBe("");
+  });
+
+  it("renders the global rules server-side so the first paint already has them", () => {
+    const fonts = listBookFontOptions();
+    const markup = renderToStaticMarkup(createElement(BookFontFaces, { initialFonts: fonts }));
+    expect(markup).toContain("data-storybloom-fonts");
+    expect(markup.match(/@font-face/g)).toHaveLength(fonts.length);
+    for (const font of fonts) expect(markup).toContain(bookFontWebFamily(font.id));
+    expect(markup).toContain(`/api/fonts/${ZCOOL.id}?text=`);
+    expect(renderToStaticMarkup(createElement(BookFontFaces, { initialFonts: [] }))).toBe("");
+  });
+
+  it("includes the preview copy the admin and draft panels render", () => {
+    expect(BOOK_FONT_GLOBAL_WEB_TEXT).toContain(BOOK_FONT_PREVIEW_TEXT);
+    const rule = bookFontFaceRule(ZCOOL.id, BOOK_FONT_GLOBAL_WEB_TEXT);
+    const url = decodeURIComponent(rule);
+    for (const character of BOOK_FONT_PREVIEW_TEXT) expect(url).toContain(character);
+    // The whole rule travels in one request line: keep it proxy friendly.
+    expect(rule.length).toBeLessThan(8000);
+  });
+
+  it("re-requests the subset when the preview text changes", () => {
+    const first = bookFontFaceRule(ZCOOL.id, "小满");
+    const second = bookFontFaceRule(ZCOOL.id, "小满和爸爸");
+    expect(second).not.toBe(first);
+    expect(decodeURIComponent(second)).toContain("爸");
+    // Duplicated characters are collapsed, so the URL stays short.
+    expect(bookFontFaceRule(ZCOOL.id, "小小小小满")).toContain(encodeURIComponent("小满"));
+  });
+
+  it("lists only enabled fonts for the root layout", async () => {
+    const uploaded = await install(builtinBytes(ZCOOL));
+    const body = await (await listFonts()).json();
+    expect(body.fonts).toHaveLength(BOOK_BUILTIN_FONTS.length + 1);
+    expect(body.fonts.map((font: { id: string }) => font.id)).toContain(uploaded.id);
+
+    setUploadedFontEnabled(uploaded.id, false, "admin");
+    const after = await (await listFonts()).json();
+    expect(after.fonts.map((font: { id: string }) => font.id)).not.toContain(uploaded.id);
+  });
+});
+
+describe("style panel switching", () => {
+  it("switches the preview stack the moment another font is picked", () => {
+    const base = {
+      ...tokens(),
+      label: { text: "StoryBloom", note: "家庭自制绘本" },
+      fontId: ZCOOL.id,
+      fontStack: bookFontStack(ZCOOL.id, ZCOOL.family, "sans"),
+    };
+    expect(bookFrameCssVars(base)["--page-font"]).toContain("ZCOOL KuaiLe");
+
+    const picked = resolveBookPageSnapshot(base, { fontId: "noto-serif-cjk-sc" });
+    expect(picked.fontId).toBe("noto-serif-cjk-sc");
+    // The stale stack is dropped so the picker (client) or server resolves it.
+    expect(picked.fontStack).toBeUndefined();
+
+    const resolved = {
+      ...picked,
+      fontStack: bookFontStackFromOptions(picked.fontId, listBookFontOptions(), BOOK_FONT_STACKS[picked.font]),
+    };
+    expect(bookFrameCssVars(resolved)["--page-font"]).toContain("Noto Serif CJK SC");
+  });
+
+  it("falls back to the legacy stack when the picked font disappeared", () => {
+    const stale = { ...tokens(), fontId: "font_gone" };
+    expect(bookFrameCssVars(stale)["--page-font"]).toBe(BOOK_FONT_STACKS.serif);
+    expect(withResolvedFontStack(stale).fontStack).toBe(BOOK_FONT_STACKS.serif);
+    expect(bookFontStackFromOptions("font_gone", listBookFontOptions(), BOOK_FONT_STACKS.sans))
+      .toBe(BOOK_FONT_STACKS.sans);
   });
 });
 
