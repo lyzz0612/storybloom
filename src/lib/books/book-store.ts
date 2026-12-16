@@ -54,8 +54,10 @@ import { isValidCharacterReference } from "@/lib/draft-characters";
  *   books/<userId>/<bookId>/characters.json
  *
  * Publishing writes a staging directory first and swaps it into place with a
- * rename, so readers never observe a half-written book. Each publication owns
- * its own directory, including when based on a previously published book.
+ * rename, so readers never observe a half-written book. Re-exporting a draft
+ * overwrites the book it produced before, keeping that id: the old directory is
+ * moved aside and the new one replaces it, so a shorter book leaves no orphan
+ * pages behind.
  */
 
 const BOOK_BUCKET = "books";
@@ -84,7 +86,10 @@ export type PublishBookPageInput = {
 };
 
 export type PublishBookInput = {
-  /** Legacy source book. Never used as the destination id. */
+  /**
+   * Existing book to overwrite. Its id, public flag, category, creation time
+   * and reading progress stay as they are, so links and favorites keep working.
+   */
   bookId?: string;
   title: string;
   style: IllustrationStyle;
@@ -402,11 +407,14 @@ export async function publishBook(
   const input = validateInput(rawInput);
   const layoutStyle = buildBookLayoutSnapshot(input.theme);
 
-  if (rawInput.bookId && !selectRowById(userId, rawInput.bookId)) {
+  const existing = rawInput.bookId ? selectRowById(userId, rawInput.bookId) : undefined;
+  if (rawInput.bookId && !existing) {
     throw new BookStoreError("BOOK_NOT_FOUND", "没有找到原绘本。");
   }
 
-  const bookId = crypto.randomUUID();
+  // Overwriting reuses the book id: reading links, favorites, reading progress,
+  // the public flag and the category all point at it.
+  const bookId = existing?.id ?? crypto.randomUUID();
   const directory = bookDirectory(userId, bookId);
   const now = nowIso();
   const orderedPages = [...input.pages].sort((a, b) => a.page - b.page);
@@ -435,14 +443,35 @@ export async function publishBook(
   const storedCharacters: PublishedBookCharacter[] = input.characters;
 
   const stagingDirectory = `${userId}/.staging-${bookId}-${crypto.randomUUID()}`;
+  const backupDirectory = `${userId}/.trash-${bookId}-${crypto.randomUUID()}`;
   const target = resolveMediaPath(BOOK_BUCKET, directory).absolutePath;
   const staging = resolveMediaPath(BOOK_BUCKET, stagingDirectory).absolutePath;
-  let moved = false;
+  const backup = resolveMediaPath(BOOK_BUCKET, backupDirectory).absolutePath;
+  const replaced = await pathExists(target);
+  let swapped = false;
   try {
     await stageBook(stagingDirectory, orderedPages, images, input.title, storedCharacters);
+    // The new directory always starts empty, so a book that lost pages cannot
+    // keep stale page images around. The old one only goes away once the swap
+    // succeeded and the row is written.
+    if (replaced) await fs.rename(target, backup);
     await fs.rename(staging, target);
-    moved = true;
+    swapped = true;
     withTransaction((db) => {
+      if (existing) {
+        db.prepare(
+          `UPDATE books SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, page_count = ?,
+                            pages_snapshot = ?, characters_snapshot = ?, layout_style = ?,
+                            draft_id = COALESCE(?, draft_id), published_at = COALESCE(published_at, ?),
+                            updated_at = ?
+           WHERE user_id = ? AND id = ?`,
+        ).run(
+          input.title, input.style, input.theme, input.summary, input.isbn, countBookInnerPages(orderedPages),
+          JSON.stringify(storedPages), JSON.stringify(storedCharacters), JSON.stringify(layoutStyle),
+          draftId ?? null, now, now, userId, bookId,
+        );
+        return;
+      }
       db.prepare(
         `INSERT INTO books (id, user_id, title, style, theme, summary, isbn, page_count, pages_snapshot,
                             characters_snapshot, layout_style, created_at, updated_at, draft_id, published_at)
@@ -453,11 +482,23 @@ export async function publishBook(
         now, now, draftId ?? null, now,
       );
     });
+    if (replaced) await fs.rm(backup, { recursive: true, force: true });
   } catch (error) {
-    await fs.rm(moved ? target : staging, { recursive: true, force: true });
+    if (swapped) await fs.rm(target, { recursive: true, force: true });
+    if (replaced) await fs.rename(backup, target).catch(() => undefined);
+    await fs.rm(staging, { recursive: true, force: true });
     throw error;
   }
   return hydrate(selectRowById(userId, bookId)!);
+}
+
+async function pathExists(absolutePath: string) {
+  try {
+    await fs.stat(absolutePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function stageBook(

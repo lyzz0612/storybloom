@@ -1,11 +1,18 @@
 import "server-only";
 
 import { buildR2BookPackage } from "@/lib/books/book-export";
+import { buildBookR2Folder } from "@/lib/books/book-r2-path";
+import { getDatabase } from "@/lib/db/sqlite";
 import { readR2Config, type R2Config } from "@/lib/storage/r2-config";
 import {
+  createR2KeyDeleter,
+  createR2PrefixLister,
   createR2Sender,
+  deleteR2Prefix,
   joinR2Key,
   uploadR2Objects,
+  type R2KeyDeleter,
+  type R2PrefixLister,
   type R2Sender,
   type R2UploadObject,
 } from "@/lib/storage/r2-upload";
@@ -13,6 +20,8 @@ import {
 export type PublishBookToR2Options = {
   config?: R2Config;
   sender?: R2Sender;
+  lister?: R2PrefixLister;
+  deleter?: R2KeyDeleter;
 };
 
 /**
@@ -22,16 +31,76 @@ export type PublishBookToR2Options = {
  */
 const R2_PICTURE_SUBDIRECTORY = "pictures";
 
+/** `<directory>/pictures/<story-slug>-<id-short>/`, with a trailing slash. */
+export function buildBookR2Prefix(
+  config: R2Config,
+  book: { id: string; title: string },
+) {
+  return `${joinR2Key(
+    config.directory,
+    R2_PICTURE_SUBDIRECTORY,
+    buildBookR2Folder(book),
+  )}/`;
+}
+
+/**
+ * The pre-slug layout used `pictures/<bookId>/`. Exports still purge it so an
+ * upgraded book does not leave a second copy behind for the reader index.
+ */
+function legacyBookR2Prefix(config: R2Config, bookId: string) {
+  return `${joinR2Key(config.directory, R2_PICTURE_SUBDIRECTORY, bookId)}/`;
+}
+
+function readStoredPrefix(userId: string, bookId: string) {
+  const row = getDatabase()
+    .prepare("SELECT r2_prefix FROM books WHERE user_id = ? AND id = ?")
+    .get(userId, bookId) as { r2_prefix: string | null } | undefined;
+  return row?.r2_prefix ?? null;
+}
+
+function writeStoredPrefix(userId: string, bookId: string, prefix: string) {
+  getDatabase()
+    .prepare("UPDATE books SET r2_prefix = ? WHERE user_id = ? AND id = ?")
+    .run(prefix, userId, bookId);
+}
+
+/**
+ * Replaces this book's reader package in R2. The previous objects of the same
+ * book are removed first so a shorter book cannot leave orphan pages behind;
+ * deletion is scoped to the book's own folder (its current prefix, the legacy
+ * `pictures/<bookId>/` folder and the prefix of the last export, which differs
+ * after a rename). `index.json` and other books are never touched.
+ */
 export async function publishBookToR2(
   userId: string,
   bookId: string,
   options: PublishBookToR2Options = {},
 ) {
   const config = options.config ?? readR2Config();
+  // Build first: an incomplete book must not delete the copy already in R2.
   const pkg = await buildR2BookPackage(userId, bookId);
-  const sender = options.sender ?? createR2Sender(config);
-  const objectKey = (name: string) =>
-    joinR2Key(config.directory, R2_PICTURE_SUBDIRECTORY, bookId, name);
+  const prefix = buildBookR2Prefix(config, pkg.book);
+
+  const lister = options.lister ?? createR2PrefixLister(config);
+  const deleter = options.deleter ?? createR2KeyDeleter(config);
+  const stalePrefixes = new Set([
+    prefix,
+    legacyBookR2Prefix(config, bookId),
+  ]);
+  const storedPrefix = readStoredPrefix(userId, bookId);
+  if (storedPrefix) stalePrefixes.add(storedPrefix);
+
+  const deletedKeys: string[] = [];
+  for (const stalePrefix of stalePrefixes) {
+    deletedKeys.push(
+      ...(await deleteR2Prefix(lister, deleter, {
+        bucket: config.bucket,
+        prefix: stalePrefix,
+      })),
+    );
+  }
+
+  const objectKey = (name: string) => `${prefix}${name}`;
   const objects: R2UploadObject[] = [
     {
       key: objectKey("cover.webp"),
@@ -49,6 +118,7 @@ export async function publishBookToR2(
       contentType: "application/json; charset=utf-8",
     },
   ];
-  const keys = await uploadR2Objects(sender, config.bucket, objects);
-  return { book: pkg.book, keys };
+  const keys = await uploadR2Objects(options.sender ?? createR2Sender(config), config.bucket, objects);
+  writeStoredPrefix(userId, bookId, prefix);
+  return { book: pkg.book, prefix, keys, deletedKeys };
 }

@@ -10,6 +10,8 @@ vi.mock("@/lib/storage/r2-upload", async (importOriginal) => {
   return {
     ...actual,
     createR2Sender: () => async () => undefined,
+    createR2PrefixLister: () => async () => [],
+    createR2KeyDeleter: () => async () => undefined,
   };
 });
 
@@ -86,14 +88,13 @@ describe("owner-scoped R2 export API", () => {
       context,
     );
     expect(ownerResponse.status).toBe(200);
-    await expect(ownerResponse.json()).resolves.toMatchObject({
-      bookId: book.id,
-      keys: [
-        `picture-book/books/pictures/${book.id}/cover.webp`,
-        `picture-book/books/pictures/${book.id}/page-01.webp`,
-        `picture-book/books/pictures/${book.id}/book.json`,
-      ],
-    });
+    const body = await ownerResponse.json();
+    expect(body.bookId).toBe(book.id);
+    // The folder is readable (title + id short code) instead of a bare uuid.
+    expect(body.keys).toHaveLength(3);
+    expect(body.keys[0]).toMatch(/^picture-book\/books\/pictures\/小船-[0-9a-z]{8}\/cover\.webp$/);
+    expect(body.keys[1]).toBe(body.keys[0].replace("cover.webp", "page-01.webp"));
+    expect(body.keys[2]).toBe(body.keys[0].replace("cover.webp", "book.json"));
   });
 
   it("returns a not-configured error to the owner when R2 is not configured", async () => {

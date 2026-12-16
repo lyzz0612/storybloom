@@ -123,14 +123,14 @@ describe("book PDF export", () => {
     const draft = await illustratedDraft();
     const book = await publishDraft("alice", draft.id);
     saveBookLabel({ text: "我的书房", note: "" });
-    const second = await publishDraft("alice", draft.id);
+    const second = await publishDraft("alice", (await illustratedDraft()).id);
     const customPdf = await PDFDocument.load((await buildBookPdf("alice", second.id)).pdf, { updateMetadata: false });
     expect(customPdf.getAuthor()).toBe("我的书房");
     expect(customPdf.getCreator()).toBe("StoryBloom");
     expect(customPdf.getProducer()).toBe("StoryBloom");
 
     saveBookLabel({ text: "", note: "" });
-    const blank = await publishDraft("alice", draft.id);
+    const blank = await publishDraft("alice", (await illustratedDraft()).id);
     const blankPdf = await PDFDocument.load((await buildBookPdf("alice", blank.id)).pdf, { updateMetadata: false });
     expect(blankPdf.getAuthor()).toBe("StoryBloom");
     // The first book still keeps the snapshot it was published with.
