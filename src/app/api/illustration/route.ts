@@ -31,7 +31,7 @@ import {
   type StoryAssetRequestPrincipal,
 } from "@/lib/story-asset-principal";
 import { canAccessGenerationResource } from "@/lib/generation-authorization";
-import { QUOTA_EXHAUSTED_MESSAGE, quotaScopes, reserveGeneration } from "@/lib/auth/quota";
+import { QUOTA_EXHAUSTED_MESSAGE, reserveGeneration } from "@/lib/auth/quota";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 
 import {
@@ -526,12 +526,9 @@ export async function POST(req: NextRequest) {
       authorizationPrincipal,
     );
   }
-  // One book's illustrations cost one daily charge, however many pages or
-  // redraws follow; a book already charged today keeps working after the quota
-  // runs out.
-  const quota = reserveGeneration(sessionUser, {
-    scope: quotaScopes.storyIllustrations(parsed.data.storyId),
-  });
+  // Each rendered page costs one daily generation; reruns of an already
+  // pending or finished page return before this point.
+  const quota = reserveGeneration(sessionUser);
   if (!quota.success) {
     return responseWithAssetSession(
       NextResponse.json(

@@ -22,7 +22,7 @@ import {
   AuthenticationError,
   requireAuthenticatedUser,
 } from "@/lib/auth/session";
-import { QUOTA_EXHAUSTED_MESSAGE, quotaScopes, reserveGeneration } from "@/lib/auth/quota";
+import { QUOTA_EXHAUSTED_MESSAGE, reserveGeneration } from "@/lib/auth/quota";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -169,11 +169,11 @@ export async function POST(req: NextRequest) {
       familyVoice: familyVoice || undefined,
     });
 
-    // Read-aloud costs at most one daily charge: cached audio, a joined
-    // in-flight request, and every further page that day are free.
+    // Every synthesis costs one daily generation; audio already on disk (or a
+    // request that is already synthesising the same text) is free.
     const quota = (await hasNarrationAudio(narrationRequest))
       ? null
-      : reserveGeneration(user, { scope: quotaScopes.narration });
+      : reserveGeneration(user);
     if (quota && !quota.success) {
       return NextResponse.json(
         { error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) },

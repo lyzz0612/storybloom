@@ -96,7 +96,12 @@ export default function AccountSettingsPanel() {
         <section className={styles.card}>
           <h2>我的账号</h2>
           <div className={styles.identity}><UserCircle size={32} aria-hidden /><strong>{session.user.username}</strong></div>
-          {quota && <p>今日已生成 {quota.used} 次，剩余 {quota.remaining} 次。</p>}
+          {quota && (
+            <p>
+              今日已生成 {quota.used} 次，
+              {quota.limit > 0 ? `剩余 ${quota.remaining} 次。` : "当前不限次数。"}
+            </p>
+          )}
           <Button variant="secondary" disabled={!!busy} onClick={() => void run("logout")}><SignOut />退出登录</Button>
         </section>
         <AccountPasswordSettings key={session.user.id} email={session.user.username} />

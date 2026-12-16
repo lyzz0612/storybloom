@@ -4,6 +4,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { adminApi, formatDate, formatDay, type AdminUser } from "./admin-client";
 import styles from "./admin.module.css";
 
+/** 0 means unlimited, both for a personal limit and for the default. */
+function limitValueLabel(limit: number | null | undefined) {
+  if (limit === null || limit === undefined) return "?";
+  return limit > 0 ? `${limit} 次/天` : "不限";
+}
+
 export default function AdminUsers() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [defaultDailyLimit, setDefaultDailyLimit] = useState<number>();
@@ -71,7 +77,7 @@ export default function AdminUsers() {
 
   function changeLimit(user: AdminUser) {
     const value = window.prompt(
-      `「${user.username}」每日生成额度（0–10000 的整数；留空 = 默认 ${defaultDailyLimit ?? "?"} 次/天）：`,
+      `「${user.username}」每日生成额度（0 = 不限；正数为每日上限；留空 = 默认 ${limitValueLabel(defaultDailyLimit)}）：`,
       user.dailyLimit === null ? "" : String(user.dailyLimit),
     );
     if (value === null) return;
@@ -80,8 +86,8 @@ export default function AdminUsers() {
 
   function limitLabel(user: AdminUser) {
     return user.dailyLimit === null
-      ? `默认（${defaultDailyLimit ?? "?"} 次）`
-      : `${user.dailyLimit} 次`;
+      ? `默认（${limitValueLabel(defaultDailyLimit)}）`
+      : limitValueLabel(user.dailyLimit);
   }
 
   function removeUser(user: AdminUser) {
@@ -106,12 +112,12 @@ export default function AdminUsers() {
           <label className={styles.field}>初始密码<input name="password" type="text" required minLength={6} autoComplete="off" /></label>
           <label className={styles.field}>显示名（可选）<input name="displayName" autoComplete="off" /></label>
           <label className={styles.field}>
-            每日生成额度（可选，留空 = 默认 {defaultDailyLimit ?? "?"} 次/天）
+            每日生成额度（可选，0 = 不限；留空 = 默认 {limitValueLabel(defaultDailyLimit)}）
             <input
               name="dailyLimit"
               type="number"
               min={0}
-              placeholder={`默认 ${defaultDailyLimit ?? "?"} 次/天`}
+              placeholder={`默认 ${limitValueLabel(defaultDailyLimit)}（0 = 不限）`}
             />
           </label>
           <button className={styles.button} type="submit" disabled={busy}>创建</button>
@@ -121,13 +127,13 @@ export default function AdminUsers() {
       <section className={styles.card}>
         <h2>用户（{users.length}）</h2>
         <p className={styles.muted}>
-          每日生成额度：每个用户当天可发起的 AI 生成次数，未单独设置的用户按默认值（当前{" "}
-          <strong>{defaultDailyLimit ?? "?"} 次/天</strong>）执行；按用户分别计数，每天 0
+          每日生成额度：每次 AI 请求计 1 次（故事生成每请求 1 次、插画每张图 1 次、朗读每次合成 1
+          次、画面描述与分镜每请求 1 次），所有入口共用同一份计数；按用户分别计数，每天 0
           点（中国时间 UTC+8）重置。
         </p>
         <p className={styles.muted}>
-          计次入口（共用同一份额度）：故事生成每次请求计 1 次；同一本绘本当天首次生成插画计 1
-          次，后续各页与重画不再计次；朗读当天首次合成计 1 次，分页播放与重听已合成的音频不计次；同一份草稿或故事文本当天首次生成画面描述、分镜计 1 次。
+          额度值：<strong>0 = 不限</strong>（不做任何限制，也是默认值 {limitValueLabel(defaultDailyLimit)}），
+          正数才是每日上限；未单独设置额度的用户按默认值执行。请求失败会退还额度，未登录请求不计数。
         </p>
         <p className={styles.muted}>
           不计入额度：照片识别人物、家庭角色卡通形象（各自另有次数上限）。额度用尽后，以上计次入口会返回「今日生成额度已用完」。

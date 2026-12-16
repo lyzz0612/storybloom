@@ -44,6 +44,7 @@ vi.mock("@/lib/storage", () => ({
 }));
 
 vi.mock("@/lib/auth/quota", () => ({
+  isUnlimited: (limit: number) => limit <= 0,
   // The route reserves synchronously; reuse the existing reserve mock and
   // unwrap the resolved value so existing expectations keep working.
   reserveGeneration: (...args: unknown[]) => mocks.reserveSync(...args),
@@ -235,7 +236,6 @@ describe("generate route reliable task contract", () => {
   it("rejects story generation with 429 once the daily quota is used up", async () => {
     mocks.reserveSync.mockImplementation(() => ({
       success: false,
-      charged: false,
       limit: 3,
       remaining: 0,
       release: mocks.release,
@@ -248,6 +248,22 @@ describe("generate route reliable task contract", () => {
     expect(body.error).toContain("3");
     expect(mocks.generateStoryText).not.toHaveBeenCalled();
     expect(mocks.cacheStory).not.toHaveBeenCalled();
+  });
+
+  it("labels the response as unlimited when the account has no cap (limit 0)", async () => {
+    mocks.reserveSync.mockImplementation(() => ({
+      success: true,
+      limit: 0,
+      remaining: null,
+      release: mocks.release,
+    }));
+
+    const response = await POST(createRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.freeChanceLabel).toBe("今日生成不限次数");
+    expect(body.freeGenerationsRemaining).toBeUndefined();
   });
 
   it("allows an ordinary family protagonist without a personalization Anchor", async () => {

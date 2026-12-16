@@ -157,78 +157,57 @@ describe("per-user quota", () => {
     expect(quota.getRemainingGenerations(user).used).toBe(0);
   });
 
-  it("shares one daily counter across story, illustration and narration", async () => {
+  it("charges every request from one shared counter, whatever the entry", async () => {
     const { users, quota } = await load();
     const a = await users.createUser({ username: "a1", password: "secret1", dailyLimit: 3 });
     const user = { id: a.id, dailyLimit: 3 };
 
-    const story = quota.reserveGeneration(user);
-    const illustrations = quota.reserveGeneration(user, {
-      scope: quota.quotaScopes.storyIllustrations("story-1"),
-    });
-    const narration = quota.reserveGeneration(user, {
-      scope: quota.quotaScopes.narration,
-    });
-    expect([story.success, illustrations.success, narration.success]).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    // Story generation, one illustration page and one narration synthesis.
+    expect(quota.reserveGeneration(user).success).toBe(true);
+    expect(quota.reserveGeneration(user).success).toBe(true);
+    expect(quota.reserveGeneration(user).success).toBe(true);
     expect(quota.getRemainingGenerations(user)).toEqual({ limit: 3, used: 3, remaining: 0 });
 
-    // The shared counter is exhausted: every entry is rejected from now on.
+    // Same counter, so every entry is rejected once it is used up.
     expect(quota.reserveGeneration(user).success).toBe(false);
-    expect(
-      quota.reserveGeneration(user, {
-        scope: quota.quotaScopes.storyIllustrations("story-2"),
-      }).success,
-    ).toBe(false);
+    expect(quota.getRemainingGenerations(user).used).toBe(3);
   });
 
-  it("charges a scoped entry once per day, even after the quota is used up", async () => {
+  it("treats 0 as unlimited: no request is ever rejected", async () => {
+    vi.stubEnv("FREE_GENERATION_DAILY_LIMIT", "0");
+    const { users, quota } = await load();
+    const a = await users.createUser({ username: "a1", password: "secret1" });
+    const user = { id: a.id, dailyLimit: null };
+
+    expect(quota.getUserDailyLimit(user)).toBe(0);
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      expect(quota.reserveGeneration(user).success).toBe(true);
+    }
+    expect(quota.getRemainingGenerations(user)).toEqual({ limit: 0, used: 12, remaining: null });
+
+    const explicitZero = await users.createUser({ username: "a2", password: "secret1", dailyLimit: 0 });
+    const zeroUser = { id: explicitZero.id, dailyLimit: 0 };
+    expect(quota.reserveGeneration(zeroUser)).toMatchObject({ success: true, limit: 0, remaining: null });
+  });
+
+  it("refunds the charge when the request fails", async () => {
     const { users, quota } = await load();
     const a = await users.createUser({ username: "a1", password: "secret1", dailyLimit: 1 });
     const user = { id: a.id, dailyLimit: 1 };
-    const scope = quota.quotaScopes.draftEditing("draft-1");
 
-    const first = quota.reserveGeneration(user, { scope });
-    expect(first).toMatchObject({ success: true, charged: true, remaining: 0 });
-
-    // A second page of the same draft joins the charge already paid today.
-    const second = quota.reserveGeneration(user, { scope });
-    expect(second).toMatchObject({ success: true, charged: false, remaining: 0 });
-    expect(quota.getRemainingGenerations(user).used).toBe(1);
-
-    // Another draft needs a fresh charge, which the quota no longer allows.
-    expect(
-      quota.reserveGeneration(user, {
-        scope: quota.quotaScopes.draftEditing("draft-2"),
-      }).success,
-    ).toBe(false);
-  });
-
-  it("refunds a scoped charge on release so a retry charges again", async () => {
-    const { users, quota } = await load();
-    const a = await users.createUser({ username: "a1", password: "secret1", dailyLimit: 1 });
-    const user = { id: a.id, dailyLimit: 1 };
-    const scope = quota.quotaScopes.storyIllustrations("story-1");
-
-    const failed = quota.reserveGeneration(user, { scope });
+    const failed = quota.reserveGeneration(user);
+    expect(failed.success).toBe(true);
     await failed.release();
     expect(quota.getRemainingGenerations(user).used).toBe(0);
 
-    const retry = quota.reserveGeneration(user, { scope });
-    expect(retry).toMatchObject({ success: true, charged: true });
+    // The refund freed the only slot, so a retry succeeds again.
+    expect(quota.reserveGeneration(user).success).toBe(true);
   });
 
   it("reserves by user id for routes that only carry the id", async () => {
     const { users, quota } = await load();
     const a = await users.createUser({ username: "a1", password: "secret1", dailyLimit: 0 });
-    expect(
-      quota.reserveGenerationForUser(a.id, {
-        scope: quota.quotaScopes.narration,
-      }).success,
-    ).toBe(false);
+    expect(quota.reserveGenerationForUser(a.id).success).toBe(true);
     expect(quota.reserveGenerationForUser("missing-user").success).toBe(false);
   });
 });

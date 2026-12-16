@@ -7,7 +7,6 @@ import { isStoryboardPageCount } from "@/lib/storyboard-split";
 import { boardConnection, boardFailure, boardInstruction, boardJson, boardRequest, generateBoard } from "@/lib/stories/board-ai";
 import {
   QUOTA_EXHAUSTED_MESSAGE,
-  quotaScopes,
   reserveGenerationForUser,
 } from "@/lib/auth/quota";
 
@@ -29,10 +28,8 @@ export function POST(request: Request, { params }: Context) {
     const { pageCount, instruction } = input.parse(await request.json().catch(() => null));
     const connection = await boardConnection(request, userId);
     if (connection instanceof Response) return connection;
-    // One charge per story text per day covers all storyboard attempts.
-    const quota = reserveGenerationForUser(userId, {
-      scope: quotaScopes.storyTextEditing(id),
-    });
+    // Every storyboard rebuild costs one daily generation.
+    const quota = reserveGenerationForUser(userId);
     if (!quota.success) {
       return boardJson({ error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) }, 429);
     }

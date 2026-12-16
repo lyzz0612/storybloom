@@ -29,7 +29,7 @@ import { selectDraftCastReferences } from "@/lib/draft-cast-references";
 import { buildDraftIllustrationPrompt } from "@/lib/draft-illustration-prompt";
 import { bookImageSize } from "@/lib/book-layout";
 import { allowIpRequest } from "@/lib/request-rate-limit";
-import { QUOTA_EXHAUSTED_MESSAGE, quotaScopes, reserveGeneration } from "@/lib/auth/quota";
+import { QUOTA_EXHAUSTED_MESSAGE, reserveGeneration } from "@/lib/auth/quota";
 import { buildMediaUrl, removeMediaObjects, writeMediaObject } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
@@ -229,11 +229,9 @@ export async function POST(request: Request) {
     return errorResponse("生成太频繁了，请稍后再试。", 429);
   }
 
-  // One draft's illustrations cost one daily charge, however many pages or
-  // redraws follow; a draft already charged today keeps working.
-  const quota = reserveGeneration(user, {
-    scope: quotaScopes.draftIllustrations(input.draftId),
-  });
+  // Every page render costs one daily generation; joining an active task above
+  // returns before this point.
+  const quota = reserveGeneration(user);
   if (!quota.success) {
     return errorResponse(QUOTA_EXHAUSTED_MESSAGE(quota.limit), 429);
   }

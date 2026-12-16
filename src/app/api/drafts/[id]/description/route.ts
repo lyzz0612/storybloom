@@ -8,7 +8,6 @@ import { getDraft } from "@/lib/drafts/draft-store";
 import { allowIpRequest } from "@/lib/request-rate-limit";
 import {
   QUOTA_EXHAUSTED_MESSAGE,
-  quotaScopes,
   reserveGenerationForUser,
 } from "@/lib/auth/quota";
 
@@ -26,10 +25,8 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     if (!await allowIpRequest(request, { limit: 40, window: "1 h", windowMs: 3600000, prefix: "page-description", identifier: userId })) {
       throw new JsonChatError("生成画面描述过于频繁，请稍后再试。", 429);
     }
-    // Page descriptions and board regeneration share one charge per draft/day.
-    const quota = reserveGenerationForUser(userId, {
-      scope: quotaScopes.draftEditing(id),
-    });
+    // Every description request costs one daily generation.
+    const quota = reserveGenerationForUser(userId);
     if (!quota.success) {
       throw new JsonChatError(QUOTA_EXHAUSTED_MESSAGE(quota.limit), 429);
     }

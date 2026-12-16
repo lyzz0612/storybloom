@@ -31,7 +31,7 @@ export type AuthSession = {
   access_token: "";
 };
 
-export type AuthQuota = { limit: number; used: number; remaining: number };
+export type AuthQuota = { limit: number; used: number; remaining: number | null };
 
 /**
  * Stand-in for the hosted Supabase client. Components still pass `supabase` to

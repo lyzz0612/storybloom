@@ -82,9 +82,6 @@ vi.mock("@/lib/auth/session", () => ({
 vi.mock("@/lib/auth/quota", () => ({
   QUOTA_EXHAUSTED_MESSAGE: (limit: number) =>
     `今日生成额度（${limit} 次）已用完，请明天再试。`,
-  quotaScopes: {
-    storyIllustrations: (storyId: string) => `illustration:story:${storyId}`,
-  },
   reserveGeneration: (...args: unknown[]) => mocks.reserveGeneration(...args),
 }));
 
@@ -211,7 +208,6 @@ describe("illustration route request control", () => {
     mocks.allowIpRequest.mockResolvedValue(true);
     mocks.reserveGeneration.mockReturnValue({
       success: true,
-      charged: true,
       limit: 3,
       remaining: 2,
       release: vi.fn().mockResolvedValue(undefined),
@@ -255,7 +251,6 @@ describe("illustration route request control", () => {
     mocks.getCachedStory.mockResolvedValue(createStory(createPage({ imageStatus: "demo" })));
     mocks.reserveGeneration.mockReturnValueOnce({
       success: false,
-      charged: false,
       limit: 3,
       remaining: 0,
       release: vi.fn(),
@@ -269,11 +264,25 @@ describe("illustration route request control", () => {
     });
     expect(mocks.reserveGeneration).toHaveBeenCalledWith(
       expect.objectContaining({ id: "user-1" }),
-      { scope: "illustration:story:story-12345678" },
     );
     // Nothing is drawn and the page state stays untouched.
     expect(mocks.mutateCachedStory).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it("draws without charging when the account is unlimited (limit 0)", async () => {
+    mocks.getCachedStory.mockResolvedValue(createStory(createPage({ imageStatus: "demo" })));
+    mocks.reserveGeneration.mockReturnValueOnce({
+      success: true,
+      limit: 0,
+      remaining: null,
+      release: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const response = await POST(createPageRequest(1));
+
+    expect(response.status).toBe(202);
+    expect(mocks.after).toHaveBeenCalled();
   });
 
   it("replans a saved family-photo retry using the configured reference provider", async () => {

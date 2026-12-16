@@ -24,6 +24,7 @@ import {
   classifyGenerationError,
   logGenerationEvent,
 } from "@/lib/generation-observability";
+import { isUnlimited } from "@/lib/auth/quota";
 import type { TextGenerationTask } from "@/lib/text-generation-task";
 import type {
   FamilyCharacterInput,
@@ -95,9 +96,11 @@ function createGenerateResponse(input: {
     pages: input.pages,
     totalPages: input.pages.length,
     generationMode: "live",
-    freeChanceLabel: hasRemaining
-      ? `今日剩余 ${input.freeGenerationsRemaining} / ${input.dailyLimit} 次`
-      : `今日免费生成 ${input.dailyLimit} 次`,
+    freeChanceLabel: isUnlimited(input.dailyLimit)
+      ? "今日生成不限次数"
+      : hasRemaining
+        ? `今日剩余 ${input.freeGenerationsRemaining} / ${input.dailyLimit} 次`
+        : `今日免费生成 ${input.dailyLimit} 次`,
     ...(hasRemaining
       ? {
           freeGenerationsRemaining: input.freeGenerationsRemaining,

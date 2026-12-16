@@ -217,14 +217,15 @@ export function requireDurableStorage(reason?: string) {
 
 export const assertDurableStorage = requireDurableStorage;
 
+/**
+ * Default per-user daily generation quota. `0` means unlimited, which is the
+ * default so a fresh install can use every AI entry without an admin setting.
+ */
 export function getDailyFreeGenerationLimit() {
   const rawLimit = process.env.FREE_GENERATION_DAILY_LIMIT;
-  const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 3;
-
-  if (!Number.isFinite(parsedLimit) || parsedLimit < 1) {
-    return 3;
-  }
-
+  if (!rawLimit?.trim()) return 0;
+  const parsedLimit = Number.parseInt(rawLimit, 10);
+  if (!Number.isFinite(parsedLimit) || parsedLimit < 0) return 0;
   return parsedLimit;
 }
 

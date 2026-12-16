@@ -55,7 +55,6 @@ vi.mock("@/lib/narration-audio-server", () => ({
 vi.mock("@/lib/auth/quota", () => ({
   QUOTA_EXHAUSTED_MESSAGE: (limit: number) =>
     `今日生成额度（${limit} 次）已用完，请明天再试。`,
-  quotaScopes: { narration: "narration" },
   reserveGeneration: (...args: unknown[]) => mocks.reserveGeneration(...args),
 }));
 
@@ -73,7 +72,6 @@ function createRequest() {
 
 const successReservation = () => ({
   success: true,
-  charged: true,
   limit: 3,
   remaining: 2,
   release: vi.fn().mockResolvedValue(undefined),
@@ -100,7 +98,6 @@ describe("audio route quota", () => {
     expect(response.status).toBe(200);
     expect(mocks.reserveGeneration).toHaveBeenCalledWith(
       expect.objectContaining({ id: "user-1" }),
-      { scope: "narration" },
     );
     expect(mocks.prepareNarrationAudio).toHaveBeenCalled();
   });
@@ -108,7 +105,6 @@ describe("audio route quota", () => {
   it("rejects with 429 once the shared quota is used up", async () => {
     mocks.reserveGeneration.mockReturnValue({
       success: false,
-      charged: false,
       limit: 3,
       remaining: 0,
       release: vi.fn(),
@@ -121,6 +117,20 @@ describe("audio route quota", () => {
       error: expect.stringContaining("额度"),
     });
     expect(mocks.prepareNarrationAudio).not.toHaveBeenCalled();
+  });
+
+  it("synthesises without a cap when the account is unlimited (limit 0)", async () => {
+    mocks.reserveGeneration.mockReturnValue({
+      success: true,
+      limit: 0,
+      remaining: null,
+      release: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const response = await POST(createRequest());
+
+    expect(response.status).toBe(200);
+    expect(mocks.prepareNarrationAudio).toHaveBeenCalled();
   });
 
   it("does not charge narration that is already cached on disk", async () => {

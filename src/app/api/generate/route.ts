@@ -30,7 +30,7 @@ import {
   getAuthenticatedUser,
   requireAuthenticatedUser,
 } from "@/lib/auth/session";
-import { reserveGeneration } from "@/lib/auth/quota";
+import { isUnlimited, reserveGeneration } from "@/lib/auth/quota";
 import {
   classifyGenerationError,
   logGenerationEvent,
@@ -217,9 +217,11 @@ function createGenerateResponse(input: {
     pages: input.pages,
     totalPages: input.pages.length,
     generationMode: "live",
-    freeChanceLabel: hasRemaining
-      ? `今日剩余 ${input.freeGenerationsRemaining} / ${input.dailyLimit} 次`
-      : `今日免费生成 ${input.dailyLimit} 次`,
+    freeChanceLabel: isUnlimited(input.dailyLimit)
+      ? "今日生成不限次数"
+      : hasRemaining
+        ? `今日剩余 ${input.freeGenerationsRemaining} / ${input.dailyLimit} 次`
+        : `今日免费生成 ${input.dailyLimit} 次`,
     ...(hasRemaining
       ? {
           freeGenerationsRemaining: input.freeGenerationsRemaining,
@@ -238,6 +240,7 @@ function createGenerateResponseFromStory(
   >,
 ): GenerateResponse {
   const hasRemaining = previousResult?.freeGenerationsRemaining !== undefined;
+  const limit = previousResult?.freeGenerationsLimit ?? getDailyFreeGenerationLimit();
   return {
     storyId: story.id,
     input: createPublicStoryInput(story.input),
@@ -247,16 +250,15 @@ function createGenerateResponseFromStory(
     generationMode: story.generationMode,
     freeChanceLabel:
       previousResult?.freeChanceLabel ||
-      (hasRemaining
-        ? `今日剩余 ${previousResult.freeGenerationsRemaining} / ${
-            previousResult.freeGenerationsLimit || getDailyFreeGenerationLimit()
-          } 次`
-        : `今日免费生成 ${getDailyFreeGenerationLimit()} 次`),
+      (isUnlimited(limit)
+        ? "今日生成不限次数"
+        : hasRemaining
+          ? `今日剩余 ${previousResult.freeGenerationsRemaining} / ${limit} 次`
+          : `今日免费生成 ${limit} 次`),
     ...(hasRemaining
       ? {
           freeGenerationsRemaining: previousResult.freeGenerationsRemaining,
-          freeGenerationsLimit:
-            previousResult.freeGenerationsLimit || getDailyFreeGenerationLimit(),
+          freeGenerationsLimit: limit,
         }
       : {}),
     imagesPending: !story.pages.every((page) => page.imageStatus === "complete"),
@@ -742,7 +744,8 @@ export async function POST(req: NextRequest) {
   const rateLimitReservation = reserveGeneration(sessionUser);
   const dailyLimit = rateLimitReservation.limit;
   const success = rateLimitReservation.success;
-  const remaining = rateLimitReservation.remaining;
+  // `undefined` (unlimited) keeps the response free of remaining/limit fields.
+  const remaining = rateLimitReservation.remaining ?? undefined;
 
   if (!success) {
     return NextResponse.json(

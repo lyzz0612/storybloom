@@ -4,7 +4,6 @@ import { BOOK_INNER_PAGE_MAX } from "@/lib/books/book-model";
 import { boardConnection, boardInstruction, boardJson, boardRequest, generateBoard } from "@/lib/stories/board-ai";
 import {
   QUOTA_EXHAUSTED_MESSAGE,
-  quotaScopes,
   reserveGenerationForUser,
 } from "@/lib/auth/quota";
 
@@ -29,10 +28,8 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     }
     const connection = await boardConnection(request, userId);
     if (connection instanceof Response) return connection;
-    // Board regeneration shares one charge per draft/day with page descriptions.
-    const quota = reserveGenerationForUser(userId, {
-      scope: quotaScopes.draftEditing(id),
-    });
+    // Every storyboard rebuild costs one daily generation.
+    const quota = reserveGenerationForUser(userId);
     if (!quota.success) {
       return boardJson({ error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) }, 429);
     }
