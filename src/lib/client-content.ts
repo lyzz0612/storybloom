@@ -2,7 +2,7 @@ import type { Inspiration, InspirationInput } from "@/lib/inspirations/inspirati
 import type { StoryText, StoryTextSource } from "@/lib/stories/story-text-model";
 import type { StoryDraftView } from "@/lib/drafts/draft-model";
 import type { CreateDraftInput, UpdateDraftInput, listDraftSummaries } from "@/lib/drafts/draft-store";
-import type { PublishedBook } from "@/lib/books/book-model";
+import type { PublishedBook, BookCategorySummary } from "@/lib/books/book-model";
 import type { BookStyleTokens } from "@/lib/book-layout";
 
 export class ContentError extends Error {
@@ -54,7 +54,18 @@ export const books = {
   get: async (id: string) => (await contentRequest<{ book: PublishedBook }>(`books/${idPath(id)}`)).book,
   setPublic: async (id: string, isPublic: boolean) =>
     (await contentRequest<{ book: PublishedBook }>(`books/${idPath(id)}`, "PATCH", { public: isPublic })).book,
+  setCategory: async (id: string, categoryId: string | null) =>
+    (await contentRequest<{ book: PublishedBook }>(`books/${idPath(id)}`, "PATCH", { categoryId })).book,
   remove: (id: string) => contentRequest(`books/${idPath(id)}`, "DELETE"),
+};
+
+export const bookCategories = {
+  list: async () => (await contentRequest<{ categories: BookCategorySummary[] }>("book-categories")).categories,
+  create: async (name: string) =>
+    (await contentRequest<{ category: BookCategorySummary }>("book-categories", "POST", { name })).category,
+  rename: async (id: string, name: string) =>
+    (await contentRequest<{ category: BookCategorySummary }>(`book-categories/${idPath(id)}`, "PATCH", { name })).category,
+  remove: (id: string) => contentRequest(`book-categories/${idPath(id)}`, "DELETE"),
 };
 
 export type BookStyleOptions = {

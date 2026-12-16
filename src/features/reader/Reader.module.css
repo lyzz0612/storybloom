@@ -33,6 +33,28 @@
   font-size: var(--sb-sm);
   color: var(--sb-muted);
 }
+.categoryBar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--sb-space-2);
+  margin-top: var(--sb-space-4);
+  color: var(--sb-muted);
+  font-size: var(--sb-sm);
+}
+.categoryBar select {
+  min-height: var(--sb-touch);
+  padding: var(--sb-space-2) var(--sb-space-3);
+  border: 1px solid var(--sb-line);
+  border-radius: var(--sb-radius-sm);
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  font: 500 var(--sb-sm)/1.4 var(--sb-sans);
+}
+.categoryBar small { color: var(--sb-muted); }
+.categoryBar a { color: var(--sb-sage); font-weight: 600; }
+.categoryBar :is(select, a):focus-visible { outline: var(--sb-focus); }
 .controls {
   position: sticky;
   bottom: 0;

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { AuthenticationError, requireAuthenticatedUser } from "@/lib/auth/session";
+import { BookCategoryError, setBookCategory } from "@/lib/books/book-category-store";
 import { deleteBook, getBook } from "@/lib/books/book-publish-store";
 import { setBookPublic } from "@/lib/books/book-store";
 
@@ -12,7 +13,12 @@ const NO_STORE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
-const visibilitySchema = z.object({ public: z.boolean() });
+// A book's editable state stays a single PATCH: either the home-page visibility
+// or the category; `categoryId: null` means uncategorized.
+const updateSchema = z.union([
+  z.object({ public: z.boolean() }),
+  z.object({ categoryId: z.string().min(1).max(64).nullable() }),
+]);
 
 export async function PATCH(
   request: NextRequest,
@@ -21,15 +27,17 @@ export async function PATCH(
   try {
     const user = await requireAuthenticatedUser(request);
     const body = await request.json().catch(() => null);
-    const parsed = visibilitySchema.safeParse(body);
+    const parsed = updateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "公开设置无效。" },
+        { error: "绘本设置无效。" },
         { status: 400, headers: NO_STORE_HEADERS },
       );
     }
     const { id } = await context.params;
-    const book = setBookPublic(user.id, id, parsed.data.public);
+    const book = "public" in parsed.data
+      ? setBookPublic(user.id, id, parsed.data.public)
+      : setBookCategory(user.id, id, parsed.data.categoryId);
     if (!book) {
       return NextResponse.json(
         { error: "没有找到这本绘本。" },
@@ -44,9 +52,15 @@ export async function PATCH(
         { status: 401, headers: NO_STORE_HEADERS },
       );
     }
-    console.error("[books] visibility update failed", error);
+    if (error instanceof BookCategoryError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.code === "CATEGORY_NOT_FOUND" ? 404 : 400, headers: NO_STORE_HEADERS },
+      );
+    }
+    console.error("[books] update failed", error);
     return NextResponse.json(
-      { error: "公开设置暂时无法保存，请稍后再试。" },
+      { error: "绘本设置暂时无法保存，请稍后再试。" },
       { status: 500, headers: NO_STORE_HEADERS },
     );
   }

@@ -13,6 +13,8 @@ export interface BookManifest {
   id: string;
   title: string;
   summary: string;
+  /** Shared cross-repository contract: single category name, "" when unset. */
+  category: string;
   format: "images";
   cover: string;
   pages: BookManifestPage[];
@@ -46,6 +48,7 @@ export function buildBookManifest(
     id: book.id,
     title: book.title,
     summary: book.summary,
+    category: book.category,
     format: "images",
     cover: "cover.webp",
     pages,

@@ -1,12 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, Globe, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
-import { books, drafts } from "@/lib/client-content";
-import type { PublishedBook } from "@/lib/books/book-model";
+import { books, bookCategories, drafts } from "@/lib/client-content";
+import type { BookCategorySummary, PublishedBook } from "@/lib/books/book-model";
 import { Button, EmptyState, IconButton, PageHeader, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
 import { loadPositions, rememberPage } from "./progress";
@@ -57,6 +58,10 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const [visibilityNotice, setVisibilityNotice] = useState<{ tone: "success" | "error"; text: string }>();
   const [missingImage, setMissingImage] = useState("");
   const [videoOpen, setVideoOpen] = useState(false);
+  const [categories, setCategories] = useState<BookCategorySummary[]>([]);
+  const [categoryId, setCategoryId] = useState<string | null>(book.categoryId);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [categoryNotice, setCategoryNotice] = useState<{ tone: "success" | "error"; text: string }>();
   const skipRestore = useRef(unavailable);
   const touch = useRef<{ x: number; y: number }>();
   const last = pages.length - 1;
@@ -124,6 +129,12 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     return () => { controller.abort(); audio.onended = null; audio.pause(); audio.removeAttribute("src"); audio.load(); };
   }, [index, speaking, narration]);
 
+  useEffect(() => {
+    let active = true;
+    bookCategories.list().then(rows => { if (active) setCategories(rows); }, () => {});
+    return () => { active = false; };
+  }, []);
+
   async function copy() {
     setCopying(true);
     setCopyError("");
@@ -148,6 +159,23 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
       setPublishNotice({ tone: "error", text: cause instanceof Error ? cause.message : "发布到 R2 失败，请稍后再试。" });
     } finally {
       setPublishing(false);
+    }
+  }
+
+  async function changeCategory(next: string) {
+    setSavingCategory(true);
+    setCategoryNotice(undefined);
+    try {
+      const updated = await books.setCategory(book.id, next || null);
+      setCategoryId(updated.categoryId);
+      setCategoryNotice({
+        tone: "success",
+        text: updated.category ? `已归入「${updated.category}」。` : "已移出分类，归为未分类。",
+      });
+    } catch (cause) {
+      setCategoryNotice({ tone: "error", text: cause instanceof Error ? cause.message : "分类保存失败，请稍后再试。" });
+    } finally {
+      setSavingCategory(false);
     }
   }
 
@@ -184,6 +212,17 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     {audioError && <Toast tone="error" onClose={() => setAudioError("")}>{audioError}</Toast>}
     {publishNotice && <Toast tone={publishNotice.tone} onClose={() => setPublishNotice(undefined)}>{publishNotice.text}</Toast>}
     {visibilityNotice && <Toast tone={visibilityNotice.tone} onClose={() => setVisibilityNotice(undefined)}>{visibilityNotice.text}</Toast>}
+    {categoryNotice && <Toast tone={categoryNotice.tone} onClose={() => setCategoryNotice(undefined)}>{categoryNotice.text}</Toast>}
+    <div className={styles.categoryBar}>
+      <label htmlFor="book-category">分类</label>
+      <select id="book-category" value={categoryId ?? ""} disabled={savingCategory}
+        onChange={event => void changeCategory(event.target.value)}>
+        <option value="">未分类</option>
+        {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+      </select>
+      {savingCategory && <small role="status">正在保存…</small>}
+      {!categories.length && !savingCategory && <small>还没有分类，可在<Link href="/me/books">我的绘本</Link>里新建。</small>}
+    </div>
     <article className={styles.stage} aria-label={caption}
       onTouchStart={event => {
         const point = event.touches[0];

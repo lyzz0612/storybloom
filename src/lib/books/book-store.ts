@@ -127,9 +127,17 @@ type BookRow = {
   pages_snapshot: string;
   characters_snapshot: string;
   is_public: number;
+  category_id: string | null;
+  /** Joined from `book_categories`; null when the book is uncategorized. */
+  category_name: string | null;
   created_at: string;
   updated_at: string;
 };
+
+/** Every read joins the owner-scoped category so `category` is always a name. */
+const BOOK_SELECT = `SELECT b.*, c.name AS category_name
+  FROM books b
+  LEFT JOIN book_categories c ON c.id = b.category_id AND c.user_id = b.user_id`;
 
 function bookDirectory(userId: string, bookId: string) {
   return `${userId}/${bookId}`;
@@ -137,7 +145,7 @@ function bookDirectory(userId: string, bookId: string) {
 
 function selectRowById(userId: string, id: string) {
   return getDatabase()
-    .prepare("SELECT * FROM books WHERE user_id = ? AND id = ?")
+    .prepare(`${BOOK_SELECT} WHERE b.user_id = ? AND b.id = ?`)
     .get(userId, id) as BookRow | undefined;
 }
 
@@ -170,6 +178,8 @@ function hydrate(row: BookRow): PublishedBook {
     layoutStyle: layoutStyle ?? buildBookLayoutSnapshot(row.theme),
     summary: normalizeBookSummary(row.summary),
     isbn: normalizeBookIsbn(row.isbn),
+    category: row.category_name ?? "",
+    categoryId: row.category_id,
     pageCount: row.page_count,
     pages: pages.map((page) => ({
       kind: page.kind,
@@ -326,8 +336,23 @@ async function toWebp(bytes: Buffer) {
 
 export function listBooks(userId: string) {
   const rows = getDatabase()
-    .prepare("SELECT * FROM books WHERE user_id = ? ORDER BY updated_at DESC")
+    .prepare(`${BOOK_SELECT} WHERE b.user_id = ? ORDER BY b.updated_at DESC`)
     .all(userId) as BookRow[];
+  return rows.map(hydrate);
+}
+
+/**
+ * Books of one category. `null` selects the uncategorized shelf, so the UI never
+ * has to treat "no category" as a fake category row.
+ */
+export function listBooksByCategory(userId: string, categoryId: string | null) {
+  const rows = getDatabase()
+    .prepare(
+      categoryId === null
+        ? `${BOOK_SELECT} WHERE b.user_id = ? AND b.category_id IS NULL ORDER BY b.updated_at DESC`
+        : `${BOOK_SELECT} WHERE b.user_id = ? AND b.category_id = ? ORDER BY b.updated_at DESC`,
+    )
+    .all(...(categoryId === null ? [userId] : [userId, categoryId])) as BookRow[];
   return rows.map(hydrate);
 }
 
@@ -353,8 +378,8 @@ export function setBookPublic(userId: string, id: string, isPublic: boolean) {
 export function listPublicBooks(limit = 6) {
   const rows = getDatabase()
     .prepare(
-      `SELECT * FROM books WHERE is_public = 1
-       ORDER BY COALESCE(published_at, created_at) DESC, created_at DESC
+      `${BOOK_SELECT} WHERE b.is_public = 1
+       ORDER BY COALESCE(b.published_at, b.created_at) DESC, b.created_at DESC
        LIMIT ?`,
     )
     .all(limit) as BookRow[];

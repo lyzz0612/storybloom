@@ -23,6 +23,8 @@ type ShelfBook = {
   title: string;
   englishTitle?: string;
   meta: string;
+  /** Category of a family-shared book; absent for built-in samples. */
+  category?: string;
   cover?: string;
   pages: ShelfPage[];
   audioUrl?: string;
@@ -49,6 +51,7 @@ function publicShelf(book: PublicBookPreview, en: boolean): ShelfBook {
     id: book.id,
     title: book.title,
     meta: en ? `${book.pageCount} pages · Shared by a family` : `${book.pageCount} 页 · 家庭公开绘本`,
+    ...(book.category ? { category: book.category } : {}),
     cover: book.pages.find(page => page.kind === "cover")?.imageUrl
       ?? book.pages.find(page => page.imageUrl)?.imageUrl,
     pages: book.pages.map(page => ({ text: page.text, imageUrl: page.imageUrl })),
@@ -126,6 +129,7 @@ export default function Landing({ locale, publicBooks }: { locale: SiteLocale; p
             {book.cover
               ? <Image src={book.cover} width={480} height={480} alt="" priority />
               : <span className={styles.emptyCover}><BookOpen weight="duotone" /></span>}
+            {book.category && <span className={styles.category}>{book.category}</span>}
             <strong>{en && book.englishTitle ? book.englishTitle : book.title}</strong>
             <small>{book.meta}</small>
           </button>)}</div>

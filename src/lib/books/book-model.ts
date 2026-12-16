@@ -52,6 +52,10 @@ export interface PublishedBook {
   pageCount: number;
   pages: PublishedBookPage[];
   characters: PublishedBookCharacter[];
+  /** Category name frozen for exports; empty when the book is uncategorized. */
+  category: string;
+  /** Owner-scoped category id used by the edit controls; null when unset. */
+  categoryId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -59,6 +63,23 @@ export interface PublishedBook {
 export const BOOK_TITLE_MAX_LENGTH = 60;
 export const BOOK_INNER_PAGE_MIN = 1;
 export const BOOK_INNER_PAGE_MAX = 16;
+export const BOOK_CATEGORY_NAME_MAX_LENGTH = 20;
+
+/** A category owned by one user, with how many of their books use it. */
+export interface BookCategorySummary {
+  id: string;
+  name: string;
+  bookCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Trimmed single-line name, or null when it is empty or too long. */
+export function normalizeBookCategoryName(value: string) {
+  const name = value.trim().replace(/\s+/g, " ");
+  if (!name || name.length > BOOK_CATEGORY_NAME_MAX_LENGTH) return null;
+  return name;
+}
 
 export function countBookInnerPages(pages: Array<Pick<BookPageLike, "kind">>) {
   return pages.filter((page) => page.kind === "inner").length;
@@ -88,6 +109,8 @@ export interface PublicBookPreview {
   id: string;
   title: string;
   summary: string;
+  /** Category name shown on the home shelf; empty when uncategorized. */
+  category: string;
   publishedAt?: string;
   pageCount: number;
   pages: PublicBookPreviewPage[];
@@ -98,6 +121,7 @@ export function toPublicBookPreview(book: PublishedBook): PublicBookPreview {
     id: book.id,
     title: book.title,
     summary: book.summary,
+    category: book.category,
     ...(book.publishedAt ? { publishedAt: book.publishedAt } : {}),
     pageCount: book.pageCount,
     pages: [...book.pages]

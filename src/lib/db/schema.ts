@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -316,6 +316,17 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS books_user_updated ON books (user_id, updated_at DESC)`,
+  // v12: one flat category per book, owned by the creator and unique per owner.
+  `CREATE TABLE IF NOT EXISTS book_categories (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, name)
+  )`,
+  `CREATE INDEX IF NOT EXISTS book_categories_user ON book_categories (user_id, sort, created_at)`,
 ];
 
 /**
@@ -343,4 +354,6 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "books", column: "layout_style", definition: "TEXT" },
   // A parent can share one finished book on the home page; private by default.
   { table: "books", column: "is_public", definition: "INTEGER NOT NULL DEFAULT 0" },
+  // Null means uncategorized; deleting a category only detaches its books.
+  { table: "books", column: "category_id", definition: "TEXT REFERENCES book_categories(id) ON DELETE SET NULL" },
 ];

@@ -41,6 +41,16 @@
 .books button:hover img { transform: translateY(-5px) rotate(-2deg); }
 .books .emptyCover { width: 100%; aspect-ratio: 4 / 5; display: grid; place-items: center; border-radius: 3px var(--sb-radius-sm) var(--sb-radius-sm) 3px; box-shadow: var(--sb-shadow), -3px 0 var(--sb-sage); background: var(--sb-surface); color: var(--sb-sage); margin-bottom: var(--sb-space-3); font-size: clamp(2rem, 5vw, 3rem); }
 .books strong { font-family: var(--sb-serif); }
+.books .category {
+  justify-self: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--sb-sage-soft);
+  color: var(--sb-sage);
+  font-size: var(--sb-sm);
+  font-weight: 700;
+  line-height: 1.5;
+}
 .keepsakes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--sb-space-5); align-items: center; border-block: 1px solid var(--sb-line); padding-block: var(--sb-space-7); }
 .keepsakes img { width: 54px; height: 72px; border-radius: 3px; box-shadow: var(--sb-shadow); }
 .keepsakes a:hover, .links a:hover, .top a:hover { color: var(--sb-accent); }
