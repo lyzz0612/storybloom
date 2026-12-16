@@ -173,7 +173,12 @@ describe("book categories", () => {
     };
     const calls: Array<{ key: string; body: Uint8Array }> = [];
     const sender: R2Sender = async input => { calls.push(input); };
-    await publishBookToR2(owner, tagged.id, { config, sender });
+    await publishBookToR2(owner, tagged.id, {
+      config,
+      sender,
+      lister: async () => [],
+      deleter: async () => undefined,
+    });
     const uploaded = calls.find(call => call.key.endsWith("book.json"))!;
     expect(JSON.parse(Buffer.from(uploaded.body).toString("utf8")).category).toBe("睡前故事");
   });

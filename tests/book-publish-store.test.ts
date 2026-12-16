@@ -1,13 +1,14 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
-import { createDraft, createDraftFromBook, deleteDraft, updateDraft } from "@/lib/drafts/draft-store";
+import { createDraft, createDraftFromBook, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { deleteBook, getBook, listBooks, publishDraft } from "@/lib/books/book-publish-store";
+import { createBookCategory } from "@/lib/books/book-category-store";
 import { listPublicBooks, publishBook, setBookPublic } from "@/lib/books/book-store";
 import { POST } from "@/app/api/drafts/[id]/publish/route";
 import { DELETE, PATCH } from "@/app/api/books/[id]/route";
@@ -32,8 +33,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function illustratedDraft() {
-  const draft = createDraft(owner, { title: "小船", innerTexts: ["出发了"] })!;
+async function illustratedDraft(innerTexts: string[] = ["出发了"]) {
+  const draft = createDraft(owner, { title: "小船", innerTexts })!;
   const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: "red" } }).png().toBuffer();
   const pages = currentRevision(draft).pages.map(page => ({
     ...page, imageStatus: "complete" as const, imageUrl: `data:image/png;base64,${png.toString("base64")}`,
@@ -74,27 +75,74 @@ describe("published book snapshots", () => {
     expect(pages[0]).toEqual(original[0]);
     expect(pages[1]).toEqual({ ...original[1], text: "到家了", description: "港湾" });
   });
-  it("freezes pages and images independently of edits, republication and draft deletion", async () => {
+  it("re-exports one draft into the book it already produced and drops pages that no longer exist", async () => {
+    const draft = await illustratedDraft(["出发了", "到岸了"]);
+    const original = await publishDraft(owner, draft.id);
+    const dir = path.join(root, "media", "books", owner, original.id);
+    expect((await readdir(dir)).sort()).toEqual([
+      "back.webp", "characters.json", "cover.webp", "page-01.webp", "page-02.webp", "story.txt",
+    ]);
+    expect(original.pageCount).toBe(2);
+
+    // The family deletes the second inner page before exporting again.
+    const pages = currentRevision(draft).pages
+      .filter(page => page.page !== 2)
+      .map(page => (page.kind === "back" ? { ...page, page: 2 } : page));
+    updateDraft(owner, draft.id, { pages });
+
+    const next = await publishDraft(owner, draft.id);
+    expect(next.id).toBe(original.id);
+    expect(next.pageCount).toBe(1);
+    expect(next.publishedAt).toBe(original.publishedAt);
+    expect(listBooks(owner)).toHaveLength(1);
+    // The whole directory was replaced: no orphan page 02 and a fresh story.txt.
+    expect((await readdir(dir)).sort()).toEqual([
+      "back.webp", "characters.json", "cover.webp", "page-01.webp", "story.txt",
+    ]);
+    const rewritten = getBook(owner, original.id)!;
+    expect(rewritten.pages.map(page => [page.kind, page.page])).toEqual([
+      ["cover", 0], ["inner", 1], ["back", 2],
+    ]);
+    expect(rewritten.pages[1].imageUrl).toContain("/page-01.webp");
+  });
+
+  it("keeps the id, public flag, category and reading progress when re-exporting", async () => {
     const draft = await illustratedDraft();
     const original = await publishDraft(owner, draft.id);
-    expect(original.draftId).toBe(draft.id);
-    expect(original.publishedAt).toBe(original.createdAt);
-    const dir = path.join(root, "media", "books", owner, original.id);
-    expect((await readdir(dir)).sort()).toEqual(["back.webp", "characters.json", "cover.webp", "page-01.webp", "story.txt"]);
-    const image = await readFile(path.join(dir, "page-01.webp"));
+    setBookPublic(owner, original.id, true);
+    const category = createBookCategory(owner, "睡前")!;
+    getDatabase().prepare("UPDATE books SET category_id = ? WHERE id = ?").run(category.id, original.id);
+    getDatabase().prepare(
+      `INSERT INTO reading_progress (user_id, content_type, content_id, progress_percent, last_page, updated_at)
+       VALUES (?, 'book', ?, 50, 2, ?)`,
+    ).run(owner, original.id, new Date().toISOString());
+
     const pages = currentRevision(draft).pages;
     pages[1].text = "回家了";
     updateDraft(owner, draft.id, { pages });
+
     const next = await publishDraft(owner, draft.id);
-    expect(next.id).not.toBe(original.id);
+    expect(next.id).toBe(original.id);
     expect(next.pages[1].text).toBe("回家了");
-    expect(next.pages[1].imageUrl).not.toBe(original.pages[1].imageUrl);
-    expect(getBook(owner, original.id)).toEqual(original);
-    deleteDraft(owner, draft.id);
-    closeDatabase();
-    expect(getBook(owner, original.id)?.pages).toEqual(original.pages);
-    expect(await readFile(path.join(dir, "page-01.webp"))).toEqual(image);
-    expect(listBooks(owner)).toHaveLength(2);
+    expect(next.isPublic).toBe(true);
+    expect(next.category).toBe("睡前");
+    expect(next.createdAt).toBe(original.createdAt);
+    expect(next.publishedAt).toBe(original.publishedAt);
+    expect(listPublicBooks().map(book => book.id)).toEqual([original.id]);
+    expect(
+      getDatabase().prepare("SELECT content_id, last_page FROM reading_progress WHERE content_type = 'book'").all(),
+    ).toEqual([{ content_id: original.id, last_page: 2 }]);
+  });
+
+  it("only overwrites a book the same owner published", async () => {
+    const original = await publishDraft(owner, (await illustratedDraft()).id);
+    const input = { ...original, bookId: original.id, title: "另一版" };
+    await expect(publishBook("user-b", input)).rejects.toMatchObject({ code: "BOOK_NOT_FOUND" });
+    const updated = await publishBook(owner, input);
+    expect(updated.id).toBe(original.id);
+    expect(updated.title).toBe("另一版");
+    expect(listBooks(owner)).toHaveLength(1);
+    expect(getBook("user-b", original.id)).toBeNull();
   });
 
   it("isolates owners and deletes only the selected snapshot, even on retry", async () => {
@@ -112,15 +160,6 @@ describe("published book snapshots", () => {
     expect(await readdir(path.join(root, "media", "books", owner))).toEqual([]);
     expect(getBook(owner, book.id)).toBeNull();
     expect((await publishDraft(owner, copy.id)).title).toBe("副本");
-  });
-
-  it("never overwrites a snapshot through the legacy API", async () => {
-    const original = await publishDraft(owner, (await illustratedDraft()).id);
-    const input = { ...original, bookId: original.id, title: "另一版" };
-    await expect(publishBook("user-b", input)).rejects.toMatchObject({ code: "BOOK_NOT_FOUND" });
-    const another = await publishBook(owner, input);
-    expect(another.id).not.toBe(original.id);
-    expect(getBook(owner, original.id)).toEqual(original);
   });
 
   it("rejects incomplete or corrupt images without persisting a partial book", async () => {

@@ -68,6 +68,7 @@ export async function fetchPublishedBook(
 export function buildPublishBookInput(input: {
   draft: StoryDraft;
   pages: DraftPage[];
+  /** Existing book to overwrite in place; omitted for a new book. */
   targetBookId?: string;
 }) {
   return {

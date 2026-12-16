@@ -3,7 +3,7 @@ import { AuthenticationError, requireAuthenticatedUser } from "@/lib/auth/sessio
 import { BookExportError } from "@/lib/books/book-export";
 import { publishBookToR2 } from "@/lib/books/book-r2-publish";
 import { R2ConfigError } from "@/lib/storage/r2-config";
-import { R2UploadError } from "@/lib/storage/r2-upload";
+import { R2UploadError, R2DeleteError } from "@/lib/storage/r2-upload";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ export async function POST(
     if (error instanceof R2ConfigError) {
       return NextResponse.json({ error: error.message }, { status: error.status, headers: NO_STORE_HEADERS });
     }
-    if (error instanceof R2UploadError) {
+    if (error instanceof R2UploadError || error instanceof R2DeleteError) {
       return NextResponse.json({ error: error.message }, { status: error.status, headers: NO_STORE_HEADERS });
     }
     if (error instanceof BookExportError) {

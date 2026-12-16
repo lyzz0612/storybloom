@@ -18,7 +18,15 @@ export async function publishDraft(userId: string, draftId: string) {
     const numbers = unfinished.map((page) => page.page).join("、");
     throw new BookStoreError("BOOK_INPUT_INVALID", `以下页面的插画尚未完成：${numbers}。`);
   }
+  // Exporting the same draft again replaces the book it already produced, so
+  // its reading link, favorites and public flag survive a re-export.
+  const published = getDatabase()
+    .prepare(
+      "SELECT id FROM books WHERE user_id = ? AND draft_id = ? ORDER BY created_at DESC LIMIT 1",
+    )
+    .get(userId, draft.id) as { id: string } | undefined;
   return publishBook(userId, {
+    ...(published ? { bookId: published.id } : {}),
     title: draft.title,
     style: draft.style,
     theme: draft.theme,

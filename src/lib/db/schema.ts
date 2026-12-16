@@ -359,4 +359,7 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "books", column: "is_public", definition: "INTEGER NOT NULL DEFAULT 0" },
   // Null means uncategorized; deleting a category only detaches its books.
   { table: "books", column: "category_id", definition: "TEXT REFERENCES book_categories(id) ON DELETE SET NULL" },
+  // Object key prefix of the last successful R2 export (with trailing `/`), so
+  // re-exporting can delete the previous folder even after a rename changed it.
+  { table: "books", column: "r2_prefix", definition: "TEXT" },
 ];
