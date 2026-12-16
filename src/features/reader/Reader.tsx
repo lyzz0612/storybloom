@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, Globe, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
+import BookFontFace from "@/components/book/BookFontFace";
 import { bookPageSnapshot } from "@/lib/book-layout";
 import { books, bookCategories, drafts } from "@/lib/client-content";
 import type { BookCategorySummary, PublishedBook } from "@/lib/books/book-model";
@@ -201,6 +202,13 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   }
 
   return <main className={styles.reader}>
+    {/* One @font-face per distinct registry font; the URL carries the book text. */}
+    {[...new Set([book.layoutStyle.fontId, book.layoutStyle.cover?.fontId, book.layoutStyle.back?.fontId])]
+      .filter((fontId): fontId is string => Boolean(fontId))
+      .map((fontId) => (
+        <BookFontFace key={fontId} fontId={fontId}
+          text={`${book.title}${book.summary}${pages.map((item) => item.text).join("")}`} />
+      ))}
     <PageHeader title={book.title} actions={<>
       <Button variant="secondary" onClick={() => { setConfirm(true); setSpeaking(false); setCopyError(""); }}><PencilSimple />编辑</Button>
       <a className={styles.export} href={`/api/books/${book.id}/export`} download><DownloadSimple />导出 ZIP</a>

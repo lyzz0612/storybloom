@@ -77,6 +77,24 @@ docker compose up -d --build
 
 模型配置也可以继续用环境变量（见 `.env.example`）：后台保存的值优先，清空后回退到环境变量。最小可用集合：`CPA_BASE_URL`、`CPA_API_KEY`、`STORY_TEXT_MODEL`，以及 `IMAGE_PROVIDER_ORDER` 里至少一个可用 provider 的 key。
 
+## 自定义字体
+
+后台「样式 → 字体」可以上传 TTF/OTF/WOFF2（按文件头判断格式，正文类 ≤ 30 MB、标题类 ≤ 8 MB），内置霞鹜文楷、Noto Serif CJK SC、Noto Sans CJK SC、站酷快乐体。上传会写入 `data/fonts/<id>/`：
+
+```
+data/fonts/
+  fonts.conf            # fontconfig：系统目录 + 内置字体 + 上传目录
+  <id>/font.ttf         # 或 font.otf / font.woff2
+  <id>/pdf.ttf          # 仅 WOFF2 上传，供 fontconfig 读取
+  <id>/font.json        # 来源、sha256、安装时间、授权确认记录
+  <id>/LICENSE          # 上传时填写的授权说明
+```
+
+- **网页阅读**：`/api/fonts/<id>?text=…` 按书内字符现场子集化为 WOFF2，首屏只下载几十 KB。
+- **PDF / 封面成图**：由容器内 fontconfig 解析，`docker/boot.cjs` 启动时把 `FONTCONFIG_FILE` 指向 `data/fonts/fonts.conf`。运行中的进程无法重新扫描字体，**新上传的字体需要重启容器（`docker compose restart storybloom`）才会进入导出**；后台会显示待重启列表，期间导出自动回落默认字体并继续成功。
+- 字体被删除或停用后，已发布绘本在网页与导出中都回落默认字体。
+- 可选变量：`STORYBLOOM_FONTS_DIR`（上传目录）、`STORYBLOOM_BUILTIN_FONT_DIR`（内置字体目录）。
+
 ## 单副本约束
 
 SQLite 的 WAL 与媒体目录都假定**只有一个写者**。容器启动时会取 `data/db/instance.lock`：

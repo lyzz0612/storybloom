@@ -30,6 +30,44 @@ const MEDIA_ROOT = path.resolve(
 );
 const LOCK_PATH = path.join(path.dirname(DB_PATH), "instance.lock");
 const PORT = process.env.PORT || "3000";
+// Mirrors src/lib/fonts/font-paths.ts and font-fontconfig.ts.
+const FONTS_ROOT = path.resolve(
+  process.env.STORYBLOOM_FONTS_DIR || path.join(DATA_ROOT, "fonts"),
+);
+const BUILTIN_FONT_ROOT = path.resolve(
+  process.env.STORYBLOOM_BUILTIN_FONT_DIR || path.join(process.cwd(), "assets", "fonts", "builtin"),
+);
+const FONTCONFIG_PATH = path.join(FONTS_ROOT, "fonts.conf");
+
+/**
+ * fontconfig reads FONTCONFIG_FILE once per process. Writing the file and
+ * setting the variable here (before `next start`) is what makes both the
+ * shipped fonts and the admin uploads resolvable for PDF/cover rendering.
+ */
+function prepareFontconfig() {
+  fs.mkdirSync(FONTS_ROOT, { recursive: true, mode: 0o700 });
+  const escape = (value) =>
+    value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const dirs = [
+    "/usr/share/fonts",
+    "/usr/local/share/fonts",
+    "/usr/share/fonts/truetype",
+    BUILTIN_FONT_ROOT,
+    FONTS_ROOT,
+  ];
+  const xml = [
+    '<?xml version="1.0"?>',
+    '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">',
+    "<fontconfig>",
+    ...dirs.map((dir) => `  <dir>${escape(dir)}</dir>`),
+    `  <cachedir>${escape(path.join(FONTS_ROOT, ".cache"))}</cachedir>`,
+    "</fontconfig>",
+    "",
+  ].join("\n");
+  fs.writeFileSync(FONTCONFIG_PATH, xml, { mode: 0o600 });
+  if (!process.env.FONTCONFIG_FILE) process.env.FONTCONFIG_FILE = FONTCONFIG_PATH;
+  console.info(`[fonts] fontconfig configured: ${FONTCONFIG_PATH}`);
+}
 
 function readLock() {
   try {
@@ -87,6 +125,12 @@ function releaseLock() {
 }
 
 acquireLock();
+try {
+  prepareFontconfig();
+} catch (error) {
+  // Missing fontconfig must not stop the server: PDF export falls back instead.
+  console.error("[fonts] fontconfig setup failed", error);
+}
 
 const nextBin = require.resolve("next/dist/bin/next");
 const child = spawn(process.execPath, [nextBin, "start", "-p", String(PORT), "-H", "0.0.0.0"], {

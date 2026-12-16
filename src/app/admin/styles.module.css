@@ -153,6 +153,69 @@
   gap: 8px;
 }
 
+.fontForm {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(79, 57, 43, 0.1);
+  border-radius: 14px;
+  background: #fffdf9;
+}
+
+.fontFormRow {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.fontCheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4f392b;
+  font-size: 0.84rem;
+}
+
+.fontNotice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e3c07a;
+  border-radius: 12px;
+  background: #fdf6e4;
+  color: #6b4d17;
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.fontPreviews {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.fontPreviews b {
+  color: #8a7a6b;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.fontPreviews i {
+  font-style: normal;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.fontAudit {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: #8a7a6b;
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
 .field {
   display: grid;
   gap: 6px;

@@ -34,5 +34,14 @@ export async function register() {
     } catch (error) {
       console.error("[drafts] draft image migration failed", error);
     }
+    try {
+      // fontconfig reads FONTCONFIG_FILE once, before the first render; writing
+      // the shared file here makes uploaded fonts visible to PDF export without
+      // an extra container flag.
+      const { prepareFontconfig } = await import("@/lib/fonts/font-fontconfig");
+      prepareFontconfig();
+    } catch (error) {
+      console.error("[fonts] fontconfig setup failed", error);
+    }
   }
 }

@@ -18,7 +18,7 @@ export async function GET(
   try {
     const user = await requireAuthenticatedUser(request);
     const { id } = await context.params;
-    const { fileName, pdf } = await buildBookPdf(user.id, id);
+    const { fileName, pdf, fontWarnings } = await buildBookPdf(user.id, id);
 
     const asciiName = `storybloom-book-${id}.pdf`;
     return new NextResponse(new Uint8Array(pdf), {
@@ -28,6 +28,10 @@ export async function GET(
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
         "Content-Length": String(pdf.byteLength),
+        // Fonts that fell back to the default stack; the export itself succeeds.
+        ...(fontWarnings.length
+          ? { "X-Storybloom-Font-Warnings": encodeURIComponent(fontWarnings.join(" / ")) }
+          : {}),
       },
     });
   } catch (error) {

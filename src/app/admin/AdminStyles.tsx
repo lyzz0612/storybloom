@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowClockwise, Plus, X } from "@phosphor-icons/react";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowClockwise, Plus, UploadSimple, X } from "@phosphor-icons/react";
+import BookFontFace from "@/components/book/BookFontFace";
 import PageFrame from "@/components/book/PageFrame";
 import {
   BOOK_FONT_SIZE_LIMITS,
@@ -14,18 +15,37 @@ import {
   type BookStyleTokens,
   type BookThemeFont,
 } from "@/lib/book-layout";
+import {
+  BOOK_FONT_FORMAT_LABELS,
+  BOOK_FONT_MAX_LICENSE_LENGTH,
+  BOOK_FONT_UPLOAD_LIMITS,
+  BOOK_FONT_USAGE_LABELS,
+  formatCjkCoverage,
+  formatFontSize,
+  type BookFontEntry,
+  type BookFontOption,
+  type FontAuditRecord,
+  type FontExportStatus,
+} from "@/lib/fonts/font-catalog";
 import type { StylePreset } from "@/lib/illustration-style-spines";
-import { adminApi } from "./admin-client";
+import { adminApi, formatDate } from "./admin-client";
 import shared from "./admin.module.css";
 import styles from "./styles.module.css";
 
-type Tab = "style" | "layout" | "label";
+type Tab = "style" | "layout" | "font" | "label";
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "style", label: "画风预设" },
   { id: "layout", label: "版式预设" },
+  { id: "font", label: "字体" },
   { id: "label", label: "标签" },
 ];
+
+type FontPayload = {
+  fonts: BookFontEntry[];
+  audit: FontAuditRecord[];
+  export: FontExportStatus;
+};
 
 const SIZE_FIELDS: Array<{ key: keyof BookFontSizes; label: string }> = [
   { key: "body", label: "正文" },
@@ -52,6 +72,9 @@ type LayoutForm = {
   ink: string;
   accent: string;
   font: BookThemeFont;
+  /** Optional registry font; absent keeps the legacy serif/sans stack. */
+  fontId?: string;
+  fontStack?: string;
   sizes: BookFontSizes;
   isBuiltin?: boolean;
   isDefault?: boolean;
@@ -91,6 +114,8 @@ function presetTokens(form: LayoutForm): BookStyleTokens {
     ink: form.ink,
     accent: form.accent,
     font: form.font,
+    ...(form.fontId ? { fontId: form.fontId } : {}),
+    ...(form.fontStack ? { fontStack: form.fontStack } : {}),
     sizes: form.sizes,
   };
 }
@@ -108,6 +133,9 @@ export default function AdminStyles() {
   const [attempt, setAttempt] = useState(0);
   const [styleForm, setStyleForm] = useState<StyleForm | null>(null);
   const [layoutForm, setLayoutForm] = useState<LayoutForm | null>(null);
+  const [fonts, setFonts] = useState<BookFontEntry[]>([]);
+  const [fontAudit, setFontAudit] = useState<FontAuditRecord[]>([]);
+  const [fontExport, setFontExport] = useState<FontExportStatus>();
 
   useEffect(() => {
     let active = true;
@@ -117,12 +145,16 @@ export default function AdminStyles() {
       adminApi<{ presets: StylePreset[] }>("/api/admin/style-presets", { cache: "no-store" }),
       adminApi<{ presets: BookLayoutPreset[] }>("/api/admin/layout-presets", { cache: "no-store" }),
       adminApi<{ label: BookLabel }>("/api/admin/book-label", { cache: "no-store" }),
-    ]).then(([styleData, layoutData, labelData]) => {
+      adminApi<FontPayload>("/api/admin/fonts", { cache: "no-store" }),
+    ]).then(([styleData, layoutData, labelData, fontData]) => {
       if (!active) return;
       setStylePresets(styleData.presets);
       setLayoutPresets(layoutData.presets);
       setLabel(labelData.label);
       setLabelDraft(labelData.label);
+      setFonts(fontData.fonts);
+      setFontAudit(fontData.audit);
+      setFontExport(fontData.export);
       setLoading(false);
     }, (cause) => {
       if (!active) return;
@@ -131,6 +163,20 @@ export default function AdminStyles() {
     });
     return () => { active = false; };
   }, [attempt]);
+
+  function applyFontPayload(payload: FontPayload) {
+    setFonts(payload.fonts);
+    setFontAudit(payload.audit);
+    setFontExport(payload.export);
+  }
+
+  const fontOptions: BookFontOption[] = fonts
+    .filter((font) => font.enabled)
+    .map((font) => ({
+      id: font.id, name: font.name, family: font.family, format: font.format, usage: font.usage,
+      kind: font.kind, source: font.source, glyphCount: font.glyphCount, cjkCoverage: font.cjkCoverage,
+      sizeBytes: font.sizeBytes, stack: font.stack, webFamily: font.webFamily, fileUrl: font.fileUrl,
+    }));
 
   function selectTab(next: Tab) {
     if (busy) return;
@@ -211,6 +257,7 @@ export default function AdminStyles() {
         ink: layoutForm.ink,
         accent: layoutForm.accent,
         font: layoutForm.font,
+        fontId: layoutForm.fontId ?? "",
         sizes: layoutForm.sizes,
       };
       const result = await adminApi<{ presets: BookLayoutPreset[] }>(
@@ -283,6 +330,82 @@ export default function AdminStyles() {
 
   const labelDirty = labelDraft.text !== label.text || labelDraft.note !== label.note;
 
+  async function uploadFont(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get("file");
+    if (!(file instanceof File) || !file.size) {
+      setError("请选择要上传的 TTF、OTF 或 WOFF2 字体文件。");
+      return;
+    }
+    if (data.get("license") !== "on") {
+      setError("请先勾选「已获得自托管与商用授权」。");
+      return;
+    }
+    const usage = data.get("usage") === "title" ? "title" : "body";
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const params = new URLSearchParams({
+        usage,
+        kind: String(data.get("kind") || ""),
+        name: String(data.get("name") || ""),
+        licenseConfirmed: "1",
+        licenseText: String(data.get("licenseText") || ""),
+        fileName: file.name,
+      });
+      // The file goes up as the raw request body: the route streams it to disk
+      // and cuts the transfer off when it exceeds the class limit.
+      const result = await adminApi<FontPayload>(`/api/admin/fonts?${params.toString()}`, {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+      applyFontPayload(result);
+      form.reset();
+      setNotice("字体已安装：网页阅读立即可用；PDF/封面成图是否可用见下方提示。");
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleFont(font: BookFontEntry) {
+    if (busy || font.source === "builtin") return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await adminApi<FontPayload>("/api/admin/fonts", {
+        method: "PUT",
+        body: JSON.stringify({ id: font.id, enabled: !font.enabled }),
+      });
+      applyFontPayload(result);
+      setNotice(font.enabled ? "字体已停用，引用它的已发布绘本会回落默认字体。" : "字体已启用。");
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeFont(font: BookFontEntry) {
+    if (busy || font.source === "builtin") return;
+    if (!window.confirm(`删除字体「${font.name}」？引用它的已发布绘本会回落默认字体。`)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await adminApi<FontPayload>(`/api/admin/fonts?id=${encodeURIComponent(font.id)}`, {
+        method: "DELETE",
+      });
+      applyFontPayload(result);
+      setNotice("字体已删除。");
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function styleRow(preset: StylePreset) {
     return <div className={styles.row} key={preset.id}>
       <div className={styles.rowMain}>
@@ -329,6 +452,42 @@ export default function AdminStyles() {
     </div>;
   }
 
+  function fontRow(font: BookFontEntry) {
+    return <div className={styles.row} key={font.id}>
+      <div className={styles.rowMain}>
+        <div className={styles.rowTitle}>
+          <strong>{font.name}</strong>
+          <span className={styles.chip}>{font.source === "builtin" ? "内置" : "已上传"}</span>
+          <span className={styles.chip}>{BOOK_FONT_USAGE_LABELS[font.usage]}</span>
+          {!font.enabled && <span className={styles.chipDefault}>已停用</span>}
+          <span className={styles.chip}>{font.pdfReady ? "PDF 可用" : "PDF 待重启"}</span>
+        </div>
+        <p className={styles.rowMeta}>
+          {font.family} · {BOOK_FONT_FORMAT_LABELS[font.format]} · {font.glyphCount} 字形 · 常用字覆盖 {formatCjkCoverage(font.cjkCoverage)} · {formatFontSize(font.sizeBytes)}
+          {font.sha256 ? ` · SHA256 ${font.sha256.slice(0, 12)}…` : ""}
+        </p>
+        <div className={styles.fontPreviews}>
+          <BookFontFace fontId={font.id} text={`小满的绘本${font.name}`} />
+          <b>预览</b>
+          <i style={{ fontFamily: font.stack }}>小满蹲在门口，系好了鞋带。</i>
+        </div>
+        {font.source === "upload" && <p className={styles.rowMeta}>
+          授权确认：{font.licenseConfirmedBy || "admin"}
+          {font.licenseConfirmedAt ? ` · ${formatDate(font.licenseConfirmedAt)}` : ""}
+          {font.hasLicenseFile ? " · 已保存 LICENSE" : ""}
+        </p>}
+      </div>
+      <div className={styles.rowActions}>
+        {font.source === "upload" ? <>
+          <button className={shared.ghost} type="button" disabled={busy}
+            onClick={() => void toggleFont(font)}>{font.enabled ? "停用" : "启用"}</button>
+          <button className={shared.danger} type="button" disabled={busy}
+            onClick={() => void removeFont(font)}>删除</button>
+        </> : <span className={styles.chip}>随镜像提供</span>}
+      </div>
+    </div>;
+  }
+
   return <section className={shared.card}>
     <div className={styles.toolbar}>
       <div className={styles.tabs} role="tablist" aria-label="样式设置">
@@ -359,6 +518,61 @@ export default function AdminStyles() {
         </button>
       </div>
       <div className={styles.list}>{layoutPresets.map(layoutRow)}</div>
+    </> : tab === "font" ? <>
+      {fontExport && (!fontExport.configured || fontExport.pendingPdfFonts.length > 0) && <p className={styles.fontNotice} role="status">
+        上传的字体在网页阅读中立即生效；PDF 导出与封面成图由容器内的 fontconfig 解析，需要重启容器后才会使用新字体。
+        {fontExport.pendingPdfFonts.length > 0 && ` 待生效：${fontExport.pendingPdfFonts.map((font) => font.name).join("、")}。`}
+        {!fontExport.configured && " 当前进程未加载数据目录下的 fonts.conf。"}
+        等待期间导出会自动回落默认字体，不会报错。
+      </p>}
+      <p className={shared.muted}>
+        上传字体仅管理员可操作。按文件头判断 TTF/OTF/WOFF2（不看扩展名），正文类上限 {formatFontSize(BOOK_FONT_UPLOAD_LIMITS.body)}、标题类 {formatFontSize(BOOK_FONT_UPLOAD_LIMITS.title)}；
+        解析失败会直接拒绝。文件写入数据目录 fonts/&lt;id&gt;/，同名安装会整体切换。
+      </p>
+      <form className={styles.fontForm} onSubmit={(event) => void uploadFont(event)}>
+        <div className={styles.fontFormRow}>
+          <label className={styles.field}>字体文件（TTF / OTF / WOFF2）
+            <input type="file" name="file" accept=".ttf,.otf,.woff2,font/ttf,font/otf,font/woff2" disabled={busy} />
+          </label>
+          <label className={styles.field}>用途
+            <select name="usage" defaultValue="body" disabled={busy}>
+              <option value="body">正文类（≤ {formatFontSize(BOOK_FONT_UPLOAD_LIMITS.body)}）</option>
+              <option value="title">标题类（≤ {formatFontSize(BOOK_FONT_UPLOAD_LIMITS.title)}）</option>
+            </select>
+          </label>
+          <label className={styles.field}>缺失时兜底
+            <select name="kind" defaultValue="" disabled={busy}>
+              <option value="">自动</option>
+              <option value="serif">衬线</option>
+              <option value="sans">无衬线</option>
+            </select>
+          </label>
+          <label className={styles.field}>显示名称（选填）
+            <input name="name" maxLength={40} disabled={busy} placeholder="默认使用字体族名称" />
+          </label>
+        </div>
+        <label className={styles.field}>授权说明（选填，写入字体目录的 LICENSE）
+          <textarea name="licenseText" rows={2} className={styles.textarea} maxLength={BOOK_FONT_MAX_LICENSE_LENGTH}
+            disabled={busy} placeholder="例如：OFL-1.1，来源 https://…" />
+        </label>
+        <label className={styles.fontCheck}>
+          <input type="checkbox" name="license" disabled={busy} />
+          已获得该字体的自托管与商用授权，并同意把账号与时间写入审计
+        </label>
+        <div className={styles.drawerActions}>
+          <button className={shared.button} type="submit" disabled={busy}>
+            <UploadSimple size={16} aria-hidden />{busy ? "正在上传…" : "上传并安装"}
+          </button>
+        </div>
+      </form>
+      <div className={styles.list}>{fonts.map(fontRow)}</div>
+      {fontAudit.length > 0 && <details>
+        <summary>授权与操作审计</summary>
+        <ul className={styles.fontAudit}>
+          {fontAudit.map((item) =>
+            <li key={item.id}>{formatDate(item.createdAt)} · {item.actor} · {item.action} · {item.detail}</li>)}
+        </ul>
+      </details>}
     </> : <>
       <p className={shared.muted}>主标签印在封面与封底，也用作视频水印和 PDF 作者；副标签只印在封底。留空即不渲染对应文字。已发布绘本使用发布时的标签，不受这里的修改影响。</p>
       <div className={styles.labelPane}>
@@ -443,13 +657,29 @@ export default function AdminStyles() {
                 </div>
               </label>)}
           </div>
-          <label className={styles.field}>字体
-            <select value={layoutForm.font} disabled={busy}
-              onChange={(event) => setLayoutForm({ ...layoutForm, font: event.target.value as BookThemeFont })}>
-              <option value="serif">衬线（楷体栈）</option>
-              <option value="sans">无衬线（黑体栈）</option>
+          <label className={styles.field}>字体（与草稿封面/封底共用字体注册表）
+            <select value={layoutForm.fontId ?? ""} disabled={busy}
+              onChange={(event) => {
+                const next = fonts.find((font) => font.id === event.target.value);
+                setLayoutForm({
+                  ...layoutForm,
+                  fontId: next?.id,
+                  fontStack: next?.stack,
+                  // Keep the legacy literal aligned so the Flutter reader and old
+                  // snapshots keep a sane serif/sans fallback.
+                  font: next?.kind ?? layoutForm.font,
+                });
+              }}>
+              <option value="">默认（{layoutForm.font === "serif" ? "衬线栈" : "无衬线栈"}）</option>
+              {fontOptions.map((font) =>
+                <option key={font.id} value={font.id}>{font.name}（{font.source === "builtin" ? "内置" : "已上传"}）</option>)}
             </select>
           </label>
+          {layoutForm.fontId && <div className={styles.fontPreviews}>
+            <BookFontFace fontId={layoutForm.fontId} text={`封面标题一段故事简介${layoutForm.name}`} />
+            <b>所选字体预览</b>
+            <i style={{ fontFamily: presetTokens(layoutForm).fontStack }}>小满蹲在门口，系好了鞋带。</i>
+          </div>}
           <div className={styles.sizeGrid}>
             {SIZE_FIELDS.map((field) =>
               <label className={styles.field} key={field.key}>{field.label}（pt）

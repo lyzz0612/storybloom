@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -330,6 +330,12 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     UNIQUE (user_id, name)
   )`,
   `CREATE INDEX IF NOT EXISTS book_categories_user ON book_categories (user_id, sort, created_at)`,
+  // v14: uploads/deletes of self-hosted fonts, including the licence record.
+  `CREATE TABLE IF NOT EXISTS font_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    font_id TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+  )`,
 ];
 
 /**
@@ -365,4 +371,6 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   // Object key prefix of the last successful R2 export (with trailing `/`), so
   // re-exporting can delete the previous folder even after a rename changed it.
   { table: "books", column: "r2_prefix", definition: "TEXT" },
+  // Registry font picked for a layout preset; NULL keeps the legacy serif/sans.
+  { table: "layout_presets", column: "font_id", definition: "TEXT" },
 ];

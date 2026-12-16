@@ -24,6 +24,7 @@ import Storyboard from "../panels/Storyboard";
 import Cast from "../panels/Cast";
 import PageStyle from "./PageStyle";
 import PageFrame from "@/components/book/PageFrame";
+import BookFontFace from "@/components/book/BookFontFace";
 import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage } from "./editing";
 import styles from "./Studio.module.css";
 
@@ -104,9 +105,16 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const shown = pages.map(view);
   const page = view(source);
   const basePageStyle: BookPageSnapshot = { ...layoutStyle, label };
+  // The server resolves saved stacks; for an unsaved font pick resolve it here
+  // so the preview updates immediately.
+  const withFontStack = (snapshot: BookPageSnapshot): BookPageSnapshot => {
+    if (!snapshot.fontId || snapshot.fontStack) return snapshot;
+    const option = styleOptions?.fonts.find(item => item.id === snapshot.fontId);
+    return option ? { ...snapshot, fontStack: option.stack } : snapshot;
+  };
   const pageStyle = page.kind === "inner"
     ? basePageStyle
-    : resolveBookPageSnapshot(basePageStyle, page.kind === "cover" ? draft.coverStyle : draft.backStyle);
+    : withFontStack(resolveBookPageSnapshot(basePageStyle, page.kind === "cover" ? draft.coverStyle : draft.backStyle));
   const unfinished = unfinishedPages(shown);
   const [queue] = useState(() => new SaveQueue(async value => {
     const changes = textChanges(persisted.current, value);
@@ -293,6 +301,12 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     .filter(character => !character.familyCharacterId && !character.referenceImage)
     .map(character => character.name);
   return <main className={styles.studio}>
+    {[...new Set([layoutStyle.fontId, draft.coverStyle?.fontId, draft.backStyle?.fontId])]
+      .filter((fontId): fontId is string => Boolean(fontId))
+      .map((fontId) => (
+        <BookFontFace key={fontId} fontId={fontId}
+          text={`${draft.title}${draft.summary}${pages.map((item) => item.text).join("")}`} />
+      ))}
     <PageHeader title={draft.title} eyebrow={`草稿 · 第 ${revision} 版`} description={saveError ? "自动保存失败" : saving ? "正在保存…" : "已保存"}
       actions={<Button disabled={busy} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />
     {saveError && <Toast tone="error">{saveError} <Button variant="ghost" onClick={() => { setSaving(true); queue.schedule(latest.current, 0); }}>重试保存</Button></Toast>}
@@ -347,10 +361,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
               <Button disabled={!!unfinished.length} busy={busy} onClick={() => void commit("publish")}>发布绘本</Button>
             </div> : <div className={styles.properties}>
               {page.kind === "cover" && <PageStyle kind="cover" globalTokens={layoutStyle} globalLabel={label}
-                value={draft.coverStyle} disabled={busy}
+                fonts={styleOptions?.fonts ?? []} value={draft.coverStyle} disabled={busy}
                 onChange={next => change({ ...latest.current, coverStyle: next })} />}
               {page.kind === "back" && <PageStyle kind="back" globalTokens={layoutStyle} globalLabel={label}
-                value={draft.backStyle} disabled={busy}
+                fonts={styleOptions?.fonts ?? []} value={draft.backStyle} disabled={busy}
                 onChange={next => change({ ...latest.current, backStyle: next })} />}
               {page.kind === "cover" && <Field label="封面简介" hint="显示在封面的故事简介，最多 200 字">
                 <textarea rows={2} maxLength={200} value={draft.summary}

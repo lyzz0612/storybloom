@@ -31,3 +31,7 @@
 .pageStyle summary { cursor: pointer; font-weight: bold; }
 .pageStyleHint { margin: 0; color: var(--sb-muted); font-size: var(--sb-sm); line-height: 1.5; }
 .pageStyleGrid { display: grid; gap: var(--sb-space-3); grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); }
+.fontPreviews { display: grid; gap: var(--sb-space-2); border: 1px dashed var(--sb-line); border-radius: var(--sb-radius-sm); padding: var(--sb-space-2); }
+.fontPreviews span { display: grid; gap: 2px; }
+.fontPreviews b { font-size: var(--sb-sm); font-weight: normal; color: var(--sb-muted); }
+.fontPreviews i { font-style: normal; font-size: var(--sb-md); line-height: 1.5; }

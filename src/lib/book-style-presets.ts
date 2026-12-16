@@ -9,6 +9,7 @@ import {
   DEFAULT_BOOK_LABEL,
   DEFAULT_BOOK_THEME_ID,
   bookStyleTokens,
+  isBookFontId,
   isBookThemeFont,
   isValidBookColor,
   normalizeBookFontSizes,
@@ -18,6 +19,7 @@ import {
   type BookLayoutSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
+import { bookFontStackForId, listBookFontOptions, resolveBookFont } from "@/lib/fonts/font-registry";
 import {
   DEFAULT_STYLE_PRESET_ID,
   STYLE_PRESET_SEEDS,
@@ -70,6 +72,7 @@ type LayoutRow = {
   sort: number;
   is_builtin: number;
   is_default: number;
+  font_id?: string | null;
 };
 
 function styleFromRow(row: StyleRow): StylePreset {
@@ -111,13 +114,16 @@ function layoutFromRow(row: LayoutRow): BookLayoutPreset {
   } catch {
     // Corrupted preset JSON falls back to the built-in sizes.
   }
+  const font = isBookThemeFont(row.font) ? row.font : "serif";
+  const fontId = isBookFontId(row.font_id) ? row.font_id : undefined;
   return {
     id: row.id,
     name: row.name,
     paper: row.paper,
     ink: row.ink,
     accent: row.accent,
-    font: isBookThemeFont(row.font) ? row.font : "serif",
+    font,
+    ...(fontId ? { fontId, fontStack: bookFontStackForId(fontId, font) } : {}),
     sizes,
     sort: row.sort,
     isBuiltin: Boolean(row.is_builtin),
@@ -230,6 +236,8 @@ export function listBookStyleOptions() {
       name: preset.name,
       tokens: bookStyleTokens(preset),
     })),
+    // One registry for the admin layout editor and the draft cover/back editor.
+    fonts: listBookFontOptions(),
   };
 }
 
@@ -256,6 +264,13 @@ function layoutInput(input: Record<string, unknown>) {
     throw new StylePresetError("颜色必须是 #rgb 或 #rrggbb。");
   }
   if (!isBookThemeFont(input.font)) throw new StylePresetError("字体只能是 serif 或 sans。");
+  // The registry font is optional: presets may keep the legacy serif/sans stack.
+  const rawFontId = input.fontId;
+  const fontId = rawFontId === undefined || rawFontId === null || rawFontId === ""
+    ? undefined
+    : rawFontId;
+  if (fontId !== undefined && !isBookFontId(fontId)) throw new StylePresetError("字体标识无效。");
+  if (fontId && !resolveBookFont(fontId)) throw new StylePresetError("所选字体不存在或已被删除。");
   const sizes = normalizeBookFontSizes(input.sizes);
   if (!sizes) {
     const ranges = Object.entries(BOOK_FONT_SIZE_LIMITS)
@@ -263,7 +278,7 @@ function layoutInput(input: Record<string, unknown>) {
       .join("、");
     throw new StylePresetError(`字号无效（允许范围：${ranges}）。`);
   }
-  return { name, paper: input.paper, ink: input.ink, accent: input.accent, font: input.font, sizes };
+  return { name, paper: input.paper, ink: input.ink, accent: input.accent, font: input.font, fontId, sizes };
 }
 
 function requireDatabase() {
@@ -349,9 +364,9 @@ export function createLayoutPreset(input: unknown): BookLayoutPreset {
     const nextSort = (db.prepare("SELECT COALESCE(MAX(sort), 0) + 1 AS sort FROM layout_presets").get() as { sort: number }).sort;
     const id = createWorkspaceId("layout");
     db.prepare(
-      `INSERT INTO layout_presets (id, name, paper, ink, accent, font, sizes, sort, is_builtin, is_default, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
-    ).run(id, data.name, data.paper, data.ink, data.accent, data.font, JSON.stringify(data.sizes), nextSort, nowIso());
+      `INSERT INTO layout_presets (id, name, paper, ink, accent, font, font_id, sizes, sort, is_builtin, is_default, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+    ).run(id, data.name, data.paper, data.ink, data.accent, data.font, data.fontId ?? null, JSON.stringify(data.sizes), nextSort, nowIso());
     return layoutFromRow(lookupLayoutRow(db, id)!);
   });
 }
@@ -365,8 +380,8 @@ export function updateLayoutPreset(input: unknown): BookLayoutPreset {
   return withTransaction(() => {
     if (!lookupLayoutRow(db, id)) throw new StylePresetError("预设不存在。");
     db.prepare(
-      "UPDATE layout_presets SET name = ?, paper = ?, ink = ?, accent = ?, font = ?, sizes = ?, updated_at = ? WHERE id = ?",
-    ).run(data.name, data.paper, data.ink, data.accent, data.font, JSON.stringify(data.sizes), nowIso(), id);
+      "UPDATE layout_presets SET name = ?, paper = ?, ink = ?, accent = ?, font = ?, font_id = ?, sizes = ?, updated_at = ? WHERE id = ?",
+    ).run(data.name, data.paper, data.ink, data.accent, data.font, data.fontId ?? null, JSON.stringify(data.sizes), nowIso(), id);
     return layoutFromRow(lookupLayoutRow(db, id)!);
   });
 }
@@ -380,8 +395,8 @@ export function resetLayoutPreset(id: unknown): BookLayoutPreset {
     const row = lookupLayoutRow(db, presetId);
     if (!row || !row.is_builtin) throw new StylePresetError("只有内置预设可以恢复默认。");
     db.prepare(
-      "UPDATE layout_presets SET name = ?, paper = ?, ink = ?, accent = ?, font = ?, sizes = ?, updated_at = ? WHERE id = ?",
-    ).run(seed.name, seed.paper, seed.ink, seed.accent, seed.font, JSON.stringify(seed.sizes), nowIso(), presetId);
+      "UPDATE layout_presets SET name = ?, paper = ?, ink = ?, accent = ?, font = ?, font_id = ?, sizes = ?, updated_at = ? WHERE id = ?",
+    ).run(seed.name, seed.paper, seed.ink, seed.accent, seed.font, null, JSON.stringify(seed.sizes), nowIso(), presetId);
     return layoutFromRow(lookupLayoutRow(db, presetId)!);
   });
 }

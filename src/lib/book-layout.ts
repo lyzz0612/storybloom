@@ -14,6 +14,8 @@ export const BOOK_LAYOUT = {
 
 export const BOOK_SUMMARY_MAX_LENGTH = 200;
 export const BOOK_ISBN_MAX_LENGTH = 64;
+export const BOOK_FONT_ID_MAX_LENGTH = 80;
+export const BOOK_FONT_STACK_MAX_LENGTH = 600;
 
 export type BookThemeFont = "serif" | "sans";
 /** Preset id. Presets live in the database; arbitrary ids are allowed. */
@@ -32,7 +34,12 @@ export interface BookStyleTokens {
   paper: string;
   ink: string;
   accent: string;
+  /** Legacy literal kept for the Flutter reader and for old snapshots. */
   font: BookThemeFont;
+  /** Registry font selected in the admin layout preset / draft cover editor. */
+  fontId?: string;
+  /** CSS font stack resolved from `fontId` and frozen with the snapshot. */
+  fontStack?: string;
   sizes: BookFontSizes;
 }
 
@@ -59,6 +66,8 @@ export interface BookPageStyleOverrides {
   ink?: string;
   accent?: string;
   font?: BookThemeFont;
+  /** Registry font; the server resolves the CSS stack, never the client. */
+  fontId?: string;
   sizes?: Partial<BookFontSizes>;
 }
 
@@ -123,6 +132,23 @@ export function isBookThemeFont(value: unknown): value is BookThemeFont {
   return value === "serif" || value === "sans";
 }
 
+/** Font ids end up in file paths and URLs, so only simple tokens are accepted. */
+export function isBookFontId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+}
+
+export function normalizeBookFontId(value: unknown): string | undefined {
+  if (!isBookFontId(value)) return undefined;
+  return value;
+}
+
+export function normalizeBookFontStack(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > BOOK_FONT_STACK_MAX_LENGTH) return undefined;
+  return trimmed;
+}
+
 export function normalizeBookFontSizes(value: unknown): BookFontSizes | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -145,7 +171,17 @@ export function normalizeBookStyleTokens(value: unknown): BookStyleTokens | null
   if (!isBookThemeFont(raw.font)) return null;
   const sizes = normalizeBookFontSizes(raw.sizes);
   if (!sizes) return null;
-  return { paper: raw.paper, ink: raw.ink, accent: raw.accent, font: raw.font, sizes };
+  const fontId = normalizeBookFontId(raw.fontId);
+  const fontStack = normalizeBookFontStack(raw.fontStack);
+  return {
+    paper: raw.paper,
+    ink: raw.ink,
+    accent: raw.accent,
+    font: raw.font,
+    ...(fontId ? { fontId } : {}),
+    ...(fontStack ? { fontStack } : {}),
+    sizes,
+  };
 }
 
 export function normalizeBookLabel(value: unknown): BookLabel {
@@ -182,6 +218,8 @@ export function normalizeBookPageStyleOverrides(value: unknown): BookPageStyleOv
     if (isValidBookColor(raw[key])) overrides[key] = raw[key];
   }
   if (isBookThemeFont(raw.font)) overrides.font = raw.font;
+  const fontId = normalizeBookFontId(raw.fontId);
+  if (fontId) overrides.fontId = fontId;
   const sizes = normalizePartialBookFontSizes(raw.sizes);
   if (sizes) overrides.sizes = sizes;
   return Object.keys(overrides).length ? overrides : null;
@@ -211,11 +249,17 @@ export function resolveBookPageSnapshot(
   value?: unknown,
 ): BookPageSnapshot {
   const overrides = normalizeBookPageStyleOverrides(value);
+  // A different font id invalidates the base stack: the server resolves the new
+  // stack afterwards, the browser falls back to the legacy stack meanwhile.
+  const fontId = overrides?.fontId ?? base.fontId;
+  const keepBaseStack = !overrides?.fontId || overrides.fontId === base.fontId;
   return {
     paper: overrides?.paper ?? base.paper,
     ink: overrides?.ink ?? base.ink,
     accent: overrides?.accent ?? base.accent,
     font: overrides?.font ?? base.font,
+    ...(fontId ? { fontId } : {}),
+    ...(keepBaseStack && base.fontStack ? { fontStack: base.fontStack } : {}),
     sizes: { ...base.sizes, ...overrides?.sizes },
     label: {
       text: overrides?.text ?? base.label.text,
@@ -260,6 +304,8 @@ export function bookStyleTokens(preset: BookLayoutPreset): BookStyleTokens {
     ink: preset.ink,
     accent: preset.accent,
     font: preset.font,
+    ...(preset.fontId ? { fontId: preset.fontId } : {}),
+    ...(preset.fontStack ? { fontStack: preset.fontStack } : {}),
     sizes: { ...preset.sizes },
   };
 }
@@ -277,7 +323,7 @@ export function bookFrameCssVars(tokens: BookStyleTokens): Record<string, string
     "--page-paper": tokens.paper,
     "--page-ink": tokens.ink,
     "--page-accent": tokens.accent,
-    "--page-font": BOOK_FONT_STACKS[tokens.font],
+    "--page-font": tokens.fontStack ?? BOOK_FONT_STACKS[tokens.font],
     "--page-size-body": bookFontSizeToCqw(tokens.sizes.body),
     "--page-size-cover-title": bookFontSizeToCqw(tokens.sizes.coverTitle),
     "--page-size-cover-summary": bookFontSizeToCqw(tokens.sizes.coverSummary),

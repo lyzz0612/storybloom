@@ -19,6 +19,7 @@ import {
   type BookLayoutSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
+import { resolvePdfFontSelection } from "@/lib/fonts/font-pdf";
 
 /**
  * Builds a shareable picture-book PDF from a published book. Every page is
@@ -277,7 +278,12 @@ async function composeBlankPage(theme: BookStyleTokens) {
   return renderPage(theme.paper, []);
 }
 
-async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, theme: BookStyleTokens) {
+async function composeInnerPage(
+  page: PublishedBookPage,
+  image: Buffer | null,
+  theme: BookStyleTokens,
+  fontFamily = BOOK_FONT_STACKS[theme.font],
+) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -299,7 +305,7 @@ async function composeInnerPage(page: PublishedBookPage, image: Buffer | null, t
     y: firstBaseline,
     fill: theme.ink,
     anchor: "middle",
-    fontFamily: BOOK_FONT_STACKS[theme.font],
+    fontFamily,
   });
   layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
   return renderPage(theme.paper, layers);
@@ -317,7 +323,13 @@ export function bookPdfLabelLayout(layout: BookLayoutSnapshot) {
   };
 }
 
-export async function composeCover(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, layout: BookLayoutSnapshot) {
+export async function composeCover(
+  book: PublishedBook,
+  page: PublishedBookPage | undefined,
+  image: Buffer | null,
+  layout: BookLayoutSnapshot,
+  fontFamily = BOOK_FONT_STACKS[layout.font],
+) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -326,7 +338,6 @@ export async function composeCover(book: PublishedBook, page: PublishedBookPage 
       top: PAGE_ART.top,
     });
   }
-  const fontFamily = BOOK_FONT_STACKS[layout.font];
   const titleText = page?.text.trim() || book.title;
   const title = fitBookText(titleText, {
     maxWidth: PAGE_W - MARGIN * 2,
@@ -384,7 +395,13 @@ export async function composeCover(book: PublishedBook, page: PublishedBookPage 
   return renderPage("#101826", layers);
 }
 
-export async function composeBackPage(book: PublishedBook, page: PublishedBookPage | undefined, image: Buffer | null, theme: BookLayoutSnapshot) {
+export async function composeBackPage(
+  book: PublishedBook,
+  page: PublishedBookPage | undefined,
+  image: Buffer | null,
+  theme: BookLayoutSnapshot,
+  fontFamily = BOOK_FONT_STACKS[theme.font],
+) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
     layers.push({
@@ -393,7 +410,6 @@ export async function composeBackPage(book: PublishedBook, page: PublishedBookPa
       top: PAGE_ART.top,
     });
   }
-  const fontFamily = BOOK_FONT_STACKS[theme.font];
   const ruleY = PAGE_H - MARGIN - 214;
   const bodyText = page?.text.trim() || "";
   const body = bodyText
@@ -488,6 +504,12 @@ export async function buildBookPdf(userId: string, bookId: string) {
 
   const ordered = [...book.pages].sort((a, b) => a.page - b.page);
   const theme = book.layoutStyle;
+  const fontWarnings = new Set<string>();
+  const fontFor = (tokens: BookStyleTokens) => {
+    const selection = resolvePdfFontSelection(tokens);
+    if (selection.fellBack && selection.warning) fontWarnings.add(selection.warning);
+    return selection.family;
+  };
   const pdf = await PDFDocument.create();
   pdf.setTitle(book.title);
   pdf.setAuthor(book.layoutStyle.label.text.trim() || "StoryBloom");
@@ -503,11 +525,13 @@ export async function buildBookPdf(userId: string, bookId: string) {
     } else {
       const image = await readPageImage(userId, bookId, entry.page);
       if (entry.page.kind === "cover") {
-        jpg = await composeCover(book, entry.page, image, bookPageSnapshot(theme, "cover"));
+        const snapshot = bookPageSnapshot(theme, "cover");
+        jpg = await composeCover(book, entry.page, image, snapshot, fontFor(snapshot));
       } else if (entry.page.kind === "back") {
-        jpg = await composeBackPage(book, entry.page, image, bookPageSnapshot(theme, "back"));
+        const snapshot = bookPageSnapshot(theme, "back");
+        jpg = await composeBackPage(book, entry.page, image, snapshot, fontFor(snapshot));
       } else {
-        jpg = await composeInnerPage(entry.page, image, theme);
+        jpg = await composeInnerPage(entry.page, image, theme, fontFor(theme));
       }
     }
     const embedded = await pdf.embedJpg(jpg);
@@ -519,5 +543,7 @@ export async function buildBookPdf(userId: string, bookId: string) {
     book,
     fileName: buildBookArchiveFileName(book).replace(/\.zip$/, ".pdf"),
     pdf: Buffer.from(await pdf.save()),
+    /** Fonts that fell back to the default stack; export never fails on them. */
+    fontWarnings: [...fontWarnings],
   };
 }
