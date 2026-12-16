@@ -12,8 +12,8 @@ import subsetFont from "subset-font";
 const MAX_CACHE_ENTRIES = 32;
 /** A book rarely needs more than a few hundred distinct characters. */
 const MAX_SUBSET_CHARS = 1200;
-/** Punctuation and digits are always kept so labels never show tofu boxes. */
-const BASE_CHARS = " 0123456789.,:;!?'\"()[]{}<>/\\-—_+=%&@#…、。，！？：；「」『』《》〈〉（）【】";
+/** Punctuation, digits and latin are always kept so labels never show tofu. */
+const BASE_CHARS = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;!?'\"()[]{}<>/\\-—_+=%&@#…、。，！？：；「」『』《》〈〉（）【】";
 
 const cache = new Map<string, Buffer>();
 

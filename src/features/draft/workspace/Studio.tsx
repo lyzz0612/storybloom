@@ -14,7 +14,7 @@ import {
   type BookPageSnapshot,
   type BookStyleTokens,
 } from "@/lib/book-layout";
-import { bookFontStackFromOptions } from "@/lib/fonts/font-catalog";
+import { BOOK_FONT_PREVIEW_TEXT, bookFontStackFromOptions } from "@/lib/fonts/font-catalog";
 import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type StoryDraftView, type GeneratedBoard } from "@/lib/drafts/draft-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
@@ -313,7 +313,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       .filter((fontId): fontId is string => Boolean(fontId))
       .map((fontId) => (
         <BookFontFace key={fontId} fontId={fontId}
-          text={`${draft.title}${draft.summary}${pages.map((item) => item.text).join("")}`} />
+          text={`${BOOK_FONT_PREVIEW_TEXT}${draft.title}${draft.summary}${pages.map((item) => item.text).join("")}`} />
       ))}
     <PageHeader title={draft.title} eyebrow={`草稿 · 第 ${revision} 版`} description={saveError ? "自动保存失败" : saving ? "正在保存…" : "已保存"}
       actions={<Button disabled={busy} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />

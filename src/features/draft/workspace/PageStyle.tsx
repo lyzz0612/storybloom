@@ -9,7 +9,6 @@ import {
   type BookPageStyleOverrides,
   type BookStyleTokens,
 } from "@/lib/book-layout";
-import BookFontFace from "@/components/book/BookFontFace";
 import type { BookFontOption } from "@/lib/fonts/font-catalog";
 import { Button, Field } from "@/ui";
 import styles from "./Studio.module.css";
@@ -136,7 +135,6 @@ export default function PageStyle({ kind, globalTokens, globalLabel, fonts = [],
       {fonts.map((font) => {
         const active = font.id === (current.fontId ?? globalTokens.fontId);
         return <span key={font.id} className={active ? styles.fontPreviewActive : undefined}>
-          <BookFontFace fontId={font.id} text={`小满的绘本${font.name}`} />
           <b>{font.name}{active ? " · 当前" : ""}</b>
           <i style={{ fontFamily: font.stack }}>小满蹲在门口，系好了鞋带。</i>
         </span>;

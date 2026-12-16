@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowClockwise, Plus, UploadSimple, X } from "@phosphor-icons/react";
-import BookFontFace from "@/components/book/BookFontFace";
 import { notifyBookFontsChanged } from "@/components/book/BookFontFaces";
 import PageFrame from "@/components/book/PageFrame";
 import {
@@ -471,7 +470,6 @@ export default function AdminStyles() {
           {font.sha256 ? ` · SHA256 ${font.sha256.slice(0, 12)}…` : ""}
         </p>
         <div className={styles.fontPreviews}>
-          <BookFontFace fontId={font.id} text={`小满的绘本${font.name}`} />
           <b>预览</b>
           <i style={{ fontFamily: font.stack }}>小满蹲在门口，系好了鞋带。</i>
         </div>
@@ -680,7 +678,6 @@ export default function AdminStyles() {
             </select>
           </label>
           {layoutForm.fontId && <div className={styles.fontPreviews}>
-            <BookFontFace fontId={layoutForm.fontId} text={`封面标题一段故事简介${layoutForm.name}`} />
             <b>所选字体预览：{fonts.find((font) => font.id === layoutForm.fontId)?.name ?? "未知字体"}</b>
             <i style={{ fontFamily: presetTokens(layoutForm).fontStack }}>小满蹲在门口，系好了鞋带。</i>
           </div>}
