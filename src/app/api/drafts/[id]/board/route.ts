@@ -1,44 +1,40 @@
-import { z } from "zod";
 import { getDatabase } from "@/lib/db/sqlite";
-import { BOOK_INNER_PAGE_MAX } from "@/lib/books/book-model";
-import { boardConnection, boardInstruction, boardJson, boardRequest, generateBoard } from "@/lib/stories/board-ai";
+import { boardConnection, boardJson, boardRequest } from "@/lib/stories/board-ai";
 import {
-  QUOTA_EXHAUSTED_MESSAGE,
-  reserveGenerationForUser,
-} from "@/lib/auth/quota";
+  DraftBoardServiceError,
+  draftBoardInput,
+  generateDraftBoard,
+  validDraftBoardPages,
+} from "@/lib/drafts/draft-board-service";
 
 export const maxDuration = 150;
-
-const input = z.object({
-  instruction: boardInstruction,
-  pages: z.array(z.object({
-    kind: z.enum(["cover", "inner", "back"]), text: z.string().max(4000), description: z.string().max(4000),
-  })).min(3).max(BOOK_INNER_PAGE_MAX + 2),
-});
 
 export function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return boardRequest(request, async userId => {
     const { id } = await params;
     const draft = getDatabase().prepare("SELECT title FROM drafts WHERE user_id=? AND id=?").get(userId, id) as { title: string } | undefined;
     if (!draft) return boardJson({ error: "找不到该草稿。" }, 404);
-    const { pages, instruction } = input.parse(await request.json().catch(() => null));
-    const inner = pages.slice(1, -1);
-    if (pages[0].kind !== "cover" || pages.at(-1)?.kind !== "back" || inner.some(p => p.kind !== "inner") || !inner.some(p => p.text.trim())) {
+    const { pages, instruction } = draftBoardInput.parse(await request.json().catch(() => null));
+    if (!validDraftBoardPages(pages)) {
       return boardJson({ error: "请提供封面、含正文的内页和封底。" }, 400);
     }
     const connection = await boardConnection(request, userId);
     if (connection instanceof Response) return connection;
-    // Every storyboard rebuild costs one daily generation.
-    const quota = reserveGenerationForUser(userId);
-    if (!quota.success) {
-      return boardJson({ error: QUOTA_EXHAUSTED_MESSAGE(quota.limit) }, 429);
-    }
-    // This is a preview. Only the draft editor may merge it with existing page IDs and images.
     try {
-      const board = await generateBoard(connection, { title: draft.title, pages, pageCount: inner.length, instruction }, request.signal);
+      // REST keeps its preview semantics; only the MCP command merges the result.
+      const board = await generateDraftBoard({
+        userId,
+        title: draft.title,
+        pages,
+        instruction,
+        connection,
+        signal: request.signal,
+      });
       return boardJson(board);
     } catch (error) {
-      await quota.release().catch(() => undefined);
+      if (error instanceof DraftBoardServiceError) {
+        return boardJson({ error: error.message }, error.status);
+      }
       throw error;
     }
   });
