@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -335,6 +335,19 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     font_id TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+  )`,
+  // One rotatable key per user and one for the environment-backed admin.
+  // Authentication uses only token_hash; ciphertext exists for explicit reveal.
+  `CREATE TABLE IF NOT EXISTS mcp_credentials (
+    subject_type TEXT NOT NULL CHECK(subject_type IN ('user', 'admin')),
+    subject_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_ciphertext TEXT NOT NULL,
+    token_hint TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_used_at TEXT,
+    PRIMARY KEY(subject_type, subject_id)
   )`,
 ];
 

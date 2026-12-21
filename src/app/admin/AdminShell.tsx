@@ -6,6 +6,7 @@ import {
   ChatText,
   CloudArrowUp,
   GearSix,
+  Key,
   ListMagnifyingGlass,
   Palette,
   SignOut,
@@ -16,7 +17,7 @@ import {
 import { adminApi } from "./admin-client";
 import styles from "./admin.module.css";
 
-type Section = "home" | "users" | "ai" | "audit" | "prompts" | "styles" | "r2" | "system";
+type Section = "home" | "users" | "ai" | "audit" | "prompts" | "styles" | "r2" | "mcp" | "system";
 
 const NAV = [
   { href: "/admin", label: "概览", icon: SquaresFour, key: "home" },
@@ -26,6 +27,7 @@ const NAV = [
   { href: "/admin/prompts", label: "提示词", icon: ChatText, key: "prompts" },
   { href: "/admin/styles", label: "样式", icon: Palette, key: "styles" },
   { href: "/admin/r2", label: "R2 配置", icon: CloudArrowUp, key: "r2" },
+  { href: "/admin/mcp", label: "MCP", icon: Key, key: "mcp" },
   { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
 ] as const;
 

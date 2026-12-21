@@ -196,6 +196,7 @@ export async function deleteUser(id: string) {
       }
       db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
     }
+    db.prepare("DELETE FROM mcp_credentials WHERE subject_type = 'user' AND subject_id = ?").run(id);
     // sessions and generations cascade from users.
     db.prepare("DELETE FROM users WHERE id = ?").run(id);
   });

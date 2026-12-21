@@ -5,6 +5,7 @@ import { DownloadSimple, SignOut, Trash, UserCircle } from "@phosphor-icons/reac
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import AccountPasswordSettings from "@/components/auth/AccountPasswordSettings";
+import McpCredentialPanel from "@/components/mcp/McpCredentialPanel";
 import { buildLoginPath } from "@/lib/auth/return-to";
 import { contentRequest } from "@/lib/client-content";
 import { clearCreationTask, stageInspiration } from "@/features/create/session";
@@ -105,6 +106,7 @@ export default function AccountSettingsPanel() {
           <Button variant="secondary" disabled={!!busy} onClick={() => void run("logout")}><SignOut />退出登录</Button>
         </section>
         <AccountPasswordSettings key={session.user.id} email={session.user.username} />
+        <McpCredentialPanel key={`mcp-${session.user.id}`} audience="user" />
       </div>
       <div className={styles.column}>
         <section className={styles.card}>
