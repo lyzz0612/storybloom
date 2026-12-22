@@ -3,7 +3,9 @@ import { normalizeCharacterName } from "@/lib/story-input";
 export type DedupeFamilyCharacter = {
   id: string;
   display_name: string;
-  relationship: string;
+  /** @deprecated Presets without a family relation scope by group instead. */
+  relationship?: string | null;
+  group_id?: string | null;
   description?: string | null;
   source_photo_path?: string | null;
   canonical_photo_path?: string | null;
@@ -11,16 +13,18 @@ export type DedupeFamilyCharacter = {
   canonical_generation_count?: number;
 };
 
-function normalizeRelationship(relationship: string) {
-  return relationship.trim().replace(/\s+/g, "").toLocaleLowerCase();
+type IdentityScope = Pick<DedupeFamilyCharacter, "display_name" | "relationship" | "group_id">;
+
+function normalizeRelationship(relationship: string | null | undefined) {
+  return (relationship || "").trim().replace(/\s+/g, "").toLocaleLowerCase();
 }
 
-export function getFamilyCharacterIdentityKey(
-  character: Pick<DedupeFamilyCharacter, "display_name" | "relationship">,
-) {
-  return `${normalizeCharacterName(character.display_name)}::${normalizeRelationship(
-    character.relationship,
-  )}`;
+export function getFamilyCharacterIdentityKey(character: IdentityScope) {
+  // Grouped presets are scoped by group so the same name can exist in two stories.
+  const scope = character.group_id
+    ? `group:${character.group_id}`
+    : normalizeRelationship(character.relationship);
+  return `${normalizeCharacterName(character.display_name)}::${scope}`;
 }
 
 function getFamilyCharacterQuality(character: DedupeFamilyCharacter) {
@@ -64,12 +68,13 @@ export function dedupeFamilyCharacters<T extends DedupeFamilyCharacter>(
 export function findReusableFamilyCharacter<T extends DedupeFamilyCharacter>(
   characters: T[],
   displayName: string,
-  relationship: string,
+  scope: string | { group_id?: string | null; relationship?: string | null },
 ) {
-  const targetKey = getFamilyCharacterIdentityKey({
-    display_name: displayName,
-    relationship,
-  });
+  const targetKey = getFamilyCharacterIdentityKey(
+    typeof scope === "string"
+      ? { display_name: displayName, relationship: scope }
+      : { display_name: displayName, ...scope },
+  );
   return dedupeFamilyCharacters(
     characters.filter(
       (character) => getFamilyCharacterIdentityKey(character) === targetKey,

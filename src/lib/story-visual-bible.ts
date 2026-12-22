@@ -49,7 +49,7 @@ function createCharacterLock(
     id: character.id,
     name: character.name,
     identityLock: [
-      `Always depict the same ${character.relation} named ${character.name}: ${normalizeFamilyCharacterAppearance(character)}. Preserve the same recognizable face, apparent age, face shape, facial proportions, hairstyle, hair color, skin tone, body proportions, glasses, and distinctive visible features.`,
+      `Always depict the same ${character.relation || "character"} named ${character.name}: ${normalizeFamilyCharacterAppearance(character)}. Preserve the same recognizable face, apparent age, face shape, facial proportions, hairstyle, hair color, skin tone, body proportions, glasses, and distinctive visible features.`,
       getFamilyCharacterAgeGuidance(character),
     ].filter(Boolean).join(" "),
     outfitLock: describeOutfit(getStartingOutfit(input, character)),

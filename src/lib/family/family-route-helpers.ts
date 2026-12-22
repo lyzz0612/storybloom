@@ -15,7 +15,7 @@ export function familyErrorResponse(error: unknown) {
   }
   console.error("[family] request failed", error);
   return NextResponse.json(
-    { error: "家庭资料暂时无法处理，请稍后再试。" },
+    { error: "形象资料暂时无法处理，请稍后再试。" },
     { status: 500, headers: FAMILY_NO_STORE },
   );
 }

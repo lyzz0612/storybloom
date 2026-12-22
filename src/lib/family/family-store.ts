@@ -21,7 +21,9 @@ export type FamilyCharacterRow = {
   user_id: string;
   profile_id: string;
   display_name: string;
+  /** Legacy family relation; preset appearances leave this empty. */
   relationship: string;
+  group_id: string | null;
   kind: "person" | "pet";
   description: string;
   source_photo_path: string | null;
@@ -42,6 +44,18 @@ type StoredRow = Omit<FamilyCharacterRow, "profile_id" | "cartoonize" | "source_
   source_crop: string | null;
   canonical_crop: string | null;
 };
+
+export type CharacterGroupRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  sort: number;
+  character_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+const GROUP_NAME_MAX = 20;
 
 export class FamilyStoreError extends Error {
   constructor(readonly status: number, message: string) {
@@ -86,6 +100,113 @@ function ownedPath(userId: string, id: string, path: string | null | undefined) 
   return path;
 }
 
+/** `undefined` keeps the current group; `null` files the preset as ungrouped. */
+function normalizeGroupId(userId: string, value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string" || !UUID.test(value)) {
+    throw new FamilyStoreError(400, "分组编号无效。");
+  }
+  const exists = getDatabase()
+    .prepare("SELECT id FROM character_groups WHERE user_id = ? AND id = ?")
+    .get(userId, value);
+  if (!exists) throw new FamilyStoreError(404, "没有找到这个分组。");
+  return value;
+}
+
+function normalizeGroupName(raw: unknown) {
+  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
+  if (!name || name.length > GROUP_NAME_MAX) {
+    throw new FamilyStoreError(400, `分组名称需为 1–${GROUP_NAME_MAX} 个字。`);
+  }
+  return name;
+}
+
+function groupRow(userId: string, id: string) {
+  return getDatabase()
+    .prepare(
+      `SELECT g.*, (SELECT COUNT(*) FROM family_characters c
+                    WHERE c.user_id = g.user_id AND c.group_id = g.id) AS character_count
+       FROM character_groups g WHERE g.user_id = ? AND g.id = ?`,
+    )
+    .get(userId, id) as CharacterGroupRow | undefined;
+}
+
+export function listCharacterGroups(userId: string): CharacterGroupRow[] {
+  return getDatabase()
+    .prepare(
+      `SELECT g.*, (SELECT COUNT(*) FROM family_characters c
+                    WHERE c.user_id = g.user_id AND c.group_id = g.id) AS character_count
+       FROM character_groups g WHERE g.user_id = ?
+       ORDER BY g.sort, g.created_at, g.name`,
+    )
+    .all(userId) as CharacterGroupRow[];
+}
+
+function findGroupByName(userId: string, name: string, exceptId?: string) {
+  return getDatabase()
+    .prepare("SELECT id FROM character_groups WHERE user_id = ? AND name = ? AND id <> ?")
+    .get(userId, name, exceptId ?? "") as { id: string } | undefined;
+}
+
+export function createCharacterGroup(userId: string, rawName: unknown) {
+  const name = normalizeGroupName(rawName);
+  if (findGroupByName(userId, name)) {
+    throw new FamilyStoreError(409, "这个分组名称已经用过了。");
+  }
+  const db = getDatabase();
+  const id = crypto.randomUUID();
+  const now = nowIso();
+  const sort = db
+    .prepare("SELECT COALESCE(MAX(sort), -1) + 1 FROM character_groups WHERE user_id = ?")
+    .pluck()
+    .get(userId) as number;
+  try {
+    db.prepare(
+      `INSERT INTO character_groups (id, user_id, name, sort, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(id, userId, name, sort, now, now);
+  } catch (error) {
+    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+      throw new FamilyStoreError(409, "这个分组名称已经用过了。");
+    }
+    throw error;
+  }
+  return groupRow(userId, id)!;
+}
+
+export function renameCharacterGroup(userId: string, id: string, rawName: unknown) {
+  const name = normalizeGroupName(rawName);
+  if (!groupRow(userId, id)) throw new FamilyStoreError(404, "没有找到这个分组。");
+  if (findGroupByName(userId, name, id)) {
+    throw new FamilyStoreError(409, "这个分组名称已经用过了。");
+  }
+  try {
+    getDatabase()
+      .prepare("UPDATE character_groups SET name = ?, updated_at = ? WHERE user_id = ? AND id = ?")
+      .run(name, nowIso(), userId, id);
+  } catch (error) {
+    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+      throw new FamilyStoreError(409, "这个分组名称已经用过了。");
+    }
+    throw error;
+  }
+  return groupRow(userId, id)!;
+}
+
+/** Removing a group only detaches its presets; characters and photos stay. */
+export function deleteCharacterGroup(userId: string, id: string) {
+  return withTransaction((db) => {
+    const existing = db
+      .prepare("SELECT id FROM character_groups WHERE user_id = ? AND id = ?")
+      .get(userId, id);
+    if (!existing) return false;
+    db.prepare("UPDATE family_characters SET group_id = NULL, updated_at = ? WHERE user_id = ? AND group_id = ?")
+      .run(nowIso(), userId, id);
+    db.prepare("DELETE FROM character_groups WHERE user_id = ? AND id = ?").run(userId, id);
+    return true;
+  });
+}
+
 export function listFamilyCharacters(userId: string) {
   return (
     getDatabase()
@@ -112,7 +233,9 @@ export function countFamilyCharacters(userId: string) {
 export type FamilyCharacterInput = {
   id: string;
   display_name: string;
-  relationship: string;
+  /** @deprecated Preset appearances no longer need a family relation. */
+  relationship?: string;
+  group_id?: string | null;
   kind: "person" | "pet";
   description?: string;
   source_photo_path?: string | null;
@@ -127,29 +250,32 @@ export type FamilyCharacterInput = {
 export function upsertFamilyCharacter(userId: string, input: FamilyCharacterInput) {
   if (!UUID.test(input.id)) throw new FamilyStoreError(400, "角色编号无效。");
   const name = input.display_name?.trim();
-  if (!name || name.length > 40) throw new FamilyStoreError(400, "角色名称需为 1–40 个字。");
+  if (!name || name.length > 40) throw new FamilyStoreError(400, "形象名称需为 1–40 个字。");
   const relationship = input.relationship?.trim().slice(0, 20) || "";
-  if (!relationship) throw new FamilyStoreError(400, "请选择角色关系。");
   const kind = input.kind === "pet" ? "pet" : "person";
   const status = input.status && STATUSES.has(input.status) ? input.status : "draft";
   const now = nowIso();
   return withTransaction((db) => {
     const existing = db
-      .prepare("SELECT user_id, created_at, canonical_generation_count FROM family_characters WHERE id = ?")
-      .get(input.id) as { user_id: string; created_at: string; canonical_generation_count: number } | undefined;
+      .prepare("SELECT user_id, created_at, canonical_generation_count, group_id FROM family_characters WHERE id = ?")
+      .get(input.id) as { user_id: string; created_at: string; canonical_generation_count: number; group_id: string | null } | undefined;
     if (existing && existing.user_id !== userId) {
-      throw new FamilyStoreError(404, "没有找到这个家庭角色。");
+      throw new FamilyStoreError(404, "没有找到这个预设形象。");
     }
+    const groupId = input.group_id === undefined
+      ? existing?.group_id ?? null
+      : normalizeGroupId(userId, input.group_id);
     db.prepare(
       `INSERT INTO family_characters (
-         id, user_id, display_name, relationship, kind, description,
+         id, user_id, display_name, relationship, group_id, kind, description,
          source_photo_path, canonical_photo_path, source_crop, canonical_crop,
          cartoonize, canonical_generation_count, status, error_message, sort_order,
          created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          display_name = excluded.display_name,
          relationship = excluded.relationship,
+         group_id = excluded.group_id,
          kind = excluded.kind,
          description = excluded.description,
          source_photo_path = excluded.source_photo_path,
@@ -166,6 +292,7 @@ export function upsertFamilyCharacter(userId: string, input: FamilyCharacterInpu
       userId,
       name,
       relationship,
+      groupId,
       kind,
       (input.description || "").trim().slice(0, 500),
       ownedPath(userId, input.id, input.source_photo_path),
@@ -195,7 +322,7 @@ export function patchFamilyCharacter(userId: string, id: string, patch: Record<s
       const result = db
         .prepare(`UPDATE family_characters SET ${key} = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
         .run(JSON.stringify(value ?? null), nowIso(), userId, id);
-      if (result.changes === 0) throw new FamilyStoreError(404, "没有找到这个家庭角色。");
+      if (result.changes === 0) throw new FamilyStoreError(404, "没有找到这个预设形象。");
     }
     return hydrate(
       db.prepare("SELECT * FROM family_characters WHERE id = ?").get(id) as StoredRow,

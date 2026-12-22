@@ -130,6 +130,7 @@ function presentCharacter(character: FamilyCharacterRow) {
     id: character.id,
     displayName: character.display_name,
     relationship: character.relationship,
+    groupId: character.group_id,
     kind: character.kind,
     description: character.description,
     cartoonize: character.cartoonize,
@@ -253,7 +254,8 @@ type BoardTask = {
 const characterUpsertInput = z.object({
   id: z.string().uuid().optional(),
   display_name: z.string().trim().min(1).max(40),
-  relationship: z.string().trim().min(1).max(20),
+  relationship: z.string().trim().max(20).optional(),
+  group_id: z.string().uuid().nullable().optional(),
   kind: z.enum(["person", "pet"]),
   description: z.string().trim().max(500).optional(),
   source_photo_path: z.string().max(512).nullable().optional(),
@@ -607,28 +609,28 @@ export const bookTool = {
 
 export const characterTool = {
   name: "character",
-  title: "家庭角色",
-  description: "读取、创建或完整保存当前用户的家庭角色，并删除角色及其照片和声音；不包含卡通形象生成。",
+  title: "预设形象",
+  description: "读取、创建或完整保存当前用户的预设形象，并删除形象及其照片和声音；不包含卡通形象生成。",
   commands: {
     list: {
-      description: "列出家庭角色及照片访问 URL，不返回内部媒体路径或图片字节。",
+      description: "列出预设形象及照片访问 URL，不返回内部媒体路径或图片字节。",
       schema: emptyInput,
       handler: (context) => ({
         characters: listFamilyCharacters(context.requireUser().id).map(presentCharacter),
       }),
     },
     get: {
-      description: "读取一个家庭角色及照片访问 URL。",
+      description: "读取一个预设形象及照片访问 URL。",
       schema: z.object({ id: z.string().uuid() }).strict(),
       handler: (context, input: { id: string }) => ({
         character: presentCharacter(requireOwned(
           getFamilyCharacter(context.requireUser().id, input.id),
-          "没有找到这个家庭角色。",
+          "没有找到这个预设形象。",
         )),
       }),
     },
     upsert: {
-      description: "创建或保存家庭角色。id 省略时由服务端生成；已有角色未提供的可选字段会保留。照片路径仅可引用该角色已有媒体。",
+      description: "创建或保存预设形象。id 省略时由服务端生成；已有形象未提供的可选字段会保留。照片路径仅可引用该形象已有媒体。",
       schema: characterUpsertInput,
       handler: (context, input: z.output<typeof characterUpsertInput>) => {
         const user = context.requireUser();
@@ -637,7 +639,8 @@ export const characterTool = {
         const character = upsertFamilyCharacter(user.id, {
           id,
           display_name: input.display_name,
-          relationship: input.relationship,
+          relationship: input.relationship ?? existing?.relationship ?? "",
+          group_id: input.group_id === undefined ? existing?.group_id ?? null : input.group_id,
           kind: input.kind,
           description: input.description ?? existing?.description ?? "",
           source_photo_path: input.source_photo_path === undefined
@@ -656,14 +659,14 @@ export const characterTool = {
       },
     },
     delete: {
-      description: `永久删除家庭角色、角色照片及绑定的真人声音。需要 confirmation=${DELETE_CHARACTER}。`,
+      description: `永久删除预设形象、形象照片及绑定的真人声音。需要 confirmation=${DELETE_CHARACTER}。`,
       schema: z.object({ id: z.string().uuid(), confirmation: z.literal(DELETE_CHARACTER) }).strict(),
       confirmation: DELETE_CHARACTER,
       handler: async (context, input: { id: string }) => {
         const user = context.requireUser();
-        requireOwned(getFamilyCharacter(user.id, input.id), "没有找到这个家庭角色。");
+        requireOwned(getFamilyCharacter(user.id, input.id), "没有找到这个预设形象。");
         await deleteFamilyVoice(user.id, input.id);
-        requireOwned(await deleteFamilyCharacter(user.id, input.id), "没有找到这个家庭角色。");
+        requireOwned(await deleteFamilyCharacter(user.id, input.id), "没有找到这个预设形象。");
         return { ok: true, id: input.id };
       },
     },

@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -77,6 +77,17 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS family_characters_user ON family_characters (user_id, sort_order)`,
+  // v18: preset appearance library groups (e.g. one series of dinosaur stories).
+  `CREATE TABLE IF NOT EXISTS character_groups (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, name)
+  )`,
+  `CREATE INDEX IF NOT EXISTS character_groups_user ON character_groups (user_id, sort, created_at)`,
   `CREATE TABLE IF NOT EXISTS family_character_voices (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -364,6 +375,8 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "family_characters", column: "canonical_crop", definition: "TEXT" },
   { table: "family_characters", column: "status", definition: "TEXT NOT NULL DEFAULT 'draft'" },
   { table: "family_characters", column: "error_message", definition: "TEXT" },
+  // Null means the preset is not filed under any group.
+  { table: "family_characters", column: "group_id", definition: "TEXT" },
   { table: "draft_pages", column: "image_job_id", definition: "TEXT" },
   { table: "draft_pages", column: "image_started_at", definition: "TEXT" },
   { table: "draft_pages", column: "image_error", definition: "TEXT" },

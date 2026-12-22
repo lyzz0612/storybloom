@@ -91,7 +91,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (!allowed) throw new FamilyStoreError(429, "声音创建请求过于频繁，请稍后再试。");
 
     const character = getFamilyCharacter(user.id, characterId);
-    if (!character) throw new FamilyStoreError(404, "没有找到这个家庭角色。");
+    if (!character) throw new FamilyStoreError(404, "没有找到这个预设形象。");
     if (character.kind !== "person") {
       throw new FamilyStoreError(400, "只有家庭人物角色可以创建真人声音。");
     }

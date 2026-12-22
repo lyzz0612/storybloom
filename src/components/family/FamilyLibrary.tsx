@@ -7,6 +7,7 @@ import styles from "./FamilyLibrary.module.css";
 import {
   Camera,
   Crop,
+  FolderSimple,
   ImageSquare,
   MagicWand,
   Microphone,
@@ -15,6 +16,7 @@ import {
   SpeakerSlash,
   SpinnerGap,
   Trash,
+  X,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/hooks/useAuth";
 import { preparePrivateImage } from "@/lib/client-images";
@@ -39,11 +41,16 @@ import {
   findReusableFamilyCharacter,
 } from "@/lib/family-character-dedupe";
 import {
+  createFamilyCharacterGroup,
   deleteFamilyCharacter,
+  deleteFamilyCharacterGroup,
+  deleteFamilyCharacters,
   loadFamilyData,
+  renameFamilyCharacterGroup,
   updateFamilyCharacter,
   uploadFamilyPhoto,
   upsertFamilyCharacter,
+  type FamilyCharacterGroup,
 } from "@/lib/repositories/family-character-repository";
 import {
   listFamilyCharacterVoices,
@@ -68,6 +75,7 @@ type Character = {
   id: string;
   display_name: string;
   relationship: string;
+  group_id: string | null;
   kind: "person" | "pet";
   description: string | null;
   source_photo_path: string | null;
@@ -83,30 +91,23 @@ type Character = {
 
 type CharacterForm = {
   name: string;
-  relation: string;
+  groupId: string;
+  kind: "person" | "pet";
   description: string;
   file?: File;
   cartoonize: boolean;
   guardianConsentConfirmed: boolean;
 };
 
-const RELATIONS = [
-  "孩子",
-  "爸爸",
-  "妈妈",
-  "爷爷",
-  "奶奶",
-  "外公",
-  "外婆",
-  "哥哥",
-  "姐姐",
-  "弟弟",
-  "妹妹",
-  "宠物",
-];
+const UNGROUPED = "__ungrouped__";
+const ALL_GROUPS = "__all__";
+const KIND_LABELS: Record<Character["kind"], string> = {
+  person: "人物",
+  pet: "动物或其他",
+};
 const STATUS_LABELS: Record<string, string> = {
-  draft: "文字角色",
-  source_uploaded: "参考照已保存",
+  draft: "仅文字描述",
+  source_uploaded: "参考图已保存",
   processing: "正在生成卡通形象",
   ready: "卡通形象已就绪",
   failed: "生成失败",
@@ -116,7 +117,7 @@ type CharacterImageSelection = {
   path: string;
   crop: unknown;
   field: "source_crop" | "canonical_crop";
-  label: "真实照片" | "卡通形象";
+  label: "真实参考图" | "卡通形象";
 };
 
 function getCharacterImageSelection(character: Character): CharacterImageSelection | null {
@@ -133,7 +134,7 @@ function getCharacterImageSelection(character: Character): CharacterImageSelecti
       path: character.source_photo_path,
       crop: character.source_crop,
       field: "source_crop",
-      label: "真实照片",
+      label: "真实参考图",
     };
   }
   if (character.canonical_photo_path) {
@@ -149,7 +150,7 @@ function getCharacterImageSelection(character: Character): CharacterImageSelecti
 
 function getCharacterStatusLabel(character: Character) {
   if (character.source_photo_path && character.cartoonize === false) {
-    return "真实照片已保存";
+    return "参考图已保存";
   }
   return STATUS_LABELS[character.status] || character.status;
 }
@@ -186,6 +187,14 @@ export default function FamilyLibrary() {
   const [loading, setLoading] = useState(true);
   const [profileId, setProfileId] = useState<string>();
   const [items, setItems] = useState<Character[]>([]);
+  const [groups, setGroups] = useState<FamilyCharacterGroup[]>([]);
+  const [activeGroup, setActiveGroup] = useState<string>(ALL_GROUPS);
+  const [managingGroups, setManagingGroups] = useState(false);
+  const [batchTarget, setBatchTarget] = useState<{
+    label: string;
+    groupId: string | null;
+    count: number;
+  } | null>(null);
   const [voicesByCharacterId, setVoicesByCharacterId] = useState<
     Record<string, FamilyCharacterVoiceSafeRow>
   >({});
@@ -205,6 +214,7 @@ export default function FamilyLibrary() {
     if (data.profileId !== userId) throw new Error("登录账号已变更，请刷新页面。");
     const voiceRows = data.voices as FamilyCharacterVoiceSafeRow[];
     setProfileId(data.profileId);
+    setGroups(data.groups);
     setItems(dedupeFamilyCharacters(data.characters as Character[]));
     setUrls(data.urls);
     setVoicesByCharacterId(
@@ -230,7 +240,7 @@ export default function FamilyLibrary() {
     setNotice("");
     void refresh(session.user.id)
       .catch((error) => {
-        if (active) setNotice(error.message || "家庭资料加载失败");
+        if (active) setNotice(error.message || "预设形象加载失败");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -239,6 +249,11 @@ export default function FamilyLibrary() {
       active = false;
     };
   }, [session, refresh]);
+
+  useEffect(() => {
+    if (activeGroup === ALL_GROUPS || activeGroup === UNGROUPED) return;
+    if (!groups.some(group => group.id === activeGroup)) setActiveGroup(ALL_GROUPS);
+  }, [activeGroup, groups]);
 
   const hasProcessingVoices = Object.values(voicesByCharacterId).some(
     (voice) => voice.status === "processing",
@@ -336,17 +351,19 @@ export default function FamilyLibrary() {
     try {
       const current =
         editing === "new"
-          ? findReusableFamilyCharacter(items, form.name, form.relation) || null
+          ? findReusableFamilyCharacter(items, form.name, {
+              group_id: form.groupId || null,
+            }) || null
           : editing;
       const id = current?.id || crypto.randomUUID();
-      const kind = form.relation === "宠物" ? "pet" : "person";
+      const kind = form.kind;
       if (
         current?.kind === "person" &&
         kind === "pet" &&
         voicesByCharacterId[current.id]
       ) {
         throw new Error(
-          "这个人物已绑定真人声音，不能直接改为宠物。请先删除真人声音后再保存。",
+          "这个形象已绑定真人声音，不能直接改为动物或其他类型。请先删除真人声音后再保存。",
         );
       }
       const currentGenerationCount = normalizeFamilyCharacterGenerationCount(
@@ -361,7 +378,7 @@ export default function FamilyLibrary() {
         needsNewCanonical &&
         currentGenerationCount >= MAX_FAMILY_CHARACTER_GENERATIONS
       ) {
-        throw new Error("这个角色已经用完 5 次卡通形象生成机会，请关闭卡通化后保存真实照片。");
+        throw new Error("这个形象已经用完 5 次卡通形象生成机会，请关闭卡通化后保存真实参考图。");
       }
       const uploadsPersonPhoto = Boolean(form.file) && kind === "person";
       if (uploadsPersonPhoto && !form.guardianConsentConfirmed) {
@@ -388,7 +405,8 @@ export default function FamilyLibrary() {
         profile_id: profileId,
         user_id: session.user.id,
         display_name: form.name.trim(),
-        relationship: form.relation,
+        relationship: current?.relationship ?? "",
+        group_id: form.groupId || null,
         kind,
         description: form.description.trim(),
         source_photo_path: source,
@@ -475,6 +493,23 @@ export default function FamilyLibrary() {
     }
   }
 
+  async function removeGroupCharacters(target: { groupId: string | null; count: number }) {
+    if (!session) throw new Error("登录状态已失效，请刷新页面后重新登录");
+    setBusy("batch-delete");
+    setNotice("");
+    try {
+      const deleted = await deleteFamilyCharacters(null, { groupId: target.groupId });
+      setBatchTarget(null);
+      await refresh(session.user.id);
+      setNotice(`已删除 ${deleted || target.count} 个预设形象。`);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "批量删除失败");
+      throw cause;
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
   async function requestVoiceDeletion(characterId: string) {
     if (!session) throw new Error("登录状态已失效，请刷新页面后重新登录");
     const response = await fetch(`/api/family/characters/${characterId}/voice`, {
@@ -536,7 +571,7 @@ export default function FamilyLibrary() {
 
   async function createVoice(recording: FamilyVoiceRecording | null) {
     if (!voiceCloningEnabled) {
-      throw new Error("家庭真人声音功能暂未开放。");
+      throw new Error("真人声音功能暂未开放。");
     }
     if (!session || !voiceCharacter) {
       throw new Error("登录状态已失效，请刷新页面后重新登录");
@@ -624,7 +659,7 @@ export default function FamilyLibrary() {
       setVoiceCharacter(null);
       setNotice(
         refreshFailed
-          ? "录音已绑定，请刷新查看角色状态。"
+          ? "录音已绑定，请刷新查看形象状态。"
           : `「${character.display_name}」的录音已绑定，生成绘本视频时将使用 MiMo 旁白。`,
       );
     } finally {
@@ -656,19 +691,73 @@ export default function FamilyLibrary() {
     return <EmptyState title="登录已失效" action={<a href="/login?next=/me/characters">重新登录</a>} />;
   }
 
-  if (loading) return <p role="status">正在读取角色…</p>;
+  if (loading) return <p role="status">正在读取预设形象…</p>;
+
+  const groupNameById = new Map(groups.map(group => [group.id, group.name]));
+  const ungroupedCount = items.filter(item => !item.group_id).length;
+  const activeGroupName = activeGroup === ALL_GROUPS
+    ? "全部形象"
+    : activeGroup === UNGROUPED
+      ? "未分组"
+      : groupNameById.get(activeGroup) || "分组";
+  const visibleItems = activeGroup === ALL_GROUPS
+    ? items
+    : items.filter(item => activeGroup === UNGROUPED ? !item.group_id : item.group_id === activeGroup);
 
   return (
     <main className={styles.library}>
-      <PageHeader title="我的角色" description={voiceCloningEnabled
-        ? "管理家人与宠物的形象，也可为家人录制经授权的旁白。"
-        : "保存家人和宠物的特点，制作绘本时可以直接选用。"}
-        actions={<Button onClick={() => setEditing("new")} disabled={!profileId}><Plus /> 添加角色</Button>} />
+      <PageHeader
+        title="预设形象"
+        description={voiceCloningEnabled
+          ? "保存统一的角色形象，人物、动物或虚构角色都可以；不同故事复用同一张形象。人物还可录制经授权的旁白。"
+          : "保存统一的角色形象，人物、动物或虚构角色都可以；不同故事复用同一张形象，保证每次长得一样。"}
+        actions={<>
+          <Button variant="secondary" onClick={() => setManagingGroups(true)} disabled={!profileId}>
+            <FolderSimple /> 管理分组
+          </Button>
+          <Button onClick={() => setEditing("new")} disabled={!profileId}><Plus /> 添加形象</Button>
+        </>}
+      />
       {notice && <Toast tone="info" onClose={() => setNotice("")}>{notice}</Toast>}
       {!profileId ? <Button variant="secondary" onClick={() => window.location.reload()}>重新加载</Button> :
-        !items.length && <EmptyState title="谁会出现在你的第一本绘本里？" description="先取个称呼、选好家庭关系。照片和角色特点都可以稍后补充。" icon={<ImageSquare size={36} />} />}
-      <section className={styles.grid} aria-label="角色列表">
-        {items.map((item) => {
+        !items.length && <EmptyState
+          title="先建一个跨故事复用的形象"
+          description="人物、恐龙、玩偶或任何虚构角色都可以。上传参考图并生成卡通形象后，不同故事都会沿用同一张脸。"
+          icon={<ImageSquare size={36} />}
+          action={<Button onClick={() => setEditing("new")}>添加第一个形象</Button>}
+        />}
+      {items.length ? <section className={styles.groups} aria-label="形象分组">
+        <div className={styles.groupChips}>
+          <button type="button" aria-pressed={activeGroup === ALL_GROUPS}
+            className={activeGroup === ALL_GROUPS ? styles.groupChipActive : styles.groupChip}
+            onClick={() => setActiveGroup(ALL_GROUPS)}>
+            全部<small>{items.length}</small>
+          </button>
+          {ungroupedCount || activeGroup === UNGROUPED ? <button type="button"
+            aria-pressed={activeGroup === UNGROUPED}
+            className={activeGroup === UNGROUPED ? styles.groupChipActive : styles.groupChip}
+            onClick={() => setActiveGroup(UNGROUPED)}>
+            未分组<small>{ungroupedCount}</small>
+          </button> : null}
+          {groups.map(group => <button type="button" key={group.id}
+            aria-pressed={activeGroup === group.id}
+            className={activeGroup === group.id ? styles.groupChipActive : styles.groupChip}
+            onClick={() => setActiveGroup(group.id)}>
+            {group.name}<small>{group.character_count}</small>
+          </button>)}
+        </div>
+        {activeGroup !== ALL_GROUPS && visibleItems.length ? <Button variant="ghost"
+          className={styles.batchDelete}
+          onClick={() => setBatchTarget({
+            label: activeGroupName,
+            groupId: activeGroup === UNGROUPED ? null : activeGroup,
+            count: visibleItems.length,
+          })}>
+          <Trash /> 批量删除本组形象
+        </Button> : null}
+      </section> : null}
+      <section className={styles.grid} aria-label="形象列表">
+        {visibleItems.map((item) => {
           const imageSelection = getCharacterImageSelection(item);
           const image = imageSelection?.path;
           const generationCount = normalizeFamilyCharacterGenerationCount(
@@ -718,7 +807,7 @@ export default function FamilyLibrary() {
                     className="family-photo-action"
                     onClick={() => setEditing(item)}
                     aria-label={`编辑${item.display_name}`}
-                    title="编辑角色"
+                    title="编辑形象"
                     disabled={busy === item.id}
                   >
                     <PencilSimple size={17} />
@@ -728,7 +817,7 @@ export default function FamilyLibrary() {
                     className="family-photo-action family-photo-delete"
                     onClick={() => void remove(item)}
                     aria-label={`删除${item.display_name}`}
-                    title="删除角色"
+                    title="删除形象"
                     disabled={busy === item.id}
                   >
                     <Trash size={17} />
@@ -736,18 +825,18 @@ export default function FamilyLibrary() {
                 </div>
               </div>
               <div className="family-card-body">
-                <p>{item.relationship}</p>
+                <p>{item.group_id ? groupNameById.get(item.group_id) || "分组" : "未分组"}</p>
                 <h2>{item.display_name}</h2>
                 <div className="family-description">
-                  {item.description || "还没有补充角色特点"}
+                  {item.description || "还没有补充形象特点"}
                 </div>
-                {item.source_photo_path ? (
-                  <small className="family-generation-meta">
-                    {item.cartoonize === false
-                      ? "保留真实照片"
-                      : `卡通化生成 ${generationCount}/${MAX_FAMILY_CHARACTER_GENERATIONS} 次`}
-                  </small>
-                ) : null}
+                <small className="family-generation-meta">
+                  {KIND_LABELS[item.kind]}
+                  {item.source_photo_path ? item.cartoonize === false
+                    ? " · 保留参考图"
+                    : ` · 卡通化生成 ${generationCount}/${MAX_FAMILY_CHARACTER_GENERATIONS} 次`
+                    : ""}
+                </small>
                 {item.error_message ? (
                   <small className="family-error">{item.error_message}</small>
                 ) : null}
@@ -850,12 +939,33 @@ export default function FamilyLibrary() {
           );
         })}
       </section>
+      {activeGroup !== ALL_GROUPS && !visibleItems.length ? <EmptyState
+        title="这个分组还没有形象"
+        description="编辑任意形象并选择这个分组，或直接添加一个新的形象。"
+        action={<Button onClick={() => setEditing("new")}>添加形象</Button>}
+      /> : null}
       {editing ? (
         <CharacterDialog
           character={editing}
+          groups={groups}
           busy={busy === "save"}
           onClose={() => setEditing(null)}
           onSave={save}
+        />
+      ) : null}
+      {managingGroups ? (
+        <GroupManagerPanel
+          groups={groups}
+          onClose={() => setManagingGroups(false)}
+          onChanged={async () => { if (session) await refresh(session.user.id); }}
+        />
+      ) : null}
+      {batchTarget ? (
+        <BatchDeleteDialog
+          target={batchTarget}
+          busy={busy === "batch-delete"}
+          onClose={() => setBatchTarget(null)}
+          onConfirm={removeGroupCharacters}
         />
       ) : null}
       {cropping && urls[cropping.image.path] ? (
@@ -886,25 +996,28 @@ export default function FamilyLibrary() {
 
 function CharacterDialog({
   character,
+  groups,
   busy,
   onClose,
   onSave,
 }: {
   character: Character | "new";
+  groups: FamilyCharacterGroup[];
   busy: boolean;
   onClose: () => void;
   onSave: (form: CharacterForm) => Promise<void>;
 }) {
   const existing = character === "new" ? null : character;
   const [name, setName] = useState(existing?.display_name || "");
-  const [relation, setRelation] = useState(existing?.relationship || "孩子");
+  const [groupId, setGroupId] = useState(existing?.group_id || "");
+  const [kind, setKind] = useState<Character["kind"]>(existing?.kind ?? "person");
   const [description, setDescription] = useState(existing?.description || "");
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState("");
   const [cartoonize, setCartoonize] = useState(existing?.cartoonize ?? true);
   const [guardianConsentConfirmed, setGuardianConsentConfirmed] = useState(false);
   const [error, setError] = useState("");
-  const needsGuardianConsent = Boolean(file) && relation !== "宠物";
+  const needsGuardianConsent = Boolean(file) && kind === "person";
   const hasPhoto = Boolean(file || existing?.source_photo_path);
   const remainingGenerations = getRemainingFamilyCharacterGenerations(
     existing?.canonical_generation_count,
@@ -935,13 +1048,14 @@ function CharacterDialog({
       return;
     }
     if (cartoonLimitReached) {
-      setError("这个角色已经用完 5 次卡通形象生成机会，请关闭卡通化后保存真实照片。");
+      setError("这个形象已经用完 5 次卡通形象生成机会，请关闭卡通化后保存真实参考图。");
       return;
     }
     try {
       await onSave({
         name,
-        relation,
+        groupId,
+        kind,
         description,
         file,
         cartoonize,
@@ -953,7 +1067,7 @@ function CharacterDialog({
   }
 
   return (
-    <AdaptivePanel title={existing ? "编辑角色" : "添加角色"} onClose={() => { if (!busy) onClose(); }}>
+    <AdaptivePanel title={existing ? "编辑形象" : "添加形象"} onClose={() => { if (!busy) onClose(); }}>
       <form className={styles.form} onSubmit={submit}>
         <label className="family-upload">
           <input
@@ -965,42 +1079,51 @@ function CharacterDialog({
             }}
           />
           {preview ? (
-            <img src={preview} alt="照片预览" />
+            <img src={preview} alt="参考图预览" />
           ) : (
             <>
               <Camera size={30} />
-              <strong>上传清晰正面照</strong>
+              <strong>上传正面参考图</strong>
               <small>可选 · JPG / PNG / WebP · 最大 8MB</small>
             </>
           )}
         </label>
         <div className="family-fields">
-          <label>
-            <span>称呼</span>
+          <label className="wide">
+            <span>名称</span>
             <input
               required
               maxLength={30}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：小满"
+              placeholder="例如：小恐龙阿宝"
             />
           </label>
           <label>
-            <span>家庭关系</span>
-            <select value={relation} onChange={(event) => setRelation(event.target.value)}>
-              {RELATIONS.map((item) => <option key={item}>{item}</option>)}
+            <span>分组</span>
+            <select value={groupId} onChange={(event) => setGroupId(event.target.value)}>
+              <option value="">未分组</option>
+              {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>类型</span>
+            <select value={kind} onChange={(event) => setKind(event.target.value as Character["kind"])}>
+              <option value="person">人物</option>
+              <option value="pet">动物或其他</option>
             </select>
           </label>
           <label className="wide">
-            <span>角色特点（可选）</span>
+            <span>形象特点（可选）</span>
             <textarea
               maxLength={500}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="卷卷的短发，喜欢黄色雨靴，勇敢又有一点害羞……"
+              placeholder="例如：墨绿色小恐龙，背上有三排浅黄色圆刺，大眼睛，总是背着一个红色小书包……"
             />
           </label>
         </div>
+        <p className="family-consent">分组用于把同一系列故事里的形象放在一起；删除分组不会删除形象。</p>
         {hasPhoto ? (
           <label className="family-cartoon-option">
             <input
@@ -1009,13 +1132,9 @@ function CharacterDialog({
               onChange={(event) => setCartoonize(event.target.checked)}
             />
             <span>
-              <strong>
-                {relation === "宠物"
-                  ? "生成卡通拟人形象"
-                  : "生成卡通绘本形象"}
-              </strong>
+              <strong>{kind === "pet" ? "生成卡通角色形象" : "生成卡通绘本形象"}</strong>
               <small>
-                根据参考照片生成绘本形象，每个角色最多生成 {MAX_FAMILY_CHARACTER_GENERATIONS} 次。
+                根据参考图生成可跨故事复用的形象，每个形象最多生成 {MAX_FAMILY_CHARACTER_GENERATIONS} 次。
                 {existing
                   ? ` 已使用 ${normalizeFamilyCharacterGenerationCount(existing.canonical_generation_count)}/${MAX_FAMILY_CHARACTER_GENERATIONS} 次。`
                   : ""}
@@ -1025,7 +1144,7 @@ function CharacterDialog({
         ) : null}
         {cartoonLimitReached ? (
           <p className="family-dialog-error" role="status">
-            已用完 5 次生成机会。关闭卡通化后，仍可保存并使用真实照片。
+            已用完 5 次生成机会。关闭卡通化后，仍可保存并使用真实参考图。
           </p>
         ) : null}
         {needsGuardianConsent ? (
@@ -1036,11 +1155,11 @@ function CharacterDialog({
               onChange={(event) => setGuardianConsentConfirmed(event.target.checked)}
             />
             <span>
-              我确认自己是照片中的本人或其监护人，已获得明确授权，并同意将照片用于生成私密家庭绘本角色。
+              我确认自己是照片中的本人或其监护人，已获得明确授权，并同意将照片用于生成私密绘本形象。
             </span>
           </label>
         ) : (
-          <p className="family-consent">人物照片仅在明确授权后上传至家庭私有空间。</p>
+          <p className="family-consent">参考图仅在明确授权后上传至私有空间。</p>
         )}
         {error ? <p className="family-dialog-error" role="alert">{error}</p> : null}
         <Button
@@ -1057,10 +1176,150 @@ function CharacterDialog({
           ) : willGenerateCartoon ? (
             "保存并生成卡通形象"
           ) : (
-            "保存角色"
+            "保存形象"
           )}
         </Button>
       </form>
     </AdaptivePanel>
   );
+}
+
+function GroupManagerPanel({
+  groups,
+  onClose,
+  onChanged,
+}: {
+  groups: FamilyCharacterGroup[];
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [confirming, setConfirming] = useState<FamilyCharacterGroup | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string }>();
+
+  async function run(action: () => Promise<unknown>, message: string) {
+    if (busy) return;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      await action();
+      setEditing(null);
+      setConfirming(null);
+      await onChanged();
+      setNotice({ tone: "success", text: message });
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        text: error instanceof Error ? error.message : "操作失败，请稍后重试。",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <AdaptivePanel title="管理分组" onClose={onClose}>
+    <p className={styles.hint}>分组用于把同一系列故事里的形象放在一起，例如「恐龙故事」。删除分组不会删除形象，它们会回到「未分组」。</p>
+    <form className={styles.groupForm} onSubmit={event => {
+      event.preventDefault();
+      void run(async () => {
+        await createFamilyCharacterGroup(name);
+        setName("");
+      }, "已新建分组。");
+    }}>
+      <label>
+        <span>新建分组</span>
+        <input value={name} maxLength={20} placeholder="例如：恐龙故事"
+          onChange={event => setName(event.target.value)} />
+      </label>
+      <Button type="submit" busy={busy} disabled={!name.trim()}>新建</Button>
+    </form>
+    {notice && <Toast tone={notice.tone} onClose={() => setNotice(undefined)}>{notice.text}</Toast>}
+    {groups.length ? <ul className={styles.groupList} aria-label="形象分组">
+      {groups.map(group => <li key={group.id} className={styles.groupItem}>
+        {editing?.id === group.id
+          ? <form className={styles.groupRename} onSubmit={event => {
+            event.preventDefault();
+            void run(() => renameFamilyCharacterGroup(group.id, editing.name), "已重命名分组。");
+          }}>
+            <input aria-label={`重命名分组 ${group.name}`} value={editing.name}
+              maxLength={20} autoFocus
+              onChange={event => setEditing({ id: group.id, name: event.target.value })} />
+            <Button type="submit" busy={busy} disabled={!editing.name.trim()}>保存</Button>
+            <Button variant="ghost" disabled={busy} aria-label="取消重命名" onClick={() => setEditing(null)}><X /></Button>
+          </form>
+          : confirming?.id === group.id
+            ? <div className={styles.groupConfirm}>
+              <p>删除「{group.name}」分组？{group.character_count > 0
+                ? `${group.character_count} 个形象会回到未分组，形象本身不会删除。`
+                : "这个分组下还没有形象。"}</p>
+              <div className={styles.groupActions}>
+                <Button variant="secondary" disabled={busy} onClick={() => setConfirming(null)}>取消</Button>
+                <Button variant="danger" busy={busy}
+                  onClick={() => void run(() => deleteFamilyCharacterGroup(group.id), "已删除分组，形象已回到未分组。")}>确认删除</Button>
+              </div>
+            </div>
+            : <>
+              <span className={styles.groupName}>{group.name}<small>{group.character_count} 个形象</small></span>
+              <div className={styles.groupActions}>
+                <Button variant="ghost" disabled={busy}
+                  aria-label={`重命名分组 ${group.name}`}
+                  onClick={() => setEditing({ id: group.id, name: group.name })}><PencilSimple /></Button>
+                <Button variant="ghost" disabled={busy}
+                  aria-label={`删除分组 ${group.name}`}
+                  onClick={() => setConfirming(group)}><Trash /></Button>
+              </div>
+            </>}
+      </li>)}
+    </ul> : <p className={styles.hint}>还没有分组，先在上方建一个。</p>}
+  </AdaptivePanel>;
+}
+
+function BatchDeleteDialog({
+  target,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  target: { label: string; groupId: string | null; count: number };
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (target: { groupId: string | null; count: number }) => Promise<void>;
+}) {
+  const [step, setStep] = useState<1 | 2>(1);
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    setError("");
+    try {
+      await onConfirm({ groupId: target.groupId, count: target.count });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "批量删除失败");
+    }
+  }
+
+  return <AdaptivePanel title="批量删除形象" onClose={() => { if (!busy) onClose(); }}>
+    <div className={styles.batchDialog}>
+      {step === 1 ? <>
+        <p>即将删除「{target.label}」中的 <strong>{target.count}</strong> 个预设形象。</p>
+        <p className={styles.hint}>会同时删除这些形象的参考图、卡通形象和已绑定的真人声音。分组本身会保留。</p>
+        <p className={styles.dangerText}>此操作不可恢复，请确认没有其他故事仍在使用这些形象。</p>
+      </> : <>
+        <p className={styles.dangerText}>请再次确认：这 {target.count} 个形象将被永久删除，无法找回。</p>
+      </>}
+      {error ? <p className="family-dialog-error" role="alert">{error}</p> : null}
+      <div className={styles.batchActions}>
+        {step === 1 ? <>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button>
+          <Button variant="danger" onClick={() => setStep(2)}>继续</Button>
+        </> : <>
+          <Button variant="secondary" disabled={busy} onClick={() => setStep(1)}>返回</Button>
+          <Button variant="danger" busy={busy} onClick={() => void confirm()}>
+            确认删除 {target.count} 个形象
+          </Button>
+        </>}
+      </div>
+    </div>
+  </AdaptivePanel>;
 }

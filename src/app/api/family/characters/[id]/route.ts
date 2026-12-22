@@ -57,7 +57,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     const user = await requireAuthenticatedUser(request);
     const { id } = await context.params;
     if (!getFamilyCharacter(user.id, id)) {
-      return NextResponse.json({ error: "没有找到这个家庭角色。" }, { status: 404, headers: FAMILY_NO_STORE });
+      return NextResponse.json({ error: "没有找到这个预设形象。" }, { status: 404, headers: FAMILY_NO_STORE });
     }
     await deleteFamilyVoice(user.id, id);
     await deleteFamilyCharacter(user.id, id);

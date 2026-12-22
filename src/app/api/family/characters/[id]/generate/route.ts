@@ -34,10 +34,13 @@ async function generateCanonicalCharacter(input: {
   kind: "person" | "pet";
   description: string;
 }) {
+  const relationship = input.relationship.trim();
   const subject =
     input.kind === "pet"
-      ? `the family pet called ${input.displayName}`
-      : `${input.displayName}, the child's ${input.relationship}`;
+      ? `${input.displayName}, an animal storybook character`
+      : relationship
+        ? `${input.displayName}, the child's ${relationship}`
+        : `${input.displayName}, a storybook character`;
   const prompt = resolvePromptSystem("family_character", {
     subject,
     characterNotes: input.description ? `Additional character notes: ${normalizeFamilyCharacterAppearance({
@@ -73,7 +76,7 @@ export async function POST(
     const character = getFamilyCharacter(user.id, characterId);
 
     if (!character) {
-      return NextResponse.json({ error: "没有找到这个家庭角色。" }, { status: 404 });
+      return NextResponse.json({ error: "没有找到这个预设形象。" }, { status: 404 });
     }
     if (!character.source_photo_path) {
       return NextResponse.json({ error: "请先上传一张参考照片。" }, { status: 400 });
@@ -99,7 +102,7 @@ export async function POST(
     );
     if (currentGenerationCount >= MAX_FAMILY_CHARACTER_GENERATIONS) {
       return NextResponse.json(
-        { error: "这个家庭角色已经用完 5 次卡通形象生成机会。" },
+        { error: "这个预设形象已经用完 5 次卡通形象生成机会。" },
         { status: 429 },
       );
     }

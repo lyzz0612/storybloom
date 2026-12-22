@@ -58,6 +58,19 @@ describe("family character deduplication", () => {
     ).toBe("canonical-one");
   });
 
+  it("scopes presets by group so the same name can live in two stories", () => {
+    const result = dedupeFamilyCharacters([
+      { ...duplicates[2], group_id: "dinosaur" },
+      { ...duplicates[2], id: "dinosaur-two", group_id: "dinosaur" },
+      { ...duplicates[2], id: "space-one", group_id: "space" },
+    ]);
+
+    expect(result.map((character) => character.id)).toEqual([
+      "canonical-one",
+      "space-one",
+    ]);
+  });
+
   it("keeps same-name characters with different relationships separate", () => {
     const result = dedupeFamilyCharacters([
       duplicates[2],

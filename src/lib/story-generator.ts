@@ -359,7 +359,7 @@ function getFamilyCastPrompt(input: StoryInput, castIds: string[], wardrobe?: St
     `Characters visible on this page only: ${cast
       .map(
         (character) =>
-          `${character.name} (${character.relation}, id=${character.id}): ${character.appearance}`
+          `${character.name} (${character.relation || "character"}, id=${character.id}): ${character.appearance}`
       )
       .join("; ")}.`,
     visualBiblePrompt,

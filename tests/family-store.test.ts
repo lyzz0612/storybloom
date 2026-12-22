@@ -109,6 +109,60 @@ describe("family store", () => {
   });
 });
 
+describe("preset groups", () => {
+  it("keeps relationship optional and files presets under a group", async () => {
+    const { family } = await load();
+    const created = family.upsertFamilyCharacter(USER, {
+      id: CHARACTER,
+      display_name: "小恐龙阿宝",
+      kind: "pet",
+      description: "墨绿色，背上有三排刺",
+    });
+    expect(created).toMatchObject({ relationship: "", group_id: null, kind: "pet" });
+
+    const group = family.createCharacterGroup(USER, "恐龙故事");
+    const grouped = family.upsertFamilyCharacter(USER, {
+      id: CHARACTER,
+      display_name: "小恐龙阿宝",
+      group_id: group.id,
+      kind: "pet",
+    });
+    expect(grouped.group_id).toBe(group.id);
+    expect(family.listCharacterGroups(USER)).toMatchObject([
+      { id: group.id, name: "恐龙故事", character_count: 1 },
+    ]);
+  });
+
+  it("renames groups, rejects duplicates and only detaches presets on delete", async () => {
+    const { family } = await load();
+    family.upsertFamilyCharacter(USER, base);
+    const first = family.createCharacterGroup(USER, "第一组");
+    const second = family.createCharacterGroup(USER, "第二组");
+    expect(() => family.createCharacterGroup(USER, "第一组")).toThrow(family.FamilyStoreError);
+    family.upsertFamilyCharacter(USER, { ...base, group_id: first.id });
+
+    expect(family.renameCharacterGroup(USER, first.id, "恐龙故事")).toMatchObject({
+      name: "恐龙故事",
+      character_count: 1,
+    });
+    expect(() => family.renameCharacterGroup(USER, second.id, "恐龙故事")).toThrow(
+      family.FamilyStoreError,
+    );
+
+    expect(family.deleteCharacterGroup(USER, first.id)).toBe(true);
+    expect(family.getFamilyCharacter(USER, CHARACTER)).toMatchObject({ group_id: null });
+    expect(family.listCharacterGroups(USER)).toHaveLength(1);
+  });
+
+  it("rejects a group owned by someone else", async () => {
+    const { family } = await load();
+    const group = family.createCharacterGroup(OTHER, "别人的组");
+    expect(() =>
+      family.upsertFamilyCharacter(USER, { ...base, group_id: group.id }),
+    ).toThrow(family.FamilyStoreError);
+  });
+});
+
 describe("family voice store", () => {
   it("binds one sample per character and reports the replaced one", async () => {
     const { voice } = await load();

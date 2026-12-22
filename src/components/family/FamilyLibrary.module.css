@@ -49,3 +49,155 @@
   color: var(--sb-ink);
   font-size: var(--sb-md);
 }
+
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sb-space-3);
+}
+
+.groupChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sb-space-2);
+}
+
+.groupChip,
+.groupChipActive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--sb-line);
+  border-radius: 999px;
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  padding: 7px 13px;
+  font: inherit;
+  font-size: var(--sb-sm);
+  cursor: pointer;
+}
+
+.groupChip small,
+.groupChipActive small {
+  color: var(--sb-muted);
+  font-size: .72em;
+}
+
+.groupChipActive {
+  border-color: var(--sb-accent);
+  background: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  font-weight: 700;
+}
+
+.groupChipActive small { color: inherit; }
+
+.batchDelete { color: #a54435; }
+
+.hint {
+  margin: 0 0 var(--sb-space-4);
+  color: var(--sb-muted);
+  font-size: var(--sb-sm);
+  line-height: 1.65;
+}
+
+.groupForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sb-space-3);
+  align-items: end;
+}
+
+.groupForm label span {
+  display: block;
+  margin: 0 0 7px;
+  font-size: .76rem;
+  font-weight: 800;
+}
+
+.groupForm input,
+.groupRename input {
+  width: 100%;
+  border: 1px solid var(--sb-line);
+  background: var(--sb-surface);
+  color: var(--sb-ink);
+  border-radius: 13px;
+  padding: 11px 13px;
+  font: inherit;
+}
+
+.groupList {
+  display: grid;
+  gap: var(--sb-space-2);
+  margin: var(--sb-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groupItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sb-space-3);
+  border: 1px solid var(--sb-line);
+  border-radius: var(--sb-radius);
+  padding: var(--sb-space-3) var(--sb-space-4);
+}
+
+.groupName {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.groupName small {
+  color: var(--sb-muted);
+  font-size: .75rem;
+  font-weight: 400;
+}
+
+.groupActions {
+  display: flex;
+  align-items: center;
+  gap: var(--sb-space-2);
+}
+
+.groupRename {
+  display: flex;
+  align-items: center;
+  gap: var(--sb-space-2);
+  width: 100%;
+}
+
+.groupConfirm {
+  display: grid;
+  gap: var(--sb-space-2);
+  width: 100%;
+}
+
+.groupConfirm p {
+  margin: 0;
+  color: var(--sb-muted);
+  font-size: var(--sb-sm);
+  line-height: 1.65;
+}
+
+.batchDialog {
+  display: grid;
+  gap: var(--sb-space-3);
+}
+
+.batchDialog p { margin: 0; line-height: 1.7; }
+
+.dangerText { color: #a54435; font-weight: 600; }
+
+.batchActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sb-space-2);
+  margin-top: var(--sb-space-2);
+}

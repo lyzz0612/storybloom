@@ -74,7 +74,7 @@ async function referenceImageRequest(
 }
 
 function referenceSourceLabel(character: DraftCharacter) {
-  if (character.familyCharacterId) return "我的角色";
+  if (character.familyCharacterId) return "预设形象";
   if (character.referenceImage?.source === "uploaded") return "上传形象";
   return character.referenceImage ? "本书形象" : "未定形象";
 }
@@ -129,7 +129,7 @@ export default function Cast({
     if (!member) return;
     const path = member.canonical_photo_path || member.source_photo_path;
     if (!path) {
-      setError(`「${member.display_name}」还没有形象图片，请先到「我的角色」上传。`);
+      setError(`「${member.display_name}」还没有形象图片，请先到「预设形象」上传。`);
       return;
     }
     setError("");
@@ -256,10 +256,10 @@ export default function Cast({
                   onChange={event => update(character.id, { appearance: event.target.value })} />
               </Field>
               <div className={styles.personActions}>
-                <Field label="用我的角色">
+                <Field label="用预设形象">
                   <select value={character.familyCharacterId ?? ""} disabled={!members?.length || imageBusy !== null}
                     onChange={event => { if (event.target.value) bindFamily(character, event.target.value); }}>
-                    <option value="">{failed ? "加载失败" : members ? (members.length ? "选择已有形象" : "我的角色为空") : "正在读取…"}</option>
+                    <option value="">{failed ? "加载失败" : members ? (members.length ? "选择已有形象" : "预设形象为空") : "正在读取…"}</option>
                     {(members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name}</option>)}
                   </select>
                 </Field>
@@ -298,7 +298,7 @@ export default function Cast({
                 )}
                 {character.referenceImage && !character.familyCharacterId && (
                   <Button variant="secondary" busy={savingId === character.id} disabled={imageBusy !== null} onClick={() => void saveAsFamily(character)}>
-                    {savingId === character.id ? "正在保存…" : "保存为我的角色"}
+                    {savingId === character.id ? "正在保存…" : "保存为预设形象"}
                   </Button>
                 )}
               </div>
@@ -306,7 +306,7 @@ export default function Cast({
           </div>
         </div>;
       })}
-      {failed && <Button variant="secondary" onClick={() => retry(n => n + 1)}>重新加载我的角色</Button>}
+      {failed && <Button variant="secondary" onClick={() => retry(n => n + 1)}>重新加载预设形象</Button>}
     </section>
     {error && <Toast tone="error" onClose={() => setError("")}>{error}</Toast>}
   </div>;

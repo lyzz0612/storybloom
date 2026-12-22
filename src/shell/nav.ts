@@ -21,7 +21,7 @@ const titles: Record<string, string> = {
   "/me/inspirations": "我的灵感",
   "/me/stories": "我的故事",
   "/me/drafts": "我的草稿",
-  "/me/characters": "我的角色",
+  "/me/characters": "预设形象",
   "/me/settings": "设置",
   "/create/story": "创作故事",
   "/create/draft": "创建草稿",

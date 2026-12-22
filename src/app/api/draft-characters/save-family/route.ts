@@ -74,6 +74,6 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof AuthenticationError) return errorResponse(error.message, 401);
     console.error("[draft-characters] save as family character failed", error);
-    return errorResponse("保存为我的角色失败，请稍后重试。", 500);
+    return errorResponse("保存为预设形象失败，请稍后重试。", 500);
   }
 }

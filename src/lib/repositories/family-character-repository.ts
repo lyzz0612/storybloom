@@ -7,9 +7,20 @@
  */
 type UnusedClient = unknown;
 
+export type FamilyCharacterGroup = {
+  id: string;
+  user_id: string;
+  name: string;
+  sort: number;
+  character_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
 type FamilyListResponse = {
   profileId: string;
   characters: unknown[];
+  groups: FamilyCharacterGroup[];
   voices: unknown[];
   urls: Record<string, string>;
 };
@@ -18,7 +29,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...init });
   if (response.status === 204) return undefined as T;
   const body = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!response.ok) throw new Error(body?.error || "家庭资料请求失败，请稍后再试。");
+  if (!response.ok) throw new Error(body?.error || "形象资料请求失败，请稍后再试。");
   return body as T;
 }
 
@@ -102,6 +113,52 @@ export async function deleteFamilyCharacter(
   void _client;
   void _userId;
   await request(`/api/family/characters/${encodeURIComponent(id)}`, { method: "DELETE" });
+  invalidate();
+}
+
+/**
+ * Deletes several presets at once. Passing `groupId` (null = ungrouped) lets the
+ * server remove everything in that group; `ids` covers explicit selections.
+ */
+export async function deleteFamilyCharacters(
+  _client: UnusedClient,
+  target: { ids?: string[]; groupId?: string | null },
+) {
+  void _client;
+  const body = await request<{ deleted: number }>("/api/family/characters", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(target),
+  });
+  invalidate();
+  return body.deleted;
+}
+
+export async function createFamilyCharacterGroup(name: string) {
+  const body = await request<{ group: FamilyCharacterGroup }>("/api/family/character-groups", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  invalidate();
+  return body.group;
+}
+
+export async function renameFamilyCharacterGroup(id: string, name: string) {
+  const body = await request<{ group: FamilyCharacterGroup }>(
+    `/api/family/character-groups/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    },
+  );
+  invalidate();
+  return body.group;
+}
+
+export async function deleteFamilyCharacterGroup(id: string) {
+  await request(`/api/family/character-groups/${encodeURIComponent(id)}`, { method: "DELETE" });
   invalidate();
 }
 

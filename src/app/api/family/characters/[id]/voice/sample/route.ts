@@ -31,7 +31,7 @@ export async function POST(request: Request, context: RouteContext) {
     const user = await requireAuthenticatedUser(request);
     const { id } = await context.params;
     const character = getFamilyCharacter(user.id, id);
-    if (!character) throw new FamilyStoreError(404, "没有找到这个家庭角色。");
+    if (!character) throw new FamilyStoreError(404, "没有找到这个预设形象。");
     if (character.kind !== "person") throw new FamilyStoreError(400, "只有家庭人物角色可以录制声音。");
     const { path, parsed } = ownedSamplePath(user.id, id, request);
     const contentType = normalizeFamilyVoiceContentType(

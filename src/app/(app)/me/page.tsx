@@ -11,7 +11,7 @@ const collections = [
   { href: "/me/stories", title: "我的故事", icon: PenNib },
   { href: "/me/drafts", title: "我的草稿", icon: Files },
   { href: "/me/books", title: "我的绘本", icon: BookOpen },
-  { href: "/me/characters", title: "我的角色", icon: UsersThree },
+  { href: "/me/characters", title: "预设形象", icon: UsersThree },
 ];
 
 export default async function MePage() {
