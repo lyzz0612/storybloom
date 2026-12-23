@@ -7,7 +7,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 FROM base AS dependencies
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+# Next standalone tracing needs real package paths, not links into pnpm's store.
+RUN pnpm install --frozen-lockfile --config.node-linker=hoisted
 
 FROM base AS builder
 WORKDIR /app
@@ -15,14 +16,10 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 RUN pnpm build
 
-FROM base AS production-dependencies
+FROM node:22-bookworm-slim AS runner
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --prod --frozen-lockfile
-
-FROM base AS runner
-WORKDIR /app
-ENV NODE_ENV=production \
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NODE_ENV=production \
     PORT=3000 \
     STORYBLOOM_DATA_DIR=/data
 
@@ -35,15 +32,13 @@ RUN apt-get update \
 RUN groupadd --system --gid 1001 storybloom \
     && useradd --system --uid 1001 --gid storybloom --create-home storybloom
 
-COPY --from=builder --chown=storybloom:storybloom /app/.next ./.next
+COPY --from=builder --chown=storybloom:storybloom /app/.next/standalone ./
+COPY --from=builder --chown=storybloom:storybloom /app/.next/static ./.next/static
 COPY --from=builder --chown=storybloom:storybloom /app/public ./public
 # Built-in fonts (LXGW WenKai, the two Noto CJK faces, ZCOOL KuaiLe) are read by
 # the font route and by fontconfig for PDF export.
 COPY --from=builder --chown=storybloom:storybloom /app/assets/fonts ./assets/fonts
-COPY --from=builder --chown=storybloom:storybloom /app/next.config.js ./next.config.js
-COPY --from=builder --chown=storybloom:storybloom /app/package.json ./package.json
 COPY --from=builder --chown=storybloom:storybloom /app/docker/boot.cjs ./boot.cjs
-COPY --from=production-dependencies --chown=storybloom:storybloom /app/node_modules ./node_modules
 
 RUN mkdir -p /data/db /data/media /data/fonts \
     && chown -R storybloom:storybloom /data
