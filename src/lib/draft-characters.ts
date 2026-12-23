@@ -30,6 +30,7 @@ export interface DraftCharacterReference {
   bucket: string;
   path: string;
   source: DraftCharacterReferenceSource;
+  version?: string;
 }
 
 const MEDIA_BUCKET_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -42,6 +43,10 @@ export function isValidCharacterReference(value: unknown): value is DraftCharact
   if (reference.path.includes("\\") || reference.path.startsWith("/")) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(reference.path)) return false;
   if (reference.path.split("/").some((segment) => !segment || segment === "." || segment === "..")) return false;
+  if (
+    reference.version !== undefined &&
+    (typeof reference.version !== "string" || !/^[0-9a-f]{12}$/.test(reference.version))
+  ) return false;
   return (
     typeof reference.source === "string" &&
     CHARACTER_REFERENCE_SOURCES.has(reference.source)
@@ -50,8 +55,19 @@ export function isValidCharacterReference(value: unknown): value is DraftCharact
 
 export function normalizeCharacterReference(value: unknown): DraftCharacterReference | undefined {
   return isValidCharacterReference(value)
-    ? { bucket: value.bucket, path: value.path, source: value.source }
+    ? {
+        bucket: value.bucket,
+        path: value.path,
+        source: value.source,
+        ...(value.version ? { version: value.version } : {}),
+      }
     : undefined;
+}
+
+export function characterReferenceMediaUrl(reference: DraftCharacterReference) {
+  const path = reference.path.split("/").map(encodeURIComponent).join("/");
+  const url = `/api/media/${reference.bucket}/${path}`;
+  return reference.version ? `${url}?v=${reference.version}` : url;
 }
 
 export interface DraftCharacter {

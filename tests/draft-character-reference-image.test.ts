@@ -7,6 +7,8 @@ import sharp from "sharp";
 const mocks = vi.hoisted(() => ({
   requireAuthenticatedUser: vi.fn(),
   getAuthenticatedUser: vi.fn(),
+  generateIllustration: vi.fn(),
+  allowIpRequest: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -16,7 +18,14 @@ vi.mock("@/lib/auth/session", () => ({
   requireAuthenticatedUser: mocks.requireAuthenticatedUser,
   getAuthenticatedUser: mocks.getAuthenticatedUser,
 }));
+vi.mock("@/lib/image-generator", () => ({
+  generateIllustration: mocks.generateIllustration,
+}));
+vi.mock("@/lib/request-rate-limit", () => ({
+  allowIpRequest: mocks.allowIpRequest,
+}));
 
+import { POST as generatePOST } from "@/app/api/draft-characters/reference/route";
 import { DELETE, POST } from "@/app/api/draft-characters/reference-image/route";
 import { GET as mediaGET } from "@/app/api/media/[bucket]/[...path]/route";
 import { closeDatabase } from "@/lib/db/sqlite";
@@ -36,6 +45,8 @@ beforeEach(async () => {
   vi.stubEnv("STORYBLOOM_MEDIA_DIR", path.join(root, "media"));
   mocks.requireAuthenticatedUser.mockResolvedValue({ id: ALICE });
   mocks.getAuthenticatedUser.mockResolvedValue({ id: ALICE });
+  mocks.generateIllustration.mockReset();
+  mocks.allowIpRequest.mockResolvedValue(true);
 });
 
 afterEach(async () => {
@@ -60,6 +71,25 @@ async function imageBytes(color: string) {
     .toBuffer();
 }
 
+async function imageDataUri(color: string) {
+  return `data:image/png;base64,${(await imageBytes(color)).toString("base64")}`;
+}
+
+function generateRequest(draftId: string) {
+  return new Request("http://localhost/api/draft-characters/reference", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      draftId,
+      characterId: CHARACTER_ID,
+      name: "小满",
+      role: "child",
+      appearance: "短发",
+      style: "watercolor",
+    }),
+  });
+}
+
 function uploadRequest(draftId: string, body: Uint8Array, contentType = "image/png") {
   return new Request(
     `http://localhost/api/draft-characters/reference-image?draftId=${draftId}&characterId=${CHARACTER_ID}`,
@@ -68,6 +98,23 @@ function uploadRequest(draftId: string, body: Uint8Array, contentType = "image/p
 }
 
 describe("draft character reference image route", () => {
+  it("versions generated references so a regenerated image gets a fresh URL", async () => {
+    const draft = seedDraft();
+    mocks.generateIllustration
+      .mockResolvedValueOnce({ imageUrl: await imageDataUri("#ff0000") })
+      .mockResolvedValueOnce({ imageUrl: await imageDataUri("#0000ff") });
+
+    const first = (await (await generatePOST(generateRequest(draft.id))).json()).referenceImage;
+    const second = (await (await generatePOST(generateRequest(draft.id))).json()).referenceImage;
+
+    expect(first.path).toBe(`${ALICE}/${draft.id}/${CHARACTER_ID}.webp`);
+    expect(second.path).toBe(first.path);
+    expect(first.version).toMatch(/^[0-9a-f]{12}$/);
+    expect(second.version).toMatch(/^[0-9a-f]{12}$/);
+    expect(second.version).not.toBe(first.version);
+    expect(await readMediaObject("character-references", second.path)).not.toBeNull();
+  });
+
   it("stores an uploaded image in character-references and uses it for illustrations", async () => {
     const draft = seedDraft();
     const response = await POST(uploadRequest(draft.id, await imageBytes("#ff0000")));

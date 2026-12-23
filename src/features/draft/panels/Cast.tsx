@@ -8,6 +8,7 @@ import { isSupportedPrivateImage, preparePrivateImage } from "@/lib/client-image
 import {
   DRAFT_CHARACTER_LIMIT,
   DRAFT_CHARACTER_ROLE_LABELS,
+  characterReferenceMediaUrl,
   type DraftCharacter,
   type DraftCharacterReference,
 } from "@/lib/draft-characters";
@@ -44,10 +45,6 @@ type Member = {
 };
 
 const FAMILY_BUCKET = "family-photos";
-
-function mediaUrl(bucket: string, path: string) {
-  return `/api/media/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
-}
 
 async function referenceImageRequest(
   draftId: string,
@@ -235,7 +232,7 @@ export default function Cast({
       {!characters.length && <p className={styles.note}>角色由 AI 从故事正文自动识别，不能手动添加。</p>}
       {characters.map(character => {
         const url = character.referenceImage
-          ? mediaUrl(character.referenceImage.bucket, character.referenceImage.path)
+          ? characterReferenceMediaUrl(character.referenceImage)
           : undefined;
         const busy = referenceBusy === character.id;
         return <div key={character.id} className={styles.person}>

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { z } from "zod";
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
       .webp({ quality: 90 })
       .toBuffer();
     const path = `${user.id}/${input.draftId}/${input.characterId}.webp`;
+    const version = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
     await writeMediaObject({
       bucket: CHARACTER_REFERENCE_BUCKET,
       path,
@@ -86,7 +88,7 @@ export async function POST(request: Request) {
       contentType: "image/webp",
     });
     return NextResponse.json(
-      { referenceImage: { bucket: CHARACTER_REFERENCE_BUCKET, path, source: "generated" } },
+      { referenceImage: { bucket: CHARACTER_REFERENCE_BUCKET, path, source: "generated", version } },
       { headers: NO_STORE },
     );
   } catch (error) {

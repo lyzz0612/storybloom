@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DRAFT_CHARACTER_LIMIT,
+  characterReferenceMediaUrl,
   createLibraryDraftCharacter,
   extractCharactersFromStory,
   hasDraftCharacter,
   mergeDraftCharacters,
+  normalizeCharacterReference,
   reconcileDraftCharacters,
   type DraftCharacter,
 } from "@/lib/draft-characters";
@@ -157,6 +159,25 @@ describe("hasDraftCharacter", () => {
   it("ignores spacing and trailing punctuation", () => {
     expect(hasDraftCharacter([child], " 小满，")).toBe(true);
     expect(hasDraftCharacter([child], "小满妈妈")).toBe(false);
+  });
+});
+
+describe("characterReferenceMediaUrl", () => {
+  it("changes the URL when regenerated image bytes change", () => {
+    const reference = {
+      bucket: "character-references",
+      path: "alice/draft_1/char_1.webp",
+      source: "generated" as const,
+      version: "0123456789ab",
+    };
+
+    expect(characterReferenceMediaUrl(reference)).toBe(
+      "/api/media/character-references/alice/draft_1/char_1.webp?v=0123456789ab",
+    );
+    expect(characterReferenceMediaUrl({ ...reference, version: "ba9876543210" })).toBe(
+      "/api/media/character-references/alice/draft_1/char_1.webp?v=ba9876543210",
+    );
+    expect(normalizeCharacterReference(reference)).toEqual(reference);
   });
 });
 
