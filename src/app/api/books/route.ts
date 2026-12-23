@@ -15,7 +15,7 @@ const NO_STORE_HEADERS = {
 
 const pageSchema = z.object({
   kind: z.enum(["cover", "inner", "back"]),
-  page: z.number().int().min(0).max(17),
+  page: z.number().int().min(0),
   text: z.string().max(4000),
   imageUrl: z.string().max(12_000_000).optional(),
 });
@@ -31,7 +31,7 @@ const publishSchema = z.object({
   bookId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   title: z.string().min(1).max(120),
   style: z.string().trim().min(1).max(128),
-  pages: z.array(pageSchema).min(3).max(18),
+  pages: z.array(pageSchema).min(3),
   characters: z.array(characterSchema).max(6).default([]),
 });
 

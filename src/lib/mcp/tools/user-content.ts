@@ -236,7 +236,7 @@ const storyGenerateInput = z.object({
 
 const storyBoardInput = z.object({
   storyId,
-  pageCount: z.number().int().refine(isStoryboardPageCount, "页数只支持 4、8、12 或 16。"),
+  pageCount: z.number().int().refine(isStoryboardPageCount, "页数必须是 4 的倍数，且不少于 4 页。"),
   instruction: boardInstruction,
 }).strict();
 
@@ -474,7 +474,7 @@ export const creationTool = {
       },
     },
     story_board: {
-      description: "同步为一篇已保存故事生成 4、8、12 或 16 页分镜与封面/尾页画面描述，消耗一次每日额度；不写回故事、不创建 taskId。",
+      description: "同步为一篇已保存故事按指定页数（4 的倍数，至少 4 页）生成分镜与封面/尾页画面描述，消耗一次每日额度；不写回故事、不创建 taskId。",
       schema: storyBoardInput,
       handler: async (context, input: { storyId: string; pageCount: number; instruction: string }) => {
         const user = context.requireUser();

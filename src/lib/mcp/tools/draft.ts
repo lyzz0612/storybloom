@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOOK_INNER_PAGE_MAX, BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
+import { BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
 import { BOOK_ISBN_MAX_LENGTH, BOOK_SUMMARY_MAX_LENGTH } from "@/lib/book-layout";
 import { publishDraft, type PublishDraftTarget } from "@/lib/books/book-publish-store";
 import { createWorkspaceId } from "@/lib/content-id";
@@ -62,8 +62,8 @@ const listInput = z.object({
 const createInput = z.object({
   storyId: draftIdSchema.optional(),
   title: z.string().max(4000).optional(),
-  innerTexts: z.array(pageTextSchema).min(BOOK_INNER_PAGE_MIN).max(BOOK_INNER_PAGE_MAX),
-  descriptions: z.array(pageTextSchema).max(BOOK_INNER_PAGE_MAX).optional(),
+  innerTexts: z.array(pageTextSchema).min(BOOK_INNER_PAGE_MIN),
+  descriptions: z.array(pageTextSchema).optional(),
   coverDescription: pageTextSchema.optional(),
   backDescription: pageTextSchema.optional(),
   coverText: pageTextSchema.optional(),
@@ -98,7 +98,7 @@ const updateInput = z.object({
 const addPageInput = z.object({
   draftId: draftIdSchema,
   /** Inner-page position, 1-based. Defaults to immediately before the back cover. */
-  page: z.number().int().min(1).max(BOOK_INNER_PAGE_MAX).optional(),
+  page: z.number().int().min(1).optional(),
   text: pageTextSchema.default(""),
   description: pageTextSchema.default(""),
 }).strict();
@@ -115,7 +115,7 @@ const movePageInput = z.object({
   draftId: draftIdSchema,
   pageId: pageIdSchema,
   /** Destination inner-page number; cover and back cover cannot move. */
-  toPage: z.number().int().min(1).max(BOOK_INNER_PAGE_MAX),
+  toPage: z.number().int().min(1),
 }).strict();
 
 const deletePageInput = z.object({
@@ -248,9 +248,6 @@ export const draftTool: McpToolDefinition = {
         const user = requireUser();
         const draft = ownedDraft(user.id, input.draftId);
         const revision = currentRevision(draft);
-        if (revision.pageCount >= BOOK_INNER_PAGE_MAX) {
-          throw new McpCommandError(`内页最多为 ${BOOK_INNER_PAGE_MAX} 页。`);
-        }
         const insertAt = input.page ?? revision.pageCount + 1;
         if (insertAt > revision.pageCount + 1) {
           throw new McpCommandError(`插入位置必须在 1 至 ${revision.pageCount + 1} 之间。`);

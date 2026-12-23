@@ -3,7 +3,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import Image from "next/image";
 import { DotsSixVertical, ImageSquare, Plus, Trash } from "@phosphor-icons/react";
-import { BOOK_INNER_PAGE_MAX, BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
+import { BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
 import type { DraftPage } from "@/lib/drafts/draft-model";
 import { Button, Field, IconButton } from "@/ui";
 import { insertPage, removePage, reorder } from "./board";
@@ -49,7 +49,7 @@ export default function Storyboard({ pages, onChange, onSelect, onRebuild, gener
     <div className={styles.bar}>
       <strong>{count} 页内文</strong>
       <Button variant="secondary" onClick={rebuild} busy={generating} disabled={disabled || !pages.some(p => p.kind === "inner" && p.text.trim())}>{generating ? "AI 正在生成分镜…" : "重新生成分镜"}</Button>
-      <Button onClick={() => onChange(insertPage(pages))} disabled={count >= BOOK_INNER_PAGE_MAX}><Plus />新增一页</Button>
+      <Button onClick={() => onChange(insertPage(pages))}><Plus />新增一页</Button>
     </div>
     <small className={styles.note}>拖动内页左侧手柄调整顺序，或聚焦手柄后按上下方向键。点击分镜编辑页面。</small>
     <ol ref={list} className={styles.board}>{pages.map((p, index) => {

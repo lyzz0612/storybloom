@@ -5,8 +5,8 @@ import { z } from "zod";
 export const draftIllustrationSchema = z.object({
   draftId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
   pageKind: z.enum(["cover", "inner", "back"]),
-  page: z.number().int().min(0).max(17),
-  innerPageCount: z.number().int().min(1).max(16),
+  page: z.number().int().min(0),
+  innerPageCount: z.number().int().min(1),
   title: z.string().max(60).default(""),
   text: z.string().max(4000).default(""),
   description: z.string().max(4000).optional(),

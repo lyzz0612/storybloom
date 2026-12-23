@@ -1,6 +1,6 @@
 import "server-only";
 
-import { bookAssetName, BOOK_INNER_PAGE_MAX, isSequentialBookPages, type PublishedBookCharacter, type PublishedBookPage } from "@/lib/books/book-model";
+import { bookAssetName, isSequentialBookPages, type PublishedBookCharacter, type PublishedBookPage } from "@/lib/books/book-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { cancelAiTask, listActiveAiTasks } from "@/lib/ai-tasks/ai-task-store";
 import { illustrationPageContent, sameIllustrationText } from "@/lib/draft-illustration-task";
@@ -128,7 +128,7 @@ function validId(value: unknown): value is string {
 }
 
 function validatePages(pages: DraftPage[]) {
-  check(Array.isArray(pages) && pages.length <= BOOK_INNER_PAGE_MAX + 2 &&
+  check(Array.isArray(pages) &&
     pages.every((p, index) => p && p.page === index && validId(p.id) &&
       validText(p.text) && validText(p.description) &&
       ["empty", "pending", "complete", "failed"].includes(p.imageStatus) &&
@@ -341,7 +341,7 @@ function retiredCharacterReferencePaths(
 
 export function createDraft(userId: string, input: CreateDraftInput) {
   check(input && Array.isArray(input.innerTexts) && input.innerTexts.length >= 1 &&
-    input.innerTexts.length <= BOOK_INNER_PAGE_MAX && input.innerTexts.every(t => validText(t)) &&
+    input.innerTexts.every(t => validText(t)) &&
     [input.title, input.coverText, input.backText, input.coverDescription, input.backDescription].every(t => t === undefined || validText(t)) &&
     (input.theme === undefined || typeof input.theme === "string") &&
     (input.summary === undefined || validText(input.summary, BOOK_SUMMARY_MAX_LENGTH)) &&
@@ -369,7 +369,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     const { title, style, theme, summary, isbn, characters, coverStyle, backStyle, pageTexts, restore, snapshot } = patch;
     let { pages } = patch;
     if (pageTexts !== undefined) {
-      check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 && pageTexts.length <= 18 &&
+      check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 &&
         pageTexts.every(p => p && validId(p.id) && validText(p.text) && validText(p.description)), "页面文字无效。");
       const changes = new Map(pageTexts.map(p => [p.id, p]));
       pages = currentRevision(draft).pages.map(page => {

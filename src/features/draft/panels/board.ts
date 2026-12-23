@@ -1,4 +1,4 @@
-import { BOOK_INNER_PAGE_MAX, BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
+import { BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
 import { createWorkspaceId } from "@/lib/content-id";
 import { validBoard, type DraftPage, type GeneratedBoard } from "@/lib/drafts/draft-model";
 
@@ -15,7 +15,6 @@ export function reorder(pages: DraftPage[], from: number, to: number) {
 
 export function insertPage(pages: DraftPage[]) {
   const count = pages.length - 2;
-  if (count >= BOOK_INNER_PAGE_MAX) return pages;
   const next = [...pages];
   next.splice(count + 1, 0, {
     id: createWorkspaceId("page"), kind: "inner", page: count + 1, text: "", description: "", imageStatus: "empty",

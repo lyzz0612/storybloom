@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Lightbulb, X } from "@phosphor-icons/react";
 import { drafts, stories } from "@/lib/client-content";
 import { normalizeStoryText, STORY_TEXT_MAX_LENGTH, STORY_TEXT_TITLE_MAX_LENGTH, type StoryText } from "@/lib/stories/story-text-model";
-import { DEFAULT_STORYBOARD_PAGE_COUNT, STORYBOARD_PAGE_COUNTS } from "@/lib/storyboard-split";
+import { DEFAULT_STORYBOARD_PAGE_COUNT, isStoryboardPageCount } from "@/lib/storyboard-split";
 import type { Inspiration } from "@/lib/inspirations/inspiration-model";
 import { clearCreationTask, readCreationTask, saveCreationTask, takeInspiration } from "@/features/create/session";
 import { Button, Field, IconButton, PageHeader, Segmented, Toast } from "@/ui";
@@ -134,6 +134,7 @@ export default function StoryEditor({ id, board, resume }: { id: string; board: 
       next = { taskId, kind, storyId: id };
     } else {
       if (pending && !confirm("重新生成将替换未保存的分镜，继续吗？")) return;
+      if (!isStoryboardPageCount(count)) throw new Error("内页数必须是 4 的倍数，且不少于 4 页。");
       const story = await persist();
       setStage("board");
       const { taskId } = await startBoard(story.id, count, instruction);
@@ -188,11 +189,11 @@ export default function StoryEditor({ id, board, resume }: { id: string; board: 
       <Field label="分镜要求（选填）"><textarea rows={2} maxLength={1000} disabled={locked} value={instruction}
         placeholder="例如：用特写表现主角的表情，结尾留一个安静的远景。" onChange={e => setInstruction(e.target.value)} /></Field>
       <div className={styles.toolbar}>
-        <label>内页数 <select disabled={locked} value={count} onChange={e => setCount(Number(e.target.value))}>
-          {STORYBOARD_PAGE_COUNTS.map(n => <option key={n} value={n}>{n} 页</option>)}
-        </select></label>
-        <Button disabled={locked || !text.trim()} onClick={() => run(() => generate("board"))}>{pending ? "重新生成分镜" : "开始生成分镜"}</Button>
+        <label>内页数 <input type="number" inputMode="numeric" min={4} step={4} disabled={locked}
+          value={count} onChange={e => setCount(Number(e.target.value))} /></label>
+        <Button disabled={locked || !text.trim() || !isStoryboardPageCount(count)} onClick={() => run(() => generate("board"))}>{pending ? "重新生成分镜" : "开始生成分镜"}</Button>
       </div>
+      {!isStoryboardPageCount(count) && <small role="alert">内页数必须是 4 的倍数，且不少于 4 页。</small>}
       {!pending && !task && <p>{text.trim() ? "AI 将编排每页文字和画面。确认后会自动创建草稿。" : "请先在「写故事」里输入正文。"}</p>}
       {pending && <Field label="封面画面描述"><textarea rows={2} value={coverDescription} maxLength={4000} disabled={locked} onChange={e => setCoverDescription(e.target.value)} /></Field>}
       {pages.map((page, index) => <section className={styles.scene} key={index}>

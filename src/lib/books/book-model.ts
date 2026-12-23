@@ -68,7 +68,6 @@ export interface PublishedBook {
 
 export const BOOK_TITLE_MAX_LENGTH = 60;
 export const BOOK_INNER_PAGE_MIN = 1;
-export const BOOK_INNER_PAGE_MAX = 16;
 export const BOOK_CATEGORY_NAME_MAX_LENGTH = 20;
 
 /** A category owned by one user, with how many of their books use it. */
@@ -170,7 +169,7 @@ export function isSequentialBookPages(pages: BookPageLike[]) {
   const inner = ordered.filter((page) => page.kind === "inner");
   if (covers.length !== 1 || backs.length !== 1) return false;
   if (covers[0].page !== 0) return false;
-  if (inner.length < BOOK_INNER_PAGE_MIN || inner.length > BOOK_INNER_PAGE_MAX) {
+  if (inner.length < BOOK_INNER_PAGE_MIN) {
     return false;
   }
   return (

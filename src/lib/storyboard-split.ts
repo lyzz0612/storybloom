@@ -1,10 +1,12 @@
-export const STORYBOARD_PAGE_COUNTS = [4, 8, 12, 16] as const;
+/** Inner pages have to be a multiple of four; there is no upper limit. */
+export const STORYBOARD_PAGE_COUNT_MIN = 4;
+export const STORYBOARD_PAGE_COUNT_STEP = 4;
 export const DEFAULT_STORYBOARD_PAGE_COUNT = 8;
 
-export type StoryboardPageCount = (typeof STORYBOARD_PAGE_COUNTS)[number];
-
-export function isStoryboardPageCount(value: number): value is StoryboardPageCount {
-  return (STORYBOARD_PAGE_COUNTS as readonly number[]).includes(value);
+export function isStoryboardPageCount(value: number) {
+  return Number.isInteger(value) &&
+    value >= STORYBOARD_PAGE_COUNT_MIN &&
+    value % STORYBOARD_PAGE_COUNT_STEP === 0;
 }
 
 const SENTENCE_PATTERN = /[^。！？!?；;…\n]+[。！？!?；;…]*/g;

@@ -52,7 +52,7 @@
 .scene > div { display: grid; align-content: start; }
 .sceneFields { gap: var(--sb-space-3); min-width: 0; }
 .sceneFields textarea:last-child { border: 1px solid var(--sb-line); padding: var(--sb-space-2); background: var(--sb-paper); font: var(--sb-sm)/1.7 var(--sb-sans); }
-.toolbar select { background: var(--sb-surface); border: 1px solid var(--sb-line); padding: var(--sb-space-2); border-radius: var(--sb-radius-sm); }
+.toolbar input { width: 5.5em; background: var(--sb-surface); border: 1px solid var(--sb-line); padding: var(--sb-space-2); border-radius: var(--sb-radius-sm); }
 .success { justify-items: center; }
 .success a { color: var(--sb-accent); font-weight: bold; }
 .actions {

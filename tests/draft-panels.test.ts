@@ -15,7 +15,7 @@ it("moves text and illustration together without moving covers", () => {
   expect(reorder(initial, 2, 4)).toBe(initial);
 });
 
-it("inserts empty pages before the back and keeps 1–16 inner pages", () => {
+it("inserts empty pages before the back without an upper page limit", () => {
   const next = insertPage(initial);
   expect(next[4]).toMatchObject({ text: "", imageStatus: "empty", page: 4 });
   expect(next[5].id).toBe(initial[4].id);
@@ -23,7 +23,10 @@ it("inserts empty pages before the back and keeps 1–16 inner pages", () => {
   const one = buildDraftPages({ innerTexts: ["abc"] });
   expect(removePage(one, 1)).toBe(one);
   const full = buildDraftPages({ innerTexts: Array(16).fill("x") });
-  expect(insertPage(full)).toBe(full);
+  const grown = insertPage(full);
+  expect(grown).toHaveLength(full.length + 1);
+  expect(grown.at(-2)).toMatchObject({ kind: "inner", text: "", page: 17 });
+  expect(isSequentialBookPages(grown)).toBe(true);
 });
 
 it("rebuilds inner scenes without replacing page ids, covers or illustration state", () => {

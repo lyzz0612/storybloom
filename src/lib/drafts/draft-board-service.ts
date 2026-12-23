@@ -4,7 +4,6 @@ import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
 import type { JsonConnection } from "@/lib/ai/json-chat";
 import { QUOTA_EXHAUSTED_MESSAGE, reserveGenerationForUser } from "@/lib/auth/quota";
-import { BOOK_INNER_PAGE_MAX } from "@/lib/books/book-model";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { getDraft } from "@/lib/drafts/draft-store";
 import { boardInstruction, generateBoard } from "@/lib/stories/board-ai";
@@ -15,7 +14,7 @@ export const draftBoardInput = z.object({
     kind: z.enum(["cover", "inner", "back"]),
     text: z.string().max(4000),
     description: z.string().max(4000),
-  })).min(3).max(BOOK_INNER_PAGE_MAX + 2),
+  })).min(3),
 });
 
 export type DraftBoardInput = z.infer<typeof draftBoardInput>;

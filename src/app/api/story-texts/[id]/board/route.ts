@@ -18,7 +18,7 @@ type Task = {
   updatedAt: string;
   result: { status: "pending" } | { status: "failed"; error: string } | ({ status: "complete" } & BoardResult);
 };
-const input = z.object({ pageCount: z.number().refine(isStoryboardPageCount), instruction: boardInstruction });
+const input = z.object({ pageCount: z.number().int().refine(isStoryboardPageCount, "页数必须是 4 的倍数，且不少于 4 页。"), instruction: boardInstruction });
 
 export function POST(request: Request, { params }: Context) {
   return boardRequest(request, async userId => {

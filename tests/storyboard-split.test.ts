@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_STORYBOARD_PAGE_COUNT,
   describeStoryboardPage,
+  isStoryboardPageCount,
   splitStoryIntoPages,
 } from "@/lib/storyboard-split";
 
@@ -28,8 +29,17 @@ describe("storyboard split", () => {
     expect(DEFAULT_STORYBOARD_PAGE_COUNT).toBe(8);
   });
 
+  it("accepts any multiple of four without an upper limit", () => {
+    for (const pageCount of [4, 8, 12, 16, 20, 40]) {
+      expect(isStoryboardPageCount(pageCount)).toBe(true);
+    }
+    for (const pageCount of [0, 1, 3, 5, 10, 18, -4, 4.5]) {
+      expect(isStoryboardPageCount(pageCount)).toBe(false);
+    }
+  });
+
   it("keeps every character of the story in order", () => {
-    for (const pageCount of [4, 8, 12, 16]) {
+    for (const pageCount of [4, 8, 12, 16, 20]) {
       expect(joined(splitStoryIntoPages(STORY, pageCount))).toBe(
         STORY.replace(/\s+/g, ""),
       );
