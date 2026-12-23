@@ -9,7 +9,7 @@ import { createDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { publishDraft } from "@/lib/books/book-publish-store";
 import { getBook } from "@/lib/books/book-store";
-import { bookPdfLabelLayout, buildBookPdf, composeBackPage, composeCover } from "@/lib/books/book-pdf";
+import { bookPdfLabelLayout, buildBookPdf, composeBackPage, composeCover, composeInnerPage } from "@/lib/books/book-pdf";
 import {
   BOOK_LAYOUT_PRESET_SEEDS,
   bookPageSnapshot,
@@ -17,7 +17,7 @@ import {
   type BookLayoutSnapshot,
 } from "@/lib/book-layout";
 import { saveBookLabel, updateLayoutPreset } from "@/lib/book-style-presets";
-import type { PublishedBook } from "@/lib/books/book-model";
+import type { PublishedBook, PublishedBookPage } from "@/lib/books/book-model";
 
 let root: string;
 beforeEach(async () => {
@@ -85,6 +85,38 @@ describe("book PDF export", () => {
     expect(parsed.getPageCount()).toBe(6); // cover + blank + 2 inner + blank + back
     for (const page of parsed.getPages()) {
       expect(page.getWidth()).toBeCloseTo(419.53, 1);
+      expect(page.getHeight()).toBeCloseTo(595.28, 1);
+    }
+  });
+
+  it("prints the inner-page number in the bottom margin", async () => {
+    const theme = snapshot();
+    const page: PublishedBookPage = { kind: "inner", page: 1, text: "出发了" };
+    const footerInk = async (buffer: Buffer) => {
+      const { data, info } = await sharp(buffer)
+        .extract({ left: 0, top: 1580, width: 1165, height: 74 })
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      let dark = 0;
+      for (let offset = 0; offset < data.length; offset += info.channels) {
+        // The number is drawn at 55% ink over the paper, so it is grey, not black.
+        if (data[offset] < 200) dark += 1;
+      }
+      return dark;
+    };
+    expect(await footerInk(await composeInnerPage(page, null, theme))).toBe(0);
+    expect(await footerInk(await composeInnerPage(page, null, theme, undefined, 12))).toBeGreaterThan(0);
+  });
+
+  it("imposes a booklet as A4 landscape sheets with two pages per side", async () => {
+    const draft = await illustratedDraft();
+    const book = await publishDraft("alice", draft.id);
+    // cover + blank + 2 inner + blank + back = 6 pages, padded to 8 = 2 sheets.
+    const { pdf } = await buildBookPdf("alice", book.id, { booklet: { duplex: "short" } });
+    const parsed = await PDFDocument.load(pdf);
+    expect(parsed.getPageCount()).toBe(4);
+    for (const page of parsed.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(841.89, 1);
       expect(page.getHeight()).toBeCloseTo(595.28, 1);
     }
   });

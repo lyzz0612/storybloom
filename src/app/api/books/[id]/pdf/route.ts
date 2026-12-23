@@ -18,9 +18,14 @@ export async function GET(
   try {
     const user = await requireAuthenticatedUser(request);
     const { id } = await context.params;
-    const { fileName, pdf, fontWarnings } = await buildBookPdf(user.id, id);
+    // `booklet` prints A4 sheets that fold into a booklet; `duplex` only flips
+    // the back faces, so it is never a user-facing decision.
+    const query = request.nextUrl.searchParams;
+    const duplex: "short" | "long" = query.get("duplex") === "long" ? "long" : "short";
+    const booklet = query.get("layout") === "booklet" ? { duplex } : undefined;
+    const { fileName, pdf, fontWarnings } = await buildBookPdf(user.id, id, { booklet });
 
-    const asciiName = `storybloom-book-${id}.pdf`;
+    const asciiName = `storybloom-book-${id}${booklet ? "-booklet" : ""}.pdf`;
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {
