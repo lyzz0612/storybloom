@@ -48,6 +48,24 @@ async function illustratedDraft(innerTexts: string[] = ["出发了"]) {
 }
 
 describe("published book snapshots", () => {
+  it("publishes more than six characters", async () => {
+    const draft = await illustratedDraft();
+    const characters = Array.from({ length: 8 }, (_, index) => ({
+      id: `char_${index}`,
+      name: `角色${index}`,
+      role: "other" as const,
+      source: "manual" as const,
+    }));
+    updateDraft(owner, draft.id, { characters });
+
+    const book = await publishDraft(owner, draft.id);
+
+    expect(book.characters).toHaveLength(8);
+    expect(book.characters.map(character => character.name)).toEqual(
+      characters.map(character => character.name),
+    );
+  });
+
   it("keeps reading position owner-scoped across restarts and removes it with the book", async () => {
     const login = { username: "reader", password: "TestReading123" };
     const user = await createUser(login);

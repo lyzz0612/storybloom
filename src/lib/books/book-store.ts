@@ -80,7 +80,6 @@ const MAX_SOURCE_IMAGE_BYTES = 16 * 1024 * 1024;
 const WEBP_MAX_DIMENSION = 2048;
 const WEBP_QUALITY = 88;
 const MAX_PAGE_TEXT_LENGTH = 4000;
-const MAX_CHARACTERS = 6;
 const MAX_CHARACTER_NAME_LENGTH = 40;
 const MAX_APPEARANCE_LENGTH = 300;
 const ROLE_VALUES = new Set([
@@ -268,8 +267,8 @@ function validateInput(input: PublishBookInput) {
   ) {
     throw new BookStoreError("BOOK_INPUT_INVALID", "绘本页面内容无效。");
   }
-  if (!Array.isArray(input.characters) || input.characters.length > MAX_CHARACTERS) {
-    throw new BookStoreError("BOOK_INPUT_INVALID", "角色数量超过上限。");
+  if (!Array.isArray(input.characters)) {
+    throw new BookStoreError("BOOK_INPUT_INVALID", "角色信息无效。");
   }
   input.characters.forEach((character) => {
     if (
