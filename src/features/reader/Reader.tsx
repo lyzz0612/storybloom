@@ -10,7 +10,7 @@ import BookFontFace from "@/components/book/BookFontFace";
 import { bookPageSnapshot } from "@/lib/book-layout";
 import { books, bookCategories, drafts } from "@/lib/client-content";
 import type { BookCategorySummary, PublishedBook } from "@/lib/books/book-model";
-import { Button, EmptyState, IconButton, PageHeader, Toast } from "@/ui";
+import { Button, EmptyState, IconButton, PageHeader, Segmented, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
 import { loadPositions, rememberPage } from "./progress";
 import styles from "./Reader.module.css";
@@ -57,6 +57,15 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
   const [isPublic, setIsPublic] = useState(book.isPublic);
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [visibilityConfirm, setVisibilityConfirm] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportLayout, setExportLayout] = useState<"single" | "booklet">("single");
+  // Most home printers flip the sheet on the short edge; the dialog offers the
+  // other variant for the printers that do not.
+  const [exportDuplex, setExportDuplex] = useState<"short" | "long">("short");
+  const pdfHref = (layout: "single" | "booklet", duplex: "short" | "long") =>
+    layout === "single"
+      ? `/api/books/${book.id}/pdf`
+      : `/api/books/${book.id}/pdf?layout=booklet&duplex=${duplex}`;
   const [visibilityNotice, setVisibilityNotice] = useState<{ tone: "success" | "error"; text: string }>();
   const [missingImage, setMissingImage] = useState("");
   const [videoOpen, setVideoOpen] = useState(false);
@@ -212,7 +221,7 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     <PageHeader title={book.title} actions={<>
       <Button variant="secondary" onClick={() => { setConfirm(true); setSpeaking(false); setCopyError(""); }}><PencilSimple />编辑</Button>
       <a className={styles.export} href={`/api/books/${book.id}/export`} download><DownloadSimple />导出 ZIP</a>
-      <a className={styles.export} href={`/api/books/${book.id}/pdf`} download><DownloadSimple />导出 PDF</a>
+      <Button variant="secondary" onClick={() => setExportOpen(true)}><DownloadSimple />导出 PDF</Button>
       <Button variant="secondary" busy={savingVisibility} disabled={savingVisibility}
         onClick={() => isPublic ? void changeVisibility(false) : setVisibilityConfirm(true)}>
         <Globe />{isPublic ? "取消公开" : "设为公开"}
@@ -298,6 +307,33 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
       <div className={styles.actions}>
         <Button variant="secondary" disabled={savingVisibility} onClick={() => setVisibilityConfirm(false)}>取消</Button>
         <Button busy={savingVisibility} onClick={() => void changeVisibility(true)}>{savingVisibility ? "正在保存…" : "确认公开"}</Button>
+      </div>
+    </AdaptivePanel>}
+    {exportOpen && <AdaptivePanel title="导出 PDF" onClose={() => setExportOpen(false)}>
+      <Segmented label="PDF 版本" value={exportLayout} onChange={setExportLayout} options={[
+        { value: "single", label: "普通版" },
+        { value: "booklet", label: "A4 小册子版" },
+      ]} />
+      {exportLayout === "single"
+        ? <p className={styles.exportNote}>每页一张 A5，适合屏幕阅读，也可以用普通方式打印。</p>
+        : <div className={styles.exportNote}>
+            <p>双面打印后对折，就是一册 A5 小书。</p>
+            <ul>
+              <li>纸张选 A4，缩放选 100%，不要勾「适合页面」。</li>
+              <li>勾选双面打印；印完先对折第一张，确认封面在右侧，翻开的正文没有倒置。</li>
+            </ul>
+            <button type="button" className={styles.exportSwap} onClick={() => {
+              const next = exportDuplex === "short" ? "long" : "short";
+              setExportDuplex(next);
+              window.location.href = pdfHref("booklet", next);
+            }}>印出来背面倒了？换一种拼版</button>
+          </div>}
+      <div className={styles.actions}>
+        <Button variant="secondary" onClick={() => setExportOpen(false)}>取消</Button>
+        <Button onClick={() => {
+          window.location.href = pdfHref(exportLayout, exportDuplex);
+          setExportOpen(false);
+        }}>导出</Button>
       </div>
     </AdaptivePanel>}
   </main>;

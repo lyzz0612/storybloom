@@ -69,6 +69,22 @@
 .controls small { flex-basis: 100%; text-align: center; }
 .counter { font-size: var(--sb-sm); font-variant-numeric: tabular-nums; color: var(--sb-muted); }
 .actions { justify-content: flex-end; margin-top: var(--sb-space-5); }
+.exportNote { margin: var(--sb-space-4) 0 0; color: var(--sb-muted); font-size: var(--sb-sm); }
+.exportNote > p { margin: 0; color: var(--sb-ink); }
+.exportNote ul { margin: var(--sb-space-2) 0 0; padding-left: 1.2em; }
+.exportNote li { margin-bottom: 4px; }
+.exportSwap {
+  margin-top: var(--sb-space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sb-sage);
+  font: inherit;
+  font-size: var(--sb-sm);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.exportSwap:focus-visible { outline: var(--sb-focus); }
 .video { margin-top: var(--sb-space-5); border-top: 1px solid var(--sb-line); }
 .video summary { padding: var(--sb-space-4) 0; cursor: pointer; color: var(--sb-sage); font-weight: bold; }
 .video summary:focus-visible { outline: var(--sb-focus); }

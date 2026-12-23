@@ -1,6 +1,6 @@
 import "server-only";
 
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import sharp from "sharp";
 import {
   buildBookArchiveFileName,
@@ -9,6 +9,7 @@ import {
   type PublishedBookPage,
 } from "@/lib/books/book-model";
 import { getBook } from "@/lib/books/book-store";
+import { imposeBooklet, type BookletDuplex } from "@/lib/books/book-imposition";
 import { readMediaObject } from "@/lib/media/media-store";
 import {
   BOOK_FONT_STACKS,
@@ -19,6 +20,7 @@ import {
   sequenceBookPages,
   type BookElementStyle,
   type BookLayoutSnapshot,
+  type BookSequenceEntry,
   type BookStyleTokens,
 } from "@/lib/book-layout";
 import { resolvePdfFontSelection } from "@/lib/fonts/font-pdf";
@@ -48,6 +50,14 @@ const TEXT_MAX_WIDTH = IMG_W - 40;
 
 const A5_WIDTH_PT = (BOOK_LAYOUT.pageWidthMm / 25.4) * 72; // 419.53
 const A5_HEIGHT_PT = (BOOK_LAYOUT.pageHeightMm / 25.4) * 72; // 595.28
+/** Two A5 pages side by side fill an A4 sheet, with 0.5mm of slack. */
+const A4_WIDTH_PT = (297 / 25.4) * 72; // 841.89
+const A4_HEIGHT_PT = (210 / 25.4) * 72; // 595.28
+
+/** The inner-page number lives in the bottom margin, clear of the text block. */
+const PAGE_NUMBER_PT = 7;
+const PAGE_NUMBER_SIZE = Math.round(PT_TO_PX * PAGE_NUMBER_PT);
+const PAGE_NUMBER_BASELINE = PAGE_H - Math.round(PAGE_NUMBER_SIZE * 2.6);
 
 export class BookPdfError extends Error {
   constructor(
@@ -280,11 +290,21 @@ async function composeBlankPage(theme: BookStyleTokens) {
   return renderPage(theme.paper, []);
 }
 
-async function composeInnerPage(
+/**
+ * Inner pages are numbered from 1 in reading order; covers never carry a
+ * number. In a left-bound saddle stitch the first inner page is a right-hand
+ * page, so odd numbers fall on the recto the way print convention expects.
+ */
+function pageNumberSvg(value: number, fill: string, fontFamily: string) {
+  return `<text x="${PAGE_W / 2}" y="${PAGE_NUMBER_BASELINE}" text-anchor="middle" font-family="${escapeXml(fontFamily)}" font-size="${PAGE_NUMBER_SIZE}" fill="${fill}" fill-opacity="0.55">${value}</text>`;
+}
+
+export async function composeInnerPage(
   page: PublishedBookPage,
   image: Buffer | null,
   theme: BookStyleTokens,
   fontFamily = BOOK_FONT_STACKS[theme.font],
+  pageNumber?: number,
 ) {
   const layers: sharp.OverlayOptions[] = [];
   if (image) {
@@ -309,7 +329,8 @@ async function composeInnerPage(
     anchor: "middle",
     fontFamily,
   });
-  layers.push({ input: svg(PAGE_W, PAGE_H, overlay), left: 0, top: 0 });
+  const footer = pageNumber === undefined ? "" : pageNumberSvg(pageNumber, theme.ink, fontFamily);
+  layers.push({ input: svg(PAGE_W, PAGE_H, overlay + footer), left: 0, top: 0 });
   return renderPage(theme.paper, layers);
 }
 
@@ -472,11 +493,21 @@ async function readPageImage(userId: string, bookId: string, page: PublishedBook
   return object?.data ?? null;
 }
 
-export async function buildBookPdf(userId: string, bookId: string) {
-  const book = getBook(userId, bookId);
-  if (!book) {
+export type BookPdfOptions = {
+  /**
+   * Print as A4 sheets with two pages per side, to be folded and stapled.
+   * `duplex` picks which way the back faces are turned.
+   */
+  booklet?: { duplex: BookletDuplex };
+};
+
+export async function buildBookPdf(userId: string, bookId: string, options: BookPdfOptions = {}) {
+  const stored = getBook(userId, bookId);
+  if (!stored) {
     throw new BookPdfError("BOOK_NOT_FOUND", "没有找到这本绘本。");
   }
+  // Captured by renderEntry below, so it needs a non-null type.
+  const book = stored;
 
   const ordered = [...book.pages].sort((a, b) => a.page - b.page);
   const theme = book.layoutStyle;
@@ -508,30 +539,76 @@ export async function buildBookPdf(userId: string, bookId: string) {
   const created = new Date(book.createdAt);
   if (!Number.isNaN(created.getTime())) pdf.setCreationDate(created);
 
-  for (const entry of sequenceBookPages(ordered)) {
-    let jpg: Buffer;
-    if (entry.blank) {
-      jpg = await composeBlankPage(theme);
-    } else {
-      const image = await readPageImage(userId, bookId, entry.page);
-      if (entry.page.kind === "cover") {
-        const snapshot = bookPageSnapshot(theme, "cover");
-        jpg = await composeCover(book, entry.page, image, snapshot, fontForElement);
-      } else if (entry.page.kind === "back") {
-        const snapshot = bookPageSnapshot(theme, "back");
-        jpg = await composeBackPage(book, entry.page, image, snapshot, fontForElement);
-      } else {
-        jpg = await composeInnerPage(entry.page, image, theme, fontFor(theme));
-      }
+  const sequence = sequenceBookPages(ordered);
+  // Numbering runs over the print sequence, so it survives imposition.
+  let innerPages = 0;
+  const numbers = sequence.map(entry =>
+    !entry.blank && entry.page.kind === "inner" ? ++innerPages : undefined,
+  );
+
+  async function renderEntry(
+    entry: BookSequenceEntry<PublishedBookPage>,
+    pageNumber: number | undefined,
+  ) {
+    if (entry.blank) return composeBlankPage(theme);
+    const image = await readPageImage(userId, bookId, entry.page);
+    if (entry.page.kind === "cover") {
+      return composeCover(book, entry.page, image, bookPageSnapshot(theme, "cover"), fontForElement);
     }
-    const embedded = await pdf.embedJpg(jpg);
-    const pdfPage = pdf.addPage([A5_WIDTH_PT, A5_HEIGHT_PT]);
-    pdfPage.drawImage(embedded, { x: 0, y: 0, width: A5_WIDTH_PT, height: A5_HEIGHT_PT });
+    if (entry.page.kind === "back") {
+      return composeBackPage(book, entry.page, image, bookPageSnapshot(theme, "back"), fontForElement);
+    }
+    return composeInnerPage(entry.page, image, theme, fontFor(theme), pageNumber);
   }
 
+  if (options.booklet) {
+    const imposed = imposeBooklet(
+      sequence.map((entry, index) => ({ entry, pageNumber: numbers[index] })),
+      options.booklet.duplex,
+    );
+    for (const sheet of imposed) {
+      for (const side of [sheet.front, sheet.back]) {
+        const pdfPage = pdf.addPage([A4_WIDTH_PT, A4_HEIGHT_PT]);
+        for (const [slot, item] of [[0, side.left], [1, side.right]] as const) {
+          if (!item) continue;
+          const embedded = await pdf.embedJpg(await renderEntry(item.entry, item.pageNumber));
+          // A5 is half of A4 minus 0.5mm, so each page is centred in its half.
+          const x = slot === 0
+            ? (A4_WIDTH_PT / 2 - A5_WIDTH_PT) / 2
+            : A4_WIDTH_PT / 2 + (A4_WIDTH_PT / 2 - A5_WIDTH_PT) / 2;
+          const y = (A4_HEIGHT_PT - A5_HEIGHT_PT) / 2;
+          if (side.rotate) {
+            // Turning the whole side 180°: mirror the anchor, then rotate.
+            pdfPage.drawImage(embedded, {
+              x: A4_WIDTH_PT - x,
+              y: A4_HEIGHT_PT - y,
+              width: A5_WIDTH_PT,
+              height: A5_HEIGHT_PT,
+              rotate: degrees(180),
+            });
+          } else {
+            pdfPage.drawImage(embedded, {
+              x,
+              y,
+              width: A5_WIDTH_PT,
+              height: A5_HEIGHT_PT,
+            });
+          }
+        }
+      }
+    }
+  } else {
+    for (const [index, entry] of sequence.entries()) {
+      const embedded = await pdf.embedJpg(await renderEntry(entry, numbers[index]));
+      const pdfPage = pdf.addPage([A5_WIDTH_PT, A5_HEIGHT_PT]);
+      pdfPage.drawImage(embedded, { x: 0, y: 0, width: A5_WIDTH_PT, height: A5_HEIGHT_PT });
+    }
+  }
+
+  const baseName = buildBookArchiveFileName(book).replace(/\.zip$/, "");
   return {
     book,
-    fileName: buildBookArchiveFileName(book).replace(/\.zip$/, ".pdf"),
+    fileName: `${baseName}${options.booklet ? "-小册子" : ""}.pdf`,
     pdf: Buffer.from(await pdf.save()),
     /** Fonts that fell back to the default stack; export never fails on them. */
     fontWarnings: [...fontWarnings],
