@@ -7,7 +7,7 @@ import { getTextConnection } from "@/lib/admin/ai-settings";
 import { JsonChatError, requestJson } from "@/lib/ai/json-chat";
 import { STORY_TEXT_MAX_LENGTH } from "@/lib/stories/story-text-model";
 import { recognizeStoryCharacters } from "@/lib/story-character-recognition";
-import { resolvePromptSystem } from "@/lib/ai/prompts";
+import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     const model = process.env.CHARACTER_VISION_MODEL?.trim() || endpoint.model;
     const result = await requestJson({
       connection: model === endpoint.model ? endpoint : { baseUrl: endpoint.baseUrl, apiKey: endpoint.apiKey, model },
-      name: "photo_character", timeoutMs: 75_000, signal: request.signal,
+      name: "photo_character", timeoutMs: resolvePromptTimeoutMs("photo_character"), signal: request.signal,
       schema: {
         type: "object", additionalProperties: false, required: Object.keys(recognitionSchema.shape),
         properties: { valid: { type: "boolean" }, subjectCount: { type: "integer" }, summaryZh: { type: "string" },

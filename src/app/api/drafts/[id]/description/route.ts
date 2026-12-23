@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
 import { JsonChatError, requestJson } from "@/lib/ai/json-chat";
-import { resolvePromptSystem } from "@/lib/ai/prompts";
+import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
 import { draftBody, draftRequest } from "@/lib/drafts/draft-route";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { getDraft } from "@/lib/drafts/draft-store";
@@ -33,6 +33,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     try {
       return await requestJson({
         connection, name: "page_description", signal: request.signal,
+        timeoutMs: resolvePromptTimeoutMs("page_description"),
         schema: { type: "object", required: ["description"], additionalProperties: false, properties: { description: { type: "string" } } },
         messages: [
           { role: "system", content: resolvePromptSystem("page_description") },

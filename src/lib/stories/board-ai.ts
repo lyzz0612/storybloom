@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
-import { resolvePromptSystem } from "@/lib/ai/prompts";
+import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
 import { JsonChatError, requestJson, type JsonConnection } from "@/lib/ai/json-chat";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { allowIpRequest } from "@/lib/request-rate-limit";
@@ -17,6 +17,7 @@ export const boardInstruction = z.string().trim().max(1000).default("");
 
 export function generateBoard(connection: JsonConnection, source: BoardSource, signal?: AbortSignal) {
   const { pageCount } = source;
+  const promptId = "pages" in source ? "draft_board" : "storybook_board";
   const text = z.string().trim().min(1).max(4000);
   const result = z.object({
     pages: z.array(text).length(pageCount),
@@ -26,7 +27,7 @@ export function generateBoard(connection: JsonConnection, source: BoardSource, s
   }).strict();
   const strings = { type: "array", minItems: pageCount, maxItems: pageCount, items: { type: "string" } };
   return requestJson({
-    connection, signal, name: "pages" in source ? "draft_board" : "storybook_board", timeoutMs: 120_000,
+    connection, signal, name: promptId, timeoutMs: resolvePromptTimeoutMs(promptId),
     schema: {
       type: "object", additionalProperties: false,
       required: ["pages", "descriptions", "coverDescription", "backDescription"],
@@ -34,7 +35,7 @@ export function generateBoard(connection: JsonConnection, source: BoardSource, s
     },
     messages: [
       { role: "system", content: resolvePromptSystem(
-        "pages" in source ? "draft_board" : "storybook_board",
+        promptId,
         { pageCount: String(pageCount) },
       ) },
       { role: "user", content: JSON.stringify(source) },

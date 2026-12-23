@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
-import { resolvePromptSystem } from "@/lib/ai/prompts";
+import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
 import { requestJson } from "@/lib/ai/json-chat";
 import type { DraftCharacterRole } from "@/lib/draft-characters";
 
@@ -71,7 +71,7 @@ export async function recognizeStoryCharacters(
     // No max_tokens unless the console sets one: the model's own ceiling applies.
     connection,
     name: "story_characters",
-    timeoutMs: 75_000,
+    timeoutMs: resolvePromptTimeoutMs("story_characters"),
     signal: options.signal,
     messages: [
       { role: "system", content: resolvePromptSystem("story_characters") },
