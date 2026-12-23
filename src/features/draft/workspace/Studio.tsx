@@ -28,7 +28,7 @@ import {
 } from "@/lib/drafts/draft-model";
 import { pollDraftIllustrationTask } from "@/lib/draft-task-poll";
 import { regenerate } from "../panels/board";
-import { Button, EmptyState, Field, IconButton, PageHeader, Tabs, Toast } from "@/ui";
+import { Button, EmptyState, Field, IconButton, PageHeader, Segmented, Tabs, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
 import Storyboard from "../panels/Storyboard";
 import Cast from "../panels/Cast";
@@ -377,6 +377,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const unfixedCharacters = pageCharacters(draft, source)
     .filter(character => !character.familyCharacterId && !character.referenceImage)
     .map(character => character.name);
+  const styleChoices = (styleOptions?.styles.length ? styleOptions.styles : [{ id: draft.style, name: draft.style }])
+    .map(item => ({ value: item.id, label: item.name }));
+  const layoutChoices = (styleOptions?.layouts.length ? styleOptions.layouts : [{ id: draft.theme, name: draft.theme }])
+    .map(item => ({ value: item.id, label: item.name }));
   return <main className={styles.studio}>
     {[...new Set([
       layoutStyle.fontId,
@@ -392,6 +396,21 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       ))}
     <PageHeader title={draft.title} eyebrow={`草稿 · 第 ${revision} 版`} description={saveError ? "自动保存失败" : saving ? "正在保存…" : "已保存"}
       actions={<Button disabled={busy} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />
+    <fieldset className={styles.sharedSettings} aria-label="整本共享设置" disabled={busy}>
+      <div className={styles.sharedSetting}><h2>插画风格</h2>
+        <Segmented label="画风" options={styleChoices} value={draft.style}
+          onChange={style => change({ ...latest.current, style })} />
+      </div>
+      <div className={styles.sharedSetting}><h2>版式主题</h2>
+        <Segmented label="版式主题" options={layoutChoices} value={draft.theme}
+          onChange={theme => {
+            const option = styleOptions?.layouts.find(item => item.id === theme);
+            if (option) setLayoutStyle(option.tokens);
+            change({ ...latest.current, theme });
+          }} />
+      </div>
+      <small>画风与版式主题由整份草稿共享，作用于后续页面；已有插画和已发布绘本不受影响。</small>
+    </fieldset>
     {saveError && <Toast tone="error">{saveError} <Button variant="ghost" onClick={() => { setSaving(true); queue.schedule(latest.current, 0); }}>重试保存</Button></Toast>}
     {error && <Toast tone="error" onClose={() => setError("")}>{error}</Toast>}
     {notice && <Toast onClose={() => setNotice("")}>{notice}</Toast>}
@@ -404,16 +423,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
           onRebuild={instruction => void assist("board", instruction)} generating={ai.board} disabled={busy}
           onSelect={position => { setPageId(pages[position]?.id || ""); switchTab("pages"); }} />
           : tab === "cast" ? <Cast draftId={draft.id} characters={draft.characters} style={draft.style}
-            theme={draft.theme} styleOptions={styleOptions?.styles} layoutOptions={styleOptions?.layouts}
             onRecognize={() => void assist("cast")} recognizing={ai.cast}
             canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
             flushSave={() => queue.flush()}
-            onCharacters={changeCharacters} onStyle={style => change({ ...latest.current, style })}
-            onTheme={theme => {
-              const option = styleOptions?.layouts.find(item => item.id === theme);
-              if (option) setLayoutStyle(option.tokens);
-              change({ ...latest.current, theme });
-            }} />
+            onCharacters={changeCharacters} />
           : <div className={preview ? styles.preview : styles.layout}>
             {!preview && <div className={styles.strip} aria-label="页面缩略图">
               {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
