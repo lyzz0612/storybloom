@@ -36,6 +36,18 @@ describe("character recognition", () => {
     expect(body.messages.at(-1).content).toContain("第 2 页：\n小狗在奔跑。");
   });
 
+  it("accepts more than six recognized characters", async () => {
+    const characters = Array.from({ length: 8 }, (_, index) => ({
+      name: `角色${index}`,
+      role: "other",
+      appearance: "",
+      pages: [index % 2 + 1],
+    }));
+    answer({ characters });
+
+    expect(await (await recognize()).json()).toEqual({ characters });
+  });
+
   it("never substitutes a heuristic cast on invalid output", async () => {
     answer({ characters: [{ name: "某某", role: "unknown", appearance: "", pages: [] }] });
     expect((await recognize()).status).toBe(502);

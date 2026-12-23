@@ -72,18 +72,15 @@ function castLine(characters: DraftIllustrationCharacter[]) {
   const names = characters
     .map((character) => `${character.name}（${ROLE_LABELS[character.role]}）`)
     .join(", ");
-  const referenceNames = characters
-    .filter((character) => character.hasReference)
-    .map((character) => character.name)
-    .join(", ");
+  const hasReferences = characters.some((character) => character.hasReference);
   const notes = characters
     .filter((character) => character.appearance?.trim())
     .map((character) => `${character.name}：${character.appearance!.trim()}`)
     .join("；");
   return [
     `角色：${names}。`,
-    referenceNames
-      ? `已为以下角色附加参考图：${referenceNames}。请让每个角色匹配对应参考图中的脸型、发型、年龄、身体比例和服装。`
+    hasReferences
+      ? "部分角色可能附有参考图，仅以实际附加并标注顺序的图片为准；未附图的角色按名称和外观描述绘制。参考图用于匹配脸型、发型、年龄和身体比例，服装以本页场景为准。"
       : null,
     "每个角色在整本绘本中保持相同的脸型、发型、年龄、身体比例和服装。",
     notes ? `角色外观备注：${notes}。` : null,

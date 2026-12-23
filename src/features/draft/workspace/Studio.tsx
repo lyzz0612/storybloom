@@ -374,7 +374,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const pending = requests.current.has(page.id);
   const status = page.imageStatus === "pending" && !pending ? "failed" : page.imageStatus;
   const tooMany = requests.current.size >= imageLimit;
-  const unfixedCharacters = pageCharacters(draft, source)
+  const selectedCharacters = pageCharacters(draft, source);
+  const selectedReferenceCount = selectedCharacters
+    .filter(character => character.familyCharacterId || character.referenceImage).length;
+  const unfixedCharacters = selectedCharacters
     .filter(character => !character.familyCharacterId && !character.referenceImage)
     .map(character => character.name);
   const styleChoices = (styleOptions?.styles.length ? styleOptions.styles : [{ id: draft.style, name: draft.style }])
@@ -483,7 +486,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
                 <input maxLength={64} value={draft.isbn}
                   onChange={e => change({ ...latest.current, isbn: e.target.value })} />
               </Field>}
-              <Field label="本页角色参考" hint="勾选本页出场角色；生成插画时只使用这些角色及其参考图。">
+              <Field label="本页角色参考" hint="角色数量不限；生图服务每页最多实际上传 10 张参考图。">
+                <div>
                 {draft.characters.length ? <div className={styles.pageCast}>
                   {draft.characters.map(character => <label key={character.id}>
                     <input
@@ -502,6 +506,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
                     {!character.familyCharacterId && !character.referenceImage && <small>暂无参考图</small>}
                   </label>)}
                 </div> : <p className={styles.pageCastEmpty}>请先在「角色」中新增或识别角色。</p>}
+                {selectedReferenceCount > 10 && <p className={styles.pageCastWarning} role="status">
+                  本页选择了 {selectedReferenceCount} 个带形象的角色，实际参考图会截断为 10 张；所有角色名称和外观描述仍会用于生图。
+                </p>}
+                </div>
               </Field>
               <Field label="页面文字"><textarea rows={5} maxLength={4000} value={page.text}
                 onChange={e => change(updatePage(latest.current, page.id, { text: e.target.value }))} /></Field>

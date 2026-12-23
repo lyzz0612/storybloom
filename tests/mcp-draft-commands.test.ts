@@ -75,12 +75,13 @@ describe("draft MCP commands", () => {
     const pageId = created.data.draft.revisions.at(-1).pages[1].id as string;
     const cast = await call("set_characters", {
       draftId,
-      characters: [{ name: "小满", role: "child" }, { name: "妈妈", role: "parent" }],
+      characters: Array.from({ length: 8 }, (_, index) => ({ name: `角色${index}`, role: "other" })),
     });
     const ids = cast.data.draft.characters.map((character: { id: string }) => character.id);
+    expect(ids).toHaveLength(8);
 
-    const updated = await call("update_page", { draftId, pageId, characterIds: [ids[1]] });
-    expect(updated.data.draft.revisions.at(-1).pages[1].characterIds).toEqual([ids[1]]);
+    const updated = await call("update_page", { draftId, pageId, characterIds: ids });
+    expect(updated.data.draft.revisions.at(-1).pages[1].characterIds).toEqual(ids);
     expect((await call("update_page", { draftId, pageId, characterIds: ["missing"] })).result.isError).toBe(true);
   });
 

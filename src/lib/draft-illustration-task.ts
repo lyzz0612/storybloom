@@ -28,7 +28,6 @@ export const draftIllustrationSchema = z.object({
           .optional(),
       }),
     )
-    .max(6)
     .default([]),
 });
 

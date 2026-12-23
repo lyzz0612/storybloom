@@ -3,10 +3,7 @@ import { BOOK_INNER_PAGE_MIN } from "@/lib/books/book-model";
 import { BOOK_ISBN_MAX_LENGTH, BOOK_SUMMARY_MAX_LENGTH } from "@/lib/book-layout";
 import { publishDraft, type PublishDraftTarget } from "@/lib/books/book-publish-store";
 import { createWorkspaceId } from "@/lib/content-id";
-import {
-  DRAFT_CHARACTER_LIMIT,
-  type DraftCharacter,
-} from "@/lib/draft-characters";
+import type { DraftCharacter } from "@/lib/draft-characters";
 import { draftStoryPageTexts, draftStoryText } from "@/lib/draft-cast";
 import {
   currentRevision,
@@ -108,7 +105,7 @@ const updatePageInput = z.object({
   pageId: pageIdSchema,
   text: pageTextSchema.optional(),
   description: pageTextSchema.optional(),
-  characterIds: z.array(pageIdSchema).max(DRAFT_CHARACTER_LIMIT).optional(),
+  characterIds: z.array(pageIdSchema).optional(),
 }).strict().refine(value => value.text !== undefined || value.description !== undefined || value.characterIds !== undefined,
   "至少提供 text、description 或 characterIds。");
 
@@ -141,7 +138,7 @@ const characterInput = z.object({
 
 const setCharactersInput = z.object({
   draftId: draftIdSchema,
-  characters: z.array(characterInput).max(DRAFT_CHARACTER_LIMIT),
+  characters: z.array(characterInput),
 }).strict();
 
 const boardInput = z.object({

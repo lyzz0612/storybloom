@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
 import { resolvePromptSystem } from "@/lib/ai/prompts";
 import { requestJson } from "@/lib/ai/json-chat";
-import { DRAFT_CHARACTER_LIMIT, type DraftCharacterRole } from "@/lib/draft-characters";
+import type { DraftCharacterRole } from "@/lib/draft-characters";
 
 const roles = [
   "child",
@@ -21,7 +21,7 @@ const cast = z.object({
     role: z.enum(roles),
     appearance: z.string().trim().max(300),
     pages: z.array(z.number().int().min(1)).max(100),
-  })).max(DRAFT_CHARACTER_LIMIT),
+  })),
 });
 
 export type RecognizedStoryCharacter = {
@@ -47,7 +47,7 @@ export function normalizeRecognizedCharacters(characters: RecognizedStoryCharact
   const seen = new Set<string>();
   const push = (character: RecognizedStoryCharacter) => {
     const name = character.name.trim();
-    if (!name || seen.has(name) || out.length >= DRAFT_CHARACTER_LIMIT) return;
+    if (!name || seen.has(name)) return;
     seen.add(name);
     out.push({ ...character, name, pages: [...new Set(character.pages)] });
   };
@@ -86,7 +86,6 @@ export async function recognizeStoryCharacters(
       properties: {
         characters: {
           type: "array",
-          maxItems: DRAFT_CHARACTER_LIMIT,
           items: {
             type: "object",
             additionalProperties: false,

@@ -7,7 +7,6 @@ import { illustrationPageContent, sameIllustrationText } from "@/lib/draft-illus
 import { getDatabase, nowIso, withTransaction } from "@/lib/db/sqlite";
 import {
   CHARACTER_REFERENCE_BUCKET,
-  DRAFT_CHARACTER_LIMIT,
   DRAFT_CHARACTER_ROLE_LABELS,
   isValidCharacterReference,
   type DraftCharacter,
@@ -132,7 +131,7 @@ function validatePages(pages: DraftPage[]) {
     pages.every((p, index) => p && p.page === index && validId(p.id) &&
       validText(p.text) && validText(p.description) &&
       (p.characterIds === undefined || (Array.isArray(p.characterIds) &&
-        p.characterIds.length <= DRAFT_CHARACTER_LIMIT && p.characterIds.every(validId) &&
+        p.characterIds.every(validId) &&
         new Set(p.characterIds).size === p.characterIds.length)) &&
       ["empty", "pending", "complete", "failed"].includes(p.imageStatus) &&
       (p.imageStatus !== "complete" || p.imageUrl) &&
@@ -148,7 +147,7 @@ function validatePages(pages: DraftPage[]) {
 }
 
 function validateCharacters(characters: DraftCharacter[]) {
-  check(Array.isArray(characters) && characters.length <= DRAFT_CHARACTER_LIMIT &&
+  check(Array.isArray(characters) &&
     characters.every(c => c && validId(c.id) && validText(c.name, 40) && c.name.trim() &&
       typeof c.role === "string" && Object.prototype.hasOwnProperty.call(DRAFT_CHARACTER_ROLE_LABELS, c.role) &&
       ["manual", "story", "library"].includes(c.source) &&
@@ -376,7 +375,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 &&
         pageTexts.every(p => p && validId(p.id) && validText(p.text) && validText(p.description) &&
           (p.characterIds === undefined || (Array.isArray(p.characterIds) &&
-            p.characterIds.length <= DRAFT_CHARACTER_LIMIT && p.characterIds.every(validId) &&
+            p.characterIds.every(validId) &&
             new Set(p.characterIds).size === p.characterIds.length))), "页面文字或角色选择无效。");
       const changes = new Map(pageTexts.map(p => [p.id, p]));
       pages = currentRevision(draft).pages.map(page => {

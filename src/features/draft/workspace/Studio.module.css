@@ -23,6 +23,7 @@
 .pageCast label { display: flex; align-items: center; gap: var(--sb-space-2); font-size: var(--sb-sm); }
 .pageCast small { color: var(--sb-muted); }
 .pageCastEmpty { margin: 0; color: var(--sb-muted); font-size: var(--sb-sm); }
+.pageCastWarning { margin: var(--sb-space-2) 0 0; color: var(--sb-danger, #a34040); font-size: var(--sb-sm); line-height: 1.5; }
 .history details { border-top: 1px solid var(--sb-line); padding: var(--sb-space-4) 0; }
 .history summary { cursor: pointer; font-weight: bold; }
 .history details div { display: flex; align-items: center; gap: var(--sb-space-3); margin-block: var(--sb-space-3); font-size: var(--sb-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

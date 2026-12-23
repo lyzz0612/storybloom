@@ -32,7 +32,7 @@ const publishSchema = z.object({
   title: z.string().min(1).max(120),
   style: z.string().trim().min(1).max(128),
   pages: z.array(pageSchema).min(3),
-  characters: z.array(characterSchema).max(6).default([]),
+  characters: z.array(characterSchema).default([]),
 });
 
 function errorResponse(error: unknown) {

@@ -7,7 +7,6 @@ import { contentRequest } from "@/lib/client-content";
 import { createWorkspaceId } from "@/lib/content-id";
 import { isSupportedPrivateImage, preparePrivateImage } from "@/lib/client-images";
 import {
-  DRAFT_CHARACTER_LIMIT,
   DRAFT_CHARACTER_ROLE_LABELS,
   characterReferenceMediaUrl,
   type DraftCharacter,
@@ -109,7 +108,7 @@ export default function Cast({
   }
 
   function addCharacter() {
-    if (characters.length >= DRAFT_CHARACTER_LIMIT || imageBusy) return;
+    if (imageBusy) return;
     let suffix = characters.length + 1;
     while (characters.some(character => character.name === `新角色${suffix}`)) suffix += 1;
     setError("");
@@ -229,8 +228,8 @@ export default function Cast({
   return <div className={styles.stack}>
     <section className={styles.card}>
       <div className={styles.bar}>
-        <h2>出场角色 · {characters.length} / {DRAFT_CHARACTER_LIMIT}</h2>
-        <Button variant="secondary" disabled={characters.length >= DRAFT_CHARACTER_LIMIT || imageBusy !== null} onClick={addCharacter}>
+        <h2>出场角色 · {characters.length}</h2>
+        <Button variant="secondary" disabled={imageBusy !== null} onClick={addCharacter}>
           <Plus />新增角色
         </Button>
         <Button variant="secondary" disabled={!canRecognize || imageBusy !== null} busy={recognizing} onClick={onRecognize}>

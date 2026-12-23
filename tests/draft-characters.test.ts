@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  DRAFT_CHARACTER_LIMIT,
   characterReferenceMediaUrl,
   createLibraryDraftCharacter,
   extractCharactersFromStory,
@@ -61,7 +60,7 @@ describe("extractCharactersFromStory", () => {
     expect(characters.filter((character) => character.name === "妈妈")).toHaveLength(1);
   });
 
-  it("respects the cast limit", () => {
+  it("respects an explicit extraction limit", () => {
     const characters = extractCharactersFromStory(
       "妈妈、爸爸、爷爷、奶奶、外公、外婆、哥哥、姐姐都在。",
       { limit: 3 },
@@ -70,12 +69,12 @@ describe("extractCharactersFromStory", () => {
     expect(characters).toHaveLength(3);
   });
 
-  it("keeps the default limit", () => {
+  it("allows the full detected cast by default", () => {
     const characters = extractCharactersFromStory(
       "妈妈、爸爸、爷爷、奶奶、外公、外婆、哥哥、姐姐都在。",
     );
 
-    expect(characters.length).toBeLessThanOrEqual(DRAFT_CHARACTER_LIMIT);
+    expect(characters).toHaveLength(8);
   });
 });
 
@@ -110,8 +109,8 @@ describe("mergeDraftCharacters", () => {
     expect(merged).toHaveLength(1);
   });
 
-  it("stops at the limit", () => {
-    const base = Array.from({ length: DRAFT_CHARACTER_LIMIT }, (_, index) => ({
+  it("allows more than six characters by default", () => {
+    const base = Array.from({ length: 8 }, (_, index) => ({
       id: `char_${index}`,
       name: `角色${index}`,
       role: "other" as const,
@@ -122,7 +121,7 @@ describe("mergeDraftCharacters", () => {
       mergeDraftCharacters(base, [
         { id: "char_extra", name: "新角色", role: "other", source: "manual" },
       ]),
-    ).toHaveLength(DRAFT_CHARACTER_LIMIT);
+    ).toHaveLength(9);
   });
 });
 
@@ -231,6 +230,23 @@ describe("reconcileDraftCharacters", () => {
     expect(next.map(character => character.id)).toEqual([child.id, manual.id, library.id]);
     expect(next[1]).toEqual(manual);
     expect(next[2]).toEqual(library);
+  });
+
+  it("does not cap recognition reconciliation at six", () => {
+    const manual: DraftCharacter[] = Array.from({ length: 2 }, (_, index) => ({
+      id: `manual_${index}`,
+      name: `手动${index}`,
+      role: "other",
+      source: "manual",
+    }));
+    const incoming: DraftCharacter[] = Array.from({ length: 8 }, (_, index) => ({
+      id: `story_${index}`,
+      name: `角色${index}`,
+      role: "other",
+      source: "story",
+    }));
+
+    expect(reconcileDraftCharacters(manual, incoming)).toHaveLength(10);
   });
 
   it("removes characters that are no longer in the story and dedupes names", () => {

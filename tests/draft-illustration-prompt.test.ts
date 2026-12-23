@@ -92,7 +92,7 @@ describe("buildDraftIllustrationPrompt", () => {
       ],
     });
 
-    expect(prompt).toContain("已为以下角色附加参考图：小满。");
+    expect(prompt).toContain("仅以实际附加并标注顺序的图片为准");
     expect(prompt).toContain("角色：小满（儿童主角）, 妈妈（家长）。");
   });
 

@@ -94,8 +94,6 @@ export const DRAFT_CHARACTER_ROLE_LABELS: Record<DraftCharacterRole, string> = {
   other: "其他",
 };
 
-export const DRAFT_CHARACTER_LIMIT = 6;
-
 const RELATIONSHIP_CAST: Array<{ word: string; role: DraftCharacterRole }> = [
   { word: "妈妈", role: "parent" },
   { word: "爸爸", role: "parent" },
@@ -133,7 +131,7 @@ export function hasDraftCharacter(draftCharacters: DraftCharacter[], name: strin
  */
 export function extractCharactersFromStory(
   text: string,
-  { limit = DRAFT_CHARACTER_LIMIT }: { limit?: number } = {},
+  { limit = Number.POSITIVE_INFINITY }: { limit?: number } = {},
 ): DraftCharacter[] {
   // Page breaks are an artifact of the storyboard, not a pause in the story:
   // drop them so a name split across pages is still recognised.
@@ -178,7 +176,7 @@ export function extractCharactersFromStory(
 export function mergeDraftCharacters(
   current: DraftCharacter[],
   incoming: DraftCharacter[],
-  { limit = DRAFT_CHARACTER_LIMIT }: { limit?: number } = {},
+  { limit = Number.POSITIVE_INFINITY }: { limit?: number } = {},
 ) {
   const merged = [...current];
   incoming.forEach((character) => {
@@ -200,7 +198,7 @@ export function mergeDraftCharacters(
 export function reconcileDraftCharacters(
   current: DraftCharacter[],
   incoming: DraftCharacter[],
-  { limit = DRAFT_CHARACTER_LIMIT }: { limit?: number } = {},
+  { limit = Number.POSITIVE_INFINITY }: { limit?: number } = {},
 ) {
   const currentByName = new Map<string, DraftCharacter>();
   for (const character of current) {
