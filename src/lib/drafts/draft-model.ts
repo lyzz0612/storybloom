@@ -6,6 +6,7 @@
  */
 import {
   mergeDraftCharacters,
+  reconcileDraftCharacters,
   type DraftCharacter,
 } from "@/lib/draft-characters";
 import type { IllustrationStyle } from "@/types";
@@ -48,6 +49,8 @@ export interface DraftPage {
   page: number;
   text: string;
   description: string;
+  /** Cast selected for this page. Undefined keeps the legacy whole-book behavior. */
+  characterIds?: string[];
   imageUrl?: string;
   imageStatus: DraftImageStatus;
   /** Background task owning this page's current attempt; absent when idle. */
@@ -138,6 +141,7 @@ export function buildDraftPages({
     page: 0,
     text: toPageText(coverText),
     description: coverDescription,
+    characterIds: [],
     imageStatus: "empty",
   };
   const innerPages = inner.map<DraftPage>((text, index) => ({
@@ -146,6 +150,7 @@ export function buildDraftPages({
     page: index + 1,
     text,
     description: descriptions?.[index] ?? "",
+    characterIds: [],
     imageStatus: "empty",
   }));
   const back: DraftPage = {
@@ -154,6 +159,7 @@ export function buildDraftPages({
     page: inner.length + 1,
     text: toPageText(backText),
     description: backDescription,
+    characterIds: [],
     imageStatus: "empty",
   };
 
@@ -166,6 +172,12 @@ export function countInnerPages(pages: DraftPage[]) {
 
 export function currentRevision(draft: StoryDraft): DraftRevision {
   return draft.revisions[draft.revisions.length - 1];
+}
+
+export function pageCharacters(draft: StoryDraft, page: DraftPage) {
+  if (page.characterIds === undefined) return draft.characters;
+  const selected = new Set(page.characterIds);
+  return draft.characters.filter(character => selected.has(character.id));
 }
 
 export function createDraftRecord({
@@ -286,6 +298,44 @@ export function renameDraftRecord(
     title: normalizeDraftTitle(title, draft.title),
     updatedAt: now,
   };
+}
+
+export type RecognizedDraftCharacter = Pick<DraftCharacter, "name" | "role" | "appearance"> & {
+  /** One-based inner-page numbers where this character appears. */
+  pages: number[];
+};
+
+/** Reconciles the cast and records the automatic inner-page associations. */
+export function withRecognizedCharacters(
+  draft: StoryDraft,
+  recognized: RecognizedDraftCharacter[],
+  now = new Date().toISOString(),
+): StoryDraft {
+  const incoming = recognized.map(character => ({
+    id: createWorkspaceId("char"),
+    name: character.name,
+    recognizedName: character.name,
+    role: character.role,
+    appearance: character.appearance?.trim() || undefined,
+    source: "story" as const,
+  }));
+  const characters = reconcileDraftCharacters(draft.characters, incoming);
+  const byRecognizedName = new Map(characters.map(character => [character.recognizedName, character]));
+  const charactersById = new Map(characters.map(character => [character.id, character]));
+  const pages = currentRevision(draft).pages.map(page => {
+    const selected = (page.characterIds ?? []).filter(id => charactersById.has(id));
+    if (page.kind !== "inner") {
+      return page.characterIds === undefined ? page : { ...page, characterIds: selected };
+    }
+    const manual = selected.filter(id => charactersById.get(id)?.source !== "story");
+    const automatic = recognized.flatMap(character => {
+      if (!character.pages.includes(page.page)) return [];
+      const match = byRecognizedName.get(character.name);
+      return match ? [match.id] : [];
+    });
+    return { ...page, characterIds: [...new Set([...manual, ...automatic])] };
+  });
+  return applyDraftPages({ ...draft, characters, updatedAt: now }, pages, now);
 }
 
 /** Characters are draft-level state, so they never create a new revision. */

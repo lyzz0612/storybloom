@@ -1373,8 +1373,8 @@ function createGptImageEditBody(
 // descriptions so truncation cannot detach a person's name from their image.
 function withOrderedReferences(prompt: string, references: CpaReferenceImage[]) {
   if (!references.length) return truncateForCpaPrompt(prompt);
-  const order = references.map((reference, index) => `Image ${index + 1}: ${reference.label}`);
-  return truncateForCpaPrompt(["Reference image order:", ...order, prompt].join(" "));
+  const order = references.map((reference, index) => `第 ${index + 1} 张是${reference.label}`);
+  return truncateForCpaPrompt(["参考图实际上传顺序：", ...order, prompt].join(" "));
 }
 
 async function requestGptImage(input: {

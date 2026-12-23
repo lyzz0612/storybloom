@@ -74,6 +74,24 @@ describe("draft store", () => {
     expect(() => updateDraft("alice", draft.id, { restore: 1 })).toThrow(DraftStoreError);
   });
 
+  it("persists per-page character selections through partial autosaves", () => {
+    const draft = createDraft("alice", seed)!;
+    updateDraft("alice", draft.id, {
+      characters: [
+        { id: "char_child", name: "小满", role: "child", source: "manual" },
+        { id: "char_mom", name: "妈妈", role: "parent", source: "manual" },
+      ],
+    });
+    const page = currentRevision(draft).pages[1];
+    const saved = updateDraft("alice", draft.id, {
+      pageTexts: [{ id: page.id, text: page.text, description: page.description, characterIds: ["char_mom"] }],
+    })!;
+
+    expect(currentRevision(saved).pages[1].characterIds).toEqual(["char_mom"]);
+    expect(currentRevision(getDraft("alice", draft.id)!).pages[1].characterIds).toEqual(["char_mom"]);
+    expect(currentRevision(saved).pages[0].characterIds).toEqual([]);
+  });
+
   it("rejects unsafe image references and invalid page data without modifying the draft", () => {
     const draft = createDraft("alice", seed)!;
     const pages = currentRevision(draft).pages;
@@ -94,6 +112,8 @@ describe("draft store", () => {
     expect(await createDraftFromBook("bob", book.id)).toBeNull();
     const copy = (await createDraftFromBook("alice", book.id))!;
     expect(copy.characters[0].name).toBe("小满");
+    expect(currentRevision(copy).pages.every(page =>
+      page.characterIds?.length === 1 && page.characterIds[0] === copy.characters[0].id)).toBe(true);
     expect(copy.style).toBe("fairytale");
     updateDraft("alice", copy.id, { title: "副本" });
     expect(getBook("alice", book.id)).toEqual(book);

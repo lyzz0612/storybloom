@@ -73,6 +73,8 @@ export function characterReferenceMediaUrl(reference: DraftCharacterReference) {
 export interface DraftCharacter {
   id: string;
   name: string;
+  /** Original story name, retained when the display name is edited. */
+  recognizedName?: string;
   role: DraftCharacterRole;
   /** Free-form visual notes used by the illustration prompt. */
   appearance?: string;
@@ -191,27 +193,51 @@ export function mergeDraftCharacters(
 }
 
 /**
- * Re-running recognition reconciles the cast with the story text: same-name
- * characters keep their configured reference image and identity, new ones are
- * appended, and characters no longer mentioned are removed.
+ * Re-running recognition reconciles story characters while preserving their
+ * configured identity and reference image. Manual and library characters stay
+ * in the cast even when the story text does not mention them.
  */
 export function reconcileDraftCharacters(
   current: DraftCharacter[],
   incoming: DraftCharacter[],
   { limit = DRAFT_CHARACTER_LIMIT }: { limit?: number } = {},
 ) {
-  const currentByName = new Map(current.map((character) => [characterKey(character.name), character]));
+  const currentByName = new Map<string, DraftCharacter>();
+  for (const character of current) {
+    for (const name of [character.recognizedName, character.name]) {
+      const key = name ? characterKey(name) : "";
+      if (key && !currentByName.has(key)) currentByName.set(key, character);
+    }
+  }
+  const preserved = current.filter(character => character.source !== "story");
+  const used = new Set<string>();
   const seen = new Set<string>();
   const next: DraftCharacter[] = [];
   for (const character of incoming) {
-    if (next.length >= limit) break;
     const key = characterKey(character.name);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const existing = currentByName.get(key);
-    next.push(existing
-      ? { ...existing, role: character.role, appearance: character.appearance?.trim() || undefined }
-      : character);
+    if (existing && used.has(existing.id)) continue;
+    const reserved = preserved.filter(item => !used.has(item.id)).length;
+    if (next.length >= limit || (!existing && next.length + reserved >= limit)) continue;
+    if (existing) {
+      used.add(existing.id);
+      next.push(existing.source === "story"
+        ? {
+            ...existing,
+            role: character.role,
+            appearance: character.appearance?.trim() || undefined,
+            recognizedName: character.recognizedName ?? character.name,
+          }
+        : { ...existing, recognizedName: existing.recognizedName ?? character.name });
+    } else {
+      next.push({ ...character, recognizedName: character.recognizedName ?? character.name });
+    }
+  }
+  for (const character of preserved) {
+    if (next.length >= limit) break;
+    if (!used.has(character.id)) next.push(character);
   }
   return next;
 }

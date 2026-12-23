@@ -1,31 +1,21 @@
 import "server-only";
 
-import { createWorkspaceId } from "@/lib/content-id";
-import { reconcileDraftCharacters, type DraftCharacter, type DraftCharacterRole } from "@/lib/draft-characters";
-import { currentRevision, type StoryDraft } from "@/lib/drafts/draft-model";
+import { currentRevision, withRecognizedCharacters, type StoryDraft } from "@/lib/drafts/draft-model";
 import { updateDraft } from "@/lib/drafts/draft-store";
 import { recognizeStoryCharacters } from "@/lib/story-character-recognition";
 import { STORY_TEXT_MAX_LENGTH } from "@/lib/stories/story-text-model";
 
-export function draftStoryText(draft: StoryDraft) {
+export function draftStoryPageTexts(draft: StoryDraft) {
   return currentRevision(draft).pages
     .filter((page) => page.kind === "inner")
-    .map((page) => page.text.trim())
+    .map((page) => page.text.trim());
+}
+
+export function draftStoryText(draft: StoryDraft) {
+  return draftStoryPageTexts(draft)
     .filter(Boolean)
     .join("\n")
     .slice(0, STORY_TEXT_MAX_LENGTH);
-}
-
-export function recognizedCharactersToDraft(
-  recognized: Array<{ name: string; role: DraftCharacterRole; appearance: string }>,
-): DraftCharacter[] {
-  return recognized.map(({ name, role, appearance }) => ({
-    id: createWorkspaceId("char"),
-    name,
-    role,
-    appearance: appearance.trim() || undefined,
-    source: "story" as const,
-  }));
 }
 
 /**
@@ -40,10 +30,15 @@ export async function recognizeDraftCharactersIfEmpty(
   const storyText = draftStoryText(draft);
   if (!storyText) return draft;
   try {
-    const recognized = await recognizeStoryCharacters(storyText);
-    const characters = reconcileDraftCharacters([], recognizedCharactersToDraft(recognized));
-    if (!characters.length) return draft;
-    return updateDraft(userId, draft.id, { characters }) ?? draft;
+    const recognized = await recognizeStoryCharacters(storyText, {
+      pageTexts: draftStoryPageTexts(draft),
+    });
+    if (!recognized.length) return draft;
+    const next = withRecognizedCharacters(draft, recognized);
+    return updateDraft(userId, draft.id, {
+      characters: next.characters,
+      pages: currentRevision(next).pages,
+    }) ?? draft;
   } catch (error) {
     console.error("[drafts] auto character recognition failed", error);
     return draft;

@@ -30,12 +30,12 @@ export function selectDraftCastReferences(
         : row.source_photo_path || row.canonical_photo_path;
       familyCharacters.push({
         id: row.id,
-        name: row.display_name,
-        relation: row.relationship,
+        name: character.name,
+        relation: character.role,
         appearance: normalizeFamilyCharacterAppearance({
-          name: row.display_name,
-          relation: row.relationship,
-          appearance: row.description?.trim() || `${row.relationship} ${row.display_name}`,
+          name: character.name,
+          relation: character.role,
+          appearance: character.appearance?.trim() || row.description?.trim() || `${row.relationship} ${character.name}`,
         }),
         referenceAssetPath: referenceAssetPath || undefined,
         sourceReferenceAssetPath: row.source_photo_path || undefined,

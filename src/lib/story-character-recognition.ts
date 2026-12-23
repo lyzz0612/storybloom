@@ -20,6 +20,7 @@ const cast = z.object({
     name: z.string().trim().min(1).max(40),
     role: z.enum(roles),
     appearance: z.string().trim().max(300),
+    pages: z.array(z.number().int().min(1)).max(100),
   })).max(DRAFT_CHARACTER_LIMIT),
 });
 
@@ -27,6 +28,8 @@ export type RecognizedStoryCharacter = {
   name: string;
   role: DraftCharacterRole;
   appearance: string;
+  /** One-based inner-page numbers; empty when the input has no page structure. */
+  pages: number[];
 };
 
 /** Collective family words the model sometimes returns as one character. */
@@ -46,7 +49,7 @@ export function normalizeRecognizedCharacters(characters: RecognizedStoryCharact
     const name = character.name.trim();
     if (!name || seen.has(name) || out.length >= DRAFT_CHARACTER_LIMIT) return;
     seen.add(name);
-    out.push({ ...character, name });
+    out.push({ ...character, name, pages: [...new Set(character.pages)] });
   };
   for (const character of characters) {
     const parts = COMPOUND_CAST_NAMES[character.name.trim()];
@@ -61,7 +64,7 @@ export function normalizeRecognizedCharacters(characters: RecognizedStoryCharact
 
 export async function recognizeStoryCharacters(
   storyText: string,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; pageTexts?: string[] } = {},
 ): Promise<RecognizedStoryCharacter[]> {
   const connection = getTextConnection();
   const result = await requestJson({
@@ -72,7 +75,9 @@ export async function recognizeStoryCharacters(
     signal: options.signal,
     messages: [
       { role: "system", content: resolvePromptSystem("story_characters") },
-      { role: "user", content: storyText },
+      { role: "user", content: options.pageTexts?.length
+        ? options.pageTexts.map((text, index) => `第 ${index + 1} 页：\n${text}`).join("\n\n")
+        : storyText },
     ],
     schema: {
       type: "object",
@@ -85,11 +90,12 @@ export async function recognizeStoryCharacters(
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["name", "role", "appearance"],
+            required: ["name", "role", "appearance", "pages"],
             properties: {
               name: { type: "string" },
               role: { type: "string", enum: roles },
               appearance: { type: "string" },
+              pages: { type: "array", items: { type: "integer", minimum: 1 } },
             },
           },
         },

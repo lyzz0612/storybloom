@@ -13,8 +13,9 @@
 .bar > :is(h2, strong) { margin-right: auto; }
 .note, .scene small, .person small, .person p { font-size: var(--sb-sm); color: var(--sb-muted); margin: 0; line-height: 1.65; }
 .person { display: grid; gap: var(--sb-space-3); border-top: 1px solid var(--sb-line); padding-top: var(--sb-space-3); }
-.personHead { display: flex; align-items: baseline; gap: var(--sb-space-3); }
+.personHead { display: flex; align-items: center; gap: var(--sb-space-3); }
 .personHead small { margin-right: auto; }
+.characterName { min-width: 0; width: min(100%, 220px); font-weight: bold; }
 .personBody { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sb-space-3); align-items: start; }
 .reference { width: 96px; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--sb-line); border-radius: var(--sb-radius-sm); background: var(--sb-sage-soft); color: var(--sb-muted); font-size: var(--sb-sm); text-align: center; }
 .reference img { width: 100%; height: 100%; object-fit: contain; }

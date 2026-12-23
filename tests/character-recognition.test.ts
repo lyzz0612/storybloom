@@ -11,9 +11,9 @@ vi.mock("@/lib/storage", () => ({ cacheCharacterReference: vi.fn(async () => "ph
 vi.mock("@/lib/auth/require-user-response", () => ({ rejectAnonymous: vi.fn(async () => null) }));
 vi.mock("@/lib/request-rate-limit", () => ({ allowIpRequest: vi.fn(async () => true) }));
 
-function recognize(storyText = "小舟和小狗在草地上奔跑。") {
+function recognize(storyText = "小舟和小狗在草地上奔跑。", pageTexts?: string[]) {
   return POST(new Request("http://localhost/api/character-recognition", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storyText }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ storyText, pageTexts }),
   }));
 }
 
@@ -27,31 +27,32 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("character recognition", () => {
   it("returns validated draft characters from a model response", async () => {
-    const cast = { characters: [{ name: "小狗", role: "pet", appearance: "" }] };
+    const cast = { characters: [{ name: "小狗", role: "pet", appearance: "", pages: [1, 2] }] };
     const fetch = answer(cast);
-    expect(await (await recognize()).json()).toEqual(cast);
+    expect(await (await recognize("小舟和小狗在草地上奔跑。", ["小舟在草地上。", "小狗在奔跑。"])).json()).toEqual(cast);
     const body = JSON.parse(fetch.mock.calls[0][1].body);
     expect(body.response_format.json_schema.name).toBe("story_characters");
-    expect(body.messages.at(-1).content).toContain("小舟和小狗");
+    expect(body.messages.at(-1).content).toContain("第 1 页：\n小舟在草地上。");
+    expect(body.messages.at(-1).content).toContain("第 2 页：\n小狗在奔跑。");
   });
 
   it("never substitutes a heuristic cast on invalid output", async () => {
-    answer({ characters: [{ name: "某某", role: "unknown", appearance: "" }] });
+    answer({ characters: [{ name: "某某", role: "unknown", appearance: "", pages: [] }] });
     expect((await recognize()).status).toBe(502);
   });
 
   it("splits a collective family word into separate characters", async () => {
     answer({
       characters: [
-        { name: "爸爸妈妈", role: "parent", appearance: "" },
-        { name: "轩轩", role: "child", appearance: "" },
+        { name: "爸爸妈妈", role: "parent", appearance: "", pages: [1] },
+        { name: "轩轩", role: "child", appearance: "", pages: [1, 2] },
       ],
     });
     expect(await (await recognize()).json()).toEqual({
       characters: [
-        { name: "爸爸", role: "parent", appearance: "" },
-        { name: "妈妈", role: "parent", appearance: "" },
-        { name: "轩轩", role: "child", appearance: "" },
+        { name: "爸爸", role: "parent", appearance: "", pages: [1] },
+        { name: "妈妈", role: "parent", appearance: "", pages: [1] },
+        { name: "轩轩", role: "child", appearance: "", pages: [1, 2] },
       ],
     });
   });

@@ -5,13 +5,13 @@ import { publishDraft, type PublishDraftTarget } from "@/lib/books/book-publish-
 import { createWorkspaceId } from "@/lib/content-id";
 import {
   DRAFT_CHARACTER_LIMIT,
-  reconcileDraftCharacters,
   type DraftCharacter,
 } from "@/lib/draft-characters";
-import { draftStoryText, recognizedCharactersToDraft } from "@/lib/draft-cast";
+import { draftStoryPageTexts, draftStoryText } from "@/lib/draft-cast";
 import {
   currentRevision,
   validBoard,
+  withRecognizedCharacters,
   type DraftPage,
 } from "@/lib/drafts/draft-model";
 import { presentDraft } from "@/lib/drafts/draft-present";
@@ -108,8 +108,9 @@ const updatePageInput = z.object({
   pageId: pageIdSchema,
   text: pageTextSchema.optional(),
   description: pageTextSchema.optional(),
-}).strict().refine(value => value.text !== undefined || value.description !== undefined,
-  "至少提供 text 或 description。");
+  characterIds: z.array(pageIdSchema).max(DRAFT_CHARACTER_LIMIT).optional(),
+}).strict().refine(value => value.text !== undefined || value.description !== undefined || value.characterIds !== undefined,
+  "至少提供 text、description 或 characterIds。");
 
 const movePageInput = z.object({
   draftId: draftIdSchema,
@@ -258,6 +259,7 @@ export const draftTool: McpToolDefinition = {
           page: insertAt,
           text: input.text,
           description: input.description,
+          characterIds: [],
           imageStatus: "empty",
         };
         const pages = [...revision.pages];
@@ -266,16 +268,20 @@ export const draftTool: McpToolDefinition = {
       },
     },
     update_page: {
-      description: "按 pageId 修改一页的正文或画面描述，保留服务端管理的图片状态与 URL。",
+      description: "按 pageId 修改一页的正文、画面描述或本页角色选择，保留服务端管理的图片状态与 URL。",
       schema: updatePageInput,
       handler: ({ requireUser }, input: z.infer<typeof updatePageInput>) => {
         const user = requireUser();
         const draft = ownedDraft(user.id, input.draftId);
         const target = ownedPage(draft, input.pageId);
+        if (input.characterIds?.some(id => !draft.characters.some(character => character.id === id))) {
+          throw new McpCommandError("角色选择中包含草稿里不存在的角色。");
+        }
         const pages = currentRevision(draft).pages.map(page => page.id === target.id ? {
           ...page,
           ...(input.text !== undefined ? { text: input.text } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.characterIds !== undefined ? { characterIds: input.characterIds } : {}),
         } : page);
         return { draft: presentDraft(saveDraftPages(user.id, draft, pages)) };
       },
@@ -367,6 +373,9 @@ export const draftTool: McpToolDefinition = {
           return {
             id: existing?.id ?? createWorkspaceId("char"),
             name: character.name,
+            ...(existing?.recognizedName || existing?.source === "story"
+              ? { recognizedName: existing.recognizedName ?? existing.name }
+              : {}),
             role: character.role,
             ...(character.appearance ? { appearance: character.appearance } : {}),
             ...(character.familyCharacterId ? { familyCharacterId: character.familyCharacterId } : {}),
@@ -382,21 +391,25 @@ export const draftTool: McpToolDefinition = {
       },
     },
     recognize_characters: {
-      description: "从当前内页正文重新识别角色，并按现有规则保留同名角色的身份和参考图。",
+      description: "从当前内页正文重新识别角色及出场页，保留手动角色、改名和参考图。",
       schema: idInput,
       handler: async ({ requireUser }, input: z.infer<typeof idInput>) => {
         const user = requireUser();
         const draft = ownedDraft(user.id, input.draftId);
         const storyText = draftStoryText(draft);
         if (!storyText) throw new McpCommandError("内页正文为空，无法识别角色。");
-        const recognized = await recognizeStoryCharacters(storyText);
+        const recognized = await recognizeStoryCharacters(storyText, {
+          pageTexts: draftStoryPageTexts(draft),
+        });
         // Re-read after the AI call so recognition reconciles with the latest cast.
         const latest = ownedDraft(user.id, input.draftId);
-        const characters = reconcileDraftCharacters(
-          latest.characters,
-          recognizedCharactersToDraft(recognized),
-        );
-        return { draft: presentDraft(updateOwnedDraft(user.id, latest.id, { characters })) };
+        const next = withRecognizedCharacters(latest, recognized);
+        return {
+          draft: presentDraft(updateOwnedDraft(user.id, latest.id, {
+            characters: next.characters,
+            pages: currentRevision(next).pages,
+          })),
+        };
       },
     },
     generate_board: {

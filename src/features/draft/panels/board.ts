@@ -17,7 +17,7 @@ export function insertPage(pages: DraftPage[]) {
   const count = pages.length - 2;
   const next = [...pages];
   next.splice(count + 1, 0, {
-    id: createWorkspaceId("page"), kind: "inner", page: count + 1, text: "", description: "", imageStatus: "empty",
+    id: createWorkspaceId("page"), kind: "inner", page: count + 1, text: "", description: "", characterIds: [], imageStatus: "empty",
   });
   return renumber(next);
 }

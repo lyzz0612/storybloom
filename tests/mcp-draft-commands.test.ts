@@ -49,7 +49,7 @@ describe("draft MCP commands", () => {
 
     const added = await call("add_page", { draftId, page: 2, text: "新页", description: "描述" });
     const addedPage = added.data.draft.revisions.at(-1).pages[2];
-    expect(addedPage).toMatchObject({ kind: "inner", page: 2, text: "新页", imageStatus: "empty" });
+    expect(addedPage).toMatchObject({ kind: "inner", page: 2, text: "新页", characterIds: [], imageStatus: "empty" });
     expect(added.data.draft.revisions.at(-1).pages.map((page: { page: number }) => page.page)).toEqual([0, 1, 2, 3, 4]);
 
     const updated = await call("update_page", { draftId, pageId: addedPage.id, text: "改后的新页" });
@@ -67,6 +67,21 @@ describe("draft MCP commands", () => {
     expect(restored.data.draft.revisions).toHaveLength(3);
     expect(restored.data.draft.revisions.at(-1).pages[1].text).toBe("改后的新页");
     expect(initialPages).toHaveLength(4);
+  });
+
+  it("sets the cast used by each page", async () => {
+    const created = await call("create", { innerTexts: ["小满和妈妈出门。"] });
+    const draftId = created.data.draft.id as string;
+    const pageId = created.data.draft.revisions.at(-1).pages[1].id as string;
+    const cast = await call("set_characters", {
+      draftId,
+      characters: [{ name: "小满", role: "child" }, { name: "妈妈", role: "parent" }],
+    });
+    const ids = cast.data.draft.characters.map((character: { id: string }) => character.id);
+
+    const updated = await call("update_page", { draftId, pageId, characterIds: [ids[1]] });
+    expect(updated.data.draft.revisions.at(-1).pages[1].characterIds).toEqual([ids[1]]);
+    expect((await call("update_page", { draftId, pageId, characterIds: ["missing"] })).result.isError).toBe(true);
   });
 
   it("requires dangerous confirmation and preserves ownership checks", async () => {

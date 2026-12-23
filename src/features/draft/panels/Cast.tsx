@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { X } from "@phosphor-icons/react";
+import { Plus, X } from "@phosphor-icons/react";
 import { contentRequest } from "@/lib/client-content";
+import { createWorkspaceId } from "@/lib/content-id";
 import { isSupportedPrivateImage, preparePrivateImage } from "@/lib/client-images";
 import {
   DRAFT_CHARACTER_LIMIT,
@@ -98,6 +99,7 @@ export default function Cast({
   const [referenceBusy, setReferenceBusy] = useState<string | null>(null);
   const [imageBusy, setImageBusy] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [nameEdits, setNameEdits] = useState<Record<string, string>>({});
   const fileInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const styleChoices = (styleOptions?.length ? styleOptions : [{ id: style, name: style }])
     .map(item => ({ value: item.id, label: item.name }));
@@ -119,6 +121,33 @@ export default function Cast({
     // autosave a cast that still lacks the new reference.
     if (imageBusy) return;
     onCharacters(characters.map(character => character.id === id ? { ...character, ...patch } : character));
+  }
+
+  function addCharacter() {
+    if (characters.length >= DRAFT_CHARACTER_LIMIT || imageBusy) return;
+    let suffix = characters.length + 1;
+    while (characters.some(character => character.name === `新角色${suffix}`)) suffix += 1;
+    setError("");
+    onCharacters([...characters, {
+      id: createWorkspaceId("char"),
+      name: `新角色${suffix}`,
+      role: "other",
+      source: "manual",
+    }]);
+  }
+
+  function commitName(character: DraftCharacter) {
+    const name = (nameEdits[character.id] ?? character.name).trim();
+    setNameEdits(current => {
+      const next = { ...current };
+      delete next[character.id];
+      return next;
+    });
+    if (!name) {
+      setError("角色名称不能为空。");
+      return;
+    }
+    if (name !== character.name) update(character.id, { name });
   }
 
   function bindFamily(character: DraftCharacter, memberId: string) {
@@ -225,11 +254,14 @@ export default function Cast({
     <section className={styles.card}>
       <div className={styles.bar}>
         <h2>出场角色 · {characters.length} / {DRAFT_CHARACTER_LIMIT}</h2>
+        <Button variant="secondary" disabled={characters.length >= DRAFT_CHARACTER_LIMIT || imageBusy !== null} onClick={addCharacter}>
+          <Plus />新增角色
+        </Button>
         <Button variant="secondary" disabled={!canRecognize || imageBusy !== null} busy={recognizing} onClick={onRecognize}>
           {recognizing ? "正在识别角色…" : characters.length ? "重新识别角色" : "AI 识别角色"}
         </Button>
       </div>
-      {!characters.length && <p className={styles.note}>角色由 AI 从故事正文自动识别，不能手动添加。</p>}
+      {!characters.length && <p className={styles.note}>可手动新增角色，或由 AI 从故事正文识别。</p>}
       {characters.map(character => {
         const url = character.referenceImage
           ? characterReferenceMediaUrl(character.referenceImage)
@@ -237,7 +269,16 @@ export default function Cast({
         const busy = referenceBusy === character.id;
         return <div key={character.id} className={styles.person}>
           <div className={styles.personHead}>
-            <strong>{character.name}</strong>
+            <input
+              className={styles.characterName}
+              aria-label="角色名称"
+              maxLength={40}
+              value={nameEdits[character.id] ?? character.name}
+              disabled={imageBusy !== null}
+              onChange={event => setNameEdits(current => ({ ...current, [character.id]: event.target.value }))}
+              onBlur={() => commitName(character)}
+              onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            />
             <small>{DRAFT_CHARACTER_ROLE_LABELS[character.role]} · {referenceSourceLabel(character)}</small>
             <IconButton label={`移除${character.name}`} disabled={imageBusy !== null} onClick={() => { setError(""); onCharacters(characters.filter(item => item.id !== character.id)); }}><X /></IconButton>
           </div>

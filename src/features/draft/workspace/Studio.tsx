@@ -15,9 +15,17 @@ import {
   type BookStyleTokens,
 } from "@/lib/book-layout";
 import { BOOK_FONT_PREVIEW_TEXT, resolvePageFontStacks } from "@/lib/fonts/font-catalog";
-import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft, type StoryDraftView, type GeneratedBoard } from "@/lib/drafts/draft-model";
-import { createWorkspaceId } from "@/lib/content-id";
-import { reconcileDraftCharacters, type DraftCharacter } from "@/lib/draft-characters";
+import {
+  applyDraftPages,
+  currentRevision,
+  pageCharacters,
+  withRecognizedCharacters,
+  type DraftPage,
+  type RecognizedDraftCharacter,
+  type StoryDraft,
+  type StoryDraftView,
+  type GeneratedBoard,
+} from "@/lib/drafts/draft-model";
 import { pollDraftIllustrationTask } from "@/lib/draft-task-poll";
 import { regenerate } from "../panels/board";
 import { Button, EmptyState, Field, IconButton, PageHeader, Tabs, Toast } from "@/ui";
@@ -160,8 +168,9 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       const before = new Map(currentRevision(persisted.current).pages.map(p => [p.id, p]));
       const pageTexts = currentRevision(latest.current).pages.filter(p => {
         const old = before.get(p.id);
-        return old && (old.text !== p.text || old.description !== p.description);
-      }).map(({ id, text, description }) => ({ id, text, description }));
+        return old && (old.text !== p.text || old.description !== p.description ||
+          JSON.stringify(old.characterIds ?? null) !== JSON.stringify(p.characterIds ?? null));
+      }).map(({ id, text, description, characterIds }) => ({ id, text, description, characterIds }));
       if (pageTexts.length) void fetch(`/api/drafts/${initial.id}`, {
         method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pageTexts }),
@@ -229,6 +238,15 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     queue.schedule(next, immediate ? 0 : 350);
   }
 
+  function changeCharacters(characters: StoryDraft["characters"]) {
+    const current = latest.current;
+    const validIds = new Set(characters.map(character => character.id));
+    const pages = currentRevision(current).pages.map(page => page.characterIds === undefined
+      ? page
+      : { ...page, characterIds: page.characterIds.filter(id => validIds.has(id)) });
+    change(applyDraftPages({ ...current, characters }, pages));
+  }
+
   async function assist(action: AssistAction, instruction = "") {
     if (busy || assistRunning.current.has(action)) return;
     assistRunning.current.add(action);
@@ -257,20 +275,24 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
         }
         change(updatePage(latest.current, target.id, { description: result.description.trim() }), true);
       } else {
-        const storyText = sourcePages.filter(p => p.kind === "inner").map(p => p.text).join("\n");
-        const result = await contentRequest<{ characters: Pick<DraftCharacter, "name" | "role" | "appearance">[] }>("character-recognition", "POST", { storyText });
+        const innerPages = sourcePages.filter(p => p.kind === "inner");
+        const storyText = innerPages.map(p => p.text).join("\n");
+        const result = await contentRequest<{ characters: RecognizedDraftCharacter[] }>("character-recognition", "POST", {
+          storyText,
+          pageTexts: innerPages.map(p => p.text),
+        });
         const current = latest.current;
-        const cast = reconcileDraftCharacters(current.characters, result.characters.map(({ name, role, appearance }) => ({
-          name, role, appearance: appearance?.trim() || undefined, id: createWorkspaceId("char"), source: "story",
-        })));
-        const signature = (list: DraftCharacter[]) => list
-          .map(character => `${character.name}/${character.role}/${character.appearance ?? ""}`)
-          .join("|");
-        if (signature(cast) === signature(current.characters)) {
-          setNotice("角色清单没有变化。");
+        const next = withRecognizedCharacters(current, result.characters);
+        const signature = (value: StoryDraft) => JSON.stringify({
+          characters: value.characters.map(({ id, name, recognizedName, role, appearance }) =>
+            ({ id, name, recognizedName, role, appearance })),
+          pages: currentRevision(value).pages.map(page => page.characterIds ?? null),
+        });
+        if (signature(next) === signature(current)) {
+          setNotice("角色清单和出场页面没有变化。");
         } else {
-          change({ ...current, characters: cast }, true);
-          setNotice(`已更新角色清单（${cast.length} 位）。`);
+          change(next, true);
+          setNotice(`已更新角色清单及各页出场角色（${next.characters.length} 位）。`);
         }
       }
     } catch (cause) { setError(message(cause)); }
@@ -352,7 +374,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const pending = requests.current.has(page.id);
   const status = page.imageStatus === "pending" && !pending ? "failed" : page.imageStatus;
   const tooMany = requests.current.size >= imageLimit;
-  const unfixedCharacters = draft.characters
+  const unfixedCharacters = pageCharacters(draft, source)
     .filter(character => !character.familyCharacterId && !character.referenceImage)
     .map(character => character.name);
   return <main className={styles.studio}>
@@ -386,7 +408,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
             onRecognize={() => void assist("cast")} recognizing={ai.cast}
             canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
             flushSave={() => queue.flush()}
-            onCharacters={characters => change({ ...latest.current, characters })} onStyle={style => change({ ...latest.current, style })}
+            onCharacters={changeCharacters} onStyle={style => change({ ...latest.current, style })}
             onTheme={theme => {
               const option = styleOptions?.layouts.find(item => item.id === theme);
               if (option) setLayoutStyle(option.tokens);
@@ -448,6 +470,26 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
                 <input maxLength={64} value={draft.isbn}
                   onChange={e => change({ ...latest.current, isbn: e.target.value })} />
               </Field>}
+              <Field label="本页角色参考" hint="勾选本页出场角色；生成插画时只使用这些角色及其参考图。">
+                {draft.characters.length ? <div className={styles.pageCast}>
+                  {draft.characters.map(character => <label key={character.id}>
+                    <input
+                      type="checkbox"
+                      checked={source.characterIds === undefined || source.characterIds.includes(character.id)}
+                      onChange={event => {
+                        const selected = new Set(source.characterIds ?? draft.characters.map(item => item.id));
+                        if (event.target.checked) selected.add(character.id);
+                        else selected.delete(character.id);
+                        change(updatePage(latest.current, page.id, {
+                          characterIds: draft.characters.filter(item => selected.has(item.id)).map(item => item.id),
+                        }));
+                      }}
+                    />
+                    <span>{character.name}</span>
+                    {!character.familyCharacterId && !character.referenceImage && <small>暂无参考图</small>}
+                  </label>)}
+                </div> : <p className={styles.pageCastEmpty}>请先在「角色」中新增或识别角色。</p>}
+              </Field>
               <Field label="页面文字"><textarea rows={5} maxLength={4000} value={page.text}
                 onChange={e => change(updatePage(latest.current, page.id, { text: e.target.value }))} /></Field>
               <Field label="画面描述"><textarea rows={4} maxLength={4000} value={page.description}

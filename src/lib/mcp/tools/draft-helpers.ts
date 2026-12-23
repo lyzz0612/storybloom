@@ -5,6 +5,7 @@ import {
 } from "@/lib/draft-illustration-task";
 import {
   currentRevision,
+  pageCharacters,
   type DraftPage,
   type StoryDraft,
 } from "@/lib/drafts/draft-model";
@@ -70,7 +71,7 @@ export function illustrationInputForPage(draft: StoryDraft, page: DraftPage): Dr
     text: page.text,
     description: page.description,
     style: draft.style,
-    characters: draft.characters.map(({
+    characters: pageCharacters(draft, page).map(({
       name,
       role,
       appearance,

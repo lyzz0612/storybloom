@@ -194,10 +194,43 @@ describe("reconcileDraftCharacters", () => {
     ]);
 
     expect(next.map((character) => character.name)).toEqual(["小满", "妈妈"]);
-    expect(next[0]).toEqual({ ...linked, role: "child", appearance: "新外貌" });
+    expect(next[0]).toEqual({ ...linked, role: "child", appearance: "新外貌", recognizedName: "小满" });
     expect(next[0].referenceImage).toEqual(linked.referenceImage);
     expect(next[0].familyCharacterId).toBe("family_1");
     expect(next[1].name).toBe("妈妈");
+  });
+
+  it("matches a renamed story character by the recognized name", () => {
+    const renamed: DraftCharacter = {
+      ...child,
+      name: "满满",
+      recognizedName: "小满",
+      referenceImage: { bucket: "character-references", path: "alice/draft/char.webp", source: "uploaded" },
+    };
+    const next = reconcileDraftCharacters([renamed], [
+      { id: "new", name: "小满", role: "child", appearance: "短发", source: "story" },
+    ]);
+
+    expect(next).toHaveLength(1);
+    expect(next[0]).toMatchObject({
+      id: renamed.id,
+      name: "满满",
+      recognizedName: "小满",
+      appearance: "短发",
+      referenceImage: renamed.referenceImage,
+    });
+  });
+
+  it("keeps unmatched manual and library characters", () => {
+    const manual: DraftCharacter = { id: "manual", name: "机器人", role: "other", source: "manual" };
+    const library: DraftCharacter = { ...child, id: "library", name: "外婆", role: "grandparent", source: "library" };
+    const next = reconcileDraftCharacters([child, manual, library], [
+      { id: "new", name: "小满", role: "child", source: "story" },
+    ]);
+
+    expect(next.map(character => character.id)).toEqual([child.id, manual.id, library.id]);
+    expect(next[1]).toEqual(manual);
+    expect(next[2]).toEqual(library);
   });
 
   it("removes characters that are no longer in the story and dedupes names", () => {

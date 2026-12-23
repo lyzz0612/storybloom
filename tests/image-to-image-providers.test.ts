@@ -243,7 +243,7 @@ describe("image-to-image provider routing", () => {
       expect(form.getAll("image[]")).toHaveLength(1);
       expect((form.get("image[]") as Blob).type).toBe("image/webp");
       expect(await (form.get("image[]") as Blob).text()).toBe("reference");
-      expect(String(form.get("prompt"))).toContain("Image 1: MAIN CHARACTER");
+      expect(String(form.get("prompt"))).toContain("第 1 张是MAIN CHARACTER");
     },
   );
 
@@ -351,8 +351,8 @@ describe("image-to-image provider routing", () => {
     expect(form.getAll("image[]")).toHaveLength(2);
     expect((form.getAll("image[]")[0] as Blob).type).toBe("image/png");
     expect((form.getAll("image[]")[1] as Blob).type).toBe("image/webp");
-    expect(String(form.get("prompt"))).toContain("Image 1: REFERENCE IMAGE 1");
-    expect(String(form.get("prompt"))).toContain("Image 2: REFERENCE IMAGE 2");
+    expect(String(form.get("prompt"))).toContain("第 1 张是REFERENCE IMAGE 1");
+    expect(String(form.get("prompt"))).toContain("第 2 张是REFERENCE IMAGE 2");
   });
 
 
@@ -408,7 +408,7 @@ describe("image-to-image provider routing", () => {
     expect(prompt).toContain(scene);
     expect(prompt).toContain("童童 (孩子): blue striped tee and tan trousers, red sneakers");
     expect(prompt).toContain("童童妈 (妈妈): lavender top and black leggings, violet jacket");
-    expect(prompt).toContain("Image 2: CHARACTER dad (童童爸)");
+    expect(prompt).toContain("第 2 张是CHARACTER dad (童童爸)");
     expect(prompt).toContain("CHARACTER mom (童童妈)");
     expect(prompt).not.toContain("奶奶");
   });

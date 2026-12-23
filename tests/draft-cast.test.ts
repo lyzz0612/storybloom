@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDatabase } from "@/lib/db/sqlite";
 import { createDraft, getDraft, updateDraft } from "@/lib/drafts/draft-store";
+import { currentRevision } from "@/lib/drafts/draft-model";
 import { recognizeDraftCharactersIfEmpty } from "@/lib/draft-cast";
 import { recognizeStoryCharacters } from "@/lib/story-character-recognition";
 
@@ -27,7 +28,7 @@ afterEach(async () => {
 describe("automatic draft character recognition", () => {
   it("recognizes once into an empty cast", async () => {
     vi.mocked(recognizeStoryCharacters).mockResolvedValue([
-      { name: "小满", role: "child", appearance: "短发" },
+      { name: "小满", role: "child", appearance: "短发", pages: [1] },
     ]);
     const draft = createDraft("alice", { title: "星星", innerTexts: ["小满在公园里跑。"] })!;
     const result = await recognizeDraftCharactersIfEmpty("alice", draft);
@@ -38,7 +39,10 @@ describe("automatic draft character recognition", () => {
       appearance: "短发",
       source: "story",
     });
-    expect(recognizeStoryCharacters).toHaveBeenCalledTimes(1);
+    expect(currentRevision(result).pages[1].characterIds).toEqual([result.characters[0].id]);
+    expect(recognizeStoryCharacters).toHaveBeenCalledWith("小满在公园里跑。", {
+      pageTexts: ["小满在公园里跑。"],
+    });
   });
 
   it("skips recognition when the draft already has characters", async () => {

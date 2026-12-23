@@ -106,7 +106,7 @@ export type UpdateDraftInput = Partial<Pick<StoryDraft, "title" | "style" | "the
   coverStyle?: BookPageStyleOverrides | null;
   backStyle?: BookPageStyleOverrides | null;
   pages?: DraftPage[];
-  pageTexts?: Pick<DraftPage, "id" | "text" | "description">[];
+  pageTexts?: Pick<DraftPage, "id" | "text" | "description" | "characterIds">[];
   snapshot?: boolean;
   restore?: number;
 };
@@ -131,6 +131,9 @@ function validatePages(pages: DraftPage[]) {
   check(Array.isArray(pages) &&
     pages.every((p, index) => p && p.page === index && validId(p.id) &&
       validText(p.text) && validText(p.description) &&
+      (p.characterIds === undefined || (Array.isArray(p.characterIds) &&
+        p.characterIds.length <= DRAFT_CHARACTER_LIMIT && p.characterIds.every(validId) &&
+        new Set(p.characterIds).size === p.characterIds.length)) &&
       ["empty", "pending", "complete", "failed"].includes(p.imageStatus) &&
       (p.imageStatus !== "complete" || p.imageUrl) &&
       (p.imageUrl === undefined || (validText(p.imageUrl, 24 * 1024 * 1024) &&
@@ -150,6 +153,7 @@ function validateCharacters(characters: DraftCharacter[]) {
       typeof c.role === "string" && Object.prototype.hasOwnProperty.call(DRAFT_CHARACTER_ROLE_LABELS, c.role) &&
       ["manual", "story", "library"].includes(c.source) &&
       (c.appearance === undefined || validText(c.appearance, 300)) &&
+      (c.recognizedName === undefined || (validText(c.recognizedName, 40) && c.recognizedName.trim())) &&
       (c.familyCharacterId === undefined || validId(c.familyCharacterId)) &&
       (c.referenceImage === undefined || isValidCharacterReference(c.referenceImage))) &&
     new Set(characters.map(c => c.id)).size === characters.length, "草稿角色无效。",
@@ -370,13 +374,21 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     let { pages } = patch;
     if (pageTexts !== undefined) {
       check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 &&
-        pageTexts.every(p => p && validId(p.id) && validText(p.text) && validText(p.description)), "页面文字无效。");
+        pageTexts.every(p => p && validId(p.id) && validText(p.text) && validText(p.description) &&
+          (p.characterIds === undefined || (Array.isArray(p.characterIds) &&
+            p.characterIds.length <= DRAFT_CHARACTER_LIMIT && p.characterIds.every(validId) &&
+            new Set(p.characterIds).size === p.characterIds.length))), "页面文字或角色选择无效。");
       const changes = new Map(pageTexts.map(p => [p.id, p]));
       pages = currentRevision(draft).pages.map(page => {
         const change = changes.get(page.id);
         if (!change) return page;
         changes.delete(page.id);
-        return { ...page, text: change.text, description: change.description };
+        return {
+          ...page,
+          text: change.text,
+          description: change.description,
+          ...(change.characterIds === undefined ? {} : { characterIds: change.characterIds }),
+        };
       });
       check(!changes.size, "页面已变更，请刷新后再修改。");
     }
@@ -595,6 +607,7 @@ export async function createDraftFromBook(userId: string, bookId: string) {
   }));
   validateCharacters(draft.characters);
   for (const page of currentRevision(draft).pages) {
+    page.characterIds = draft.characters.map(character => character.id);
     const source = pages[page.page];
     page.text = source.text;
     if (source.imagePath === undefined) continue;

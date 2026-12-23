@@ -1,4 +1,4 @@
-import { applyDraftPages, currentRevision, type DraftPage, type StoryDraft } from "@/lib/drafts/draft-model";
+import { applyDraftPages, currentRevision, pageCharacters, type DraftPage, type StoryDraft } from "@/lib/drafts/draft-model";
 
 export const imageLimit = 2;
 export const pageName = (page: DraftPage) => page.kind === "cover" ? "封面" : page.kind === "back" ? "封底" : `第 ${page.page} 页`;
@@ -21,8 +21,9 @@ export function textChanges(before: StoryDraft, after: StoryDraft) {
     const old = previous[i];
     return p.id !== old.id || p.imageUrl !== old.imageUrl || p.imageStatus !== old.imageStatus;
   })) return null;
-  return pages.filter((p, i) => p.text !== previous[i].text || p.description !== previous[i].description)
-    .map(({ id, text, description }) => ({ id, text, description }));
+  return pages.filter((p, i) => p.text !== previous[i].text || p.description !== previous[i].description ||
+    JSON.stringify(p.characterIds ?? null) !== JSON.stringify(previous[i].characterIds ?? null))
+    .map(({ id, text, description, characterIds }) => ({ id, text, description, characterIds }));
 }
 
 export function illustrationInput(draft: StoryDraft, page: DraftPage) {
@@ -30,7 +31,7 @@ export function illustrationInput(draft: StoryDraft, page: DraftPage) {
     draftId: draft.id, pageKind: page.kind, page: page.page,
     innerPageCount: currentRevision(draft).pageCount, title: draft.title,
     text: page.text, description: page.description,
-    style: draft.style, characters: draft.characters,
+    style: draft.style, characters: pageCharacters(draft, page),
   };
 }
 

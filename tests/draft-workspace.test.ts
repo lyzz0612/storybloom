@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyDraftPages, createDraftRecord, currentRevision } from "@/lib/drafts/draft-model";
-import { SaveQueue, unfinishedPages, updatePage } from "@/features/draft/workspace/editing";
+import {
+  applyDraftPages,
+  createDraftRecord,
+  currentRevision,
+  pageCharacters,
+  withRecognizedCharacters,
+} from "@/lib/drafts/draft-model";
+import { illustrationInput, SaveQueue, textChanges, unfinishedPages, updatePage } from "@/features/draft/workspace/editing";
 import {
   NEW_BOOK_TARGET,
   defaultPublishTarget,
@@ -25,6 +31,56 @@ describe("draft workspace", () => {
     expect(pages[1]).toEqual({ ...second, page: 1 });
     expect(unfinishedPages(pages)).toEqual(["封面", "第 1 页", "封底"]);
     expect(updatePage(complete, "deleted", { imageStatus: "failed" })).toBe(complete);
+  });
+
+  it("persists page cast changes and sends only selected characters to illustration", () => {
+    const draft = createDraftRecord({ innerTexts: ["小满和妈妈出门。"] });
+    draft.characters = [
+      { id: "char_child", name: "小满", role: "child", source: "story" },
+      { id: "char_mom", name: "妈妈", role: "parent", source: "story" },
+    ];
+    const target = currentRevision(draft).pages[1];
+    const changed = updatePage(draft, target.id, { characterIds: ["char_mom"] });
+
+    expect(textChanges(draft, changed)).toEqual([{
+      id: target.id,
+      text: target.text,
+      description: target.description,
+      characterIds: ["char_mom"],
+    }]);
+    expect(pageCharacters(changed, currentRevision(changed).pages[1]).map(character => character.name)).toEqual(["妈妈"]);
+    expect(illustrationInput(changed, currentRevision(changed).pages[1]).characters.map(character => character.name)).toEqual(["妈妈"]);
+
+    const legacyPage = { ...target, characterIds: undefined };
+    expect(illustrationInput(draft, legacyPage).characters).toHaveLength(2);
+  });
+
+  it("applies recognized page appearances without losing renames or manual selections", () => {
+    const draft = createDraftRecord({ innerTexts: ["妈妈看着窗外。", "小满跑进来。"] });
+    draft.characters = [
+      {
+        id: "char_child",
+        name: "满满",
+        recognizedName: "小满",
+        role: "child",
+        source: "story",
+        referenceImage: { bucket: "character-references", path: "alice/draft/child.webp", source: "uploaded" },
+      },
+      { id: "char_robot", name: "机器人", role: "other", source: "manual" },
+    ];
+    const pages = currentRevision(draft).pages.map(page => ({ ...page, characterIds: ["char_child", "char_robot"] }));
+    const selected = applyDraftPages(draft, pages);
+    const next = withRecognizedCharacters(selected, [
+      { name: "小满", role: "child", appearance: "短发", pages: [2] },
+    ]);
+    const nextPages = currentRevision(next).pages;
+
+    expect(next.characters.map(character => character.name)).toEqual(["满满", "机器人"]);
+    expect(next.characters[0].referenceImage).toEqual(draft.characters[0].referenceImage);
+    expect(nextPages[0].characterIds).toEqual(["char_child", "char_robot"]);
+    expect(nextPages[1].characterIds).toEqual(["char_robot"]);
+    expect(nextPages[2].characterIds).toEqual(["char_robot", "char_child"]);
+    expect(nextPages[3].characterIds).toEqual(["char_child", "char_robot"]);
   });
 
   it("offers only replaceable books and preselects the draft's own book", () => {

@@ -14,7 +14,10 @@ export const maxDuration = 120;
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const storyInput = z.object({ storyText: z.string().trim().min(1).max(STORY_TEXT_MAX_LENGTH) });
+const storyInput = z.object({
+  storyText: z.string().trim().min(1).max(STORY_TEXT_MAX_LENGTH),
+  pageTexts: z.array(z.string().max(4000)).max(100).optional(),
+});
 
 async function recognizeStory(request: Request) {
   const input = storyInput.safeParse(await request.json().catch(() => null));
@@ -23,7 +26,10 @@ async function recognizeStory(request: Request) {
   if (!await allowIpRequest(request, { limit: 30, window: "1 h", windowMs: 3600000, prefix: "story-character-recognition" })) {
     return NextResponse.json({ error: "角色识别过于频繁，请稍后再试。" }, { status: 429 });
   }
-  const characters = await recognizeStoryCharacters(input.data.storyText, { signal: request.signal });
+  const characters = await recognizeStoryCharacters(input.data.storyText, {
+    signal: request.signal,
+    pageTexts: input.data.pageTexts,
+  });
   return NextResponse.json({ characters }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
