@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/session";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 import {
   DraftIllustrationServiceError,
   enqueueDraftIllustration,
@@ -23,25 +22,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await enqueueDraftIllustration(
-      user,
-      await request.json().catch(() => null),
-      {
-        // Keep IP throttling at the REST boundary. The shared service invokes
-        // this only for new work, after active-task de-duplication.
-        beforeReserve: async input => {
-          if (!(await allowIpRequest(request, {
-            limit: 40,
-            window: "1 h",
-            windowMs: 60 * 60 * 1000,
-            prefix: "draft-illustration",
-            identifier: input.draftId,
-          }))) {
-            throw new DraftIllustrationServiceError(429, "生成太频繁了，请稍后再试。");
-          }
-        },
-      },
-    );
+    const result = await enqueueDraftIllustration(user, await request.json().catch(() => null));
     return NextResponse.json(result, { status: 202, headers: NO_STORE });
   } catch (error) {
     if (error instanceof DraftIllustrationServiceError) {

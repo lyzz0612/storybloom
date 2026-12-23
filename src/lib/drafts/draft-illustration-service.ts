@@ -182,7 +182,6 @@ async function runIllustrationTask(task: AiTaskRecord) {
 export async function enqueueDraftIllustration(
   user: { id: string; dailyLimit: number | null },
   rawInput: unknown,
-  options: { beforeReserve?: (input: DraftIllustrationInput) => Promise<void> } = {},
 ) {
   const parsed = draftIllustrationSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -207,8 +206,6 @@ export async function enqueueDraftIllustration(
     pageId: page.id,
   });
   if (running) return { taskId: running.id, status: "pending" as const };
-
-  await options.beforeReserve?.(input);
 
   const quota = reserveGeneration(user);
   if (!quota.success) {

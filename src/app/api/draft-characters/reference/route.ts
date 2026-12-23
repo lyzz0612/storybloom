@@ -8,7 +8,6 @@ import { buildCharacterReferencePrompt } from "@/lib/character-reference-prompt"
 import { getDraft } from "@/lib/drafts/draft-store";
 import { generateIllustration } from "@/lib/image-generator";
 import { writeMediaObject } from "@/lib/media/media-store";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -50,17 +49,6 @@ export async function POST(request: Request) {
     if (!parsed.success) return errorResponse("参考形象请求无效。", 400);
     const input = parsed.data;
     if (!getDraft(user.id, input.draftId)) return errorResponse("没有找到这份草稿。", 404);
-    if (
-      !(await allowIpRequest(request, {
-        limit: 30,
-        window: "1 h",
-        windowMs: 60 * 60 * 1000,
-        prefix: "character-reference",
-      }))
-    ) {
-      return errorResponse("生成太频繁了，请稍后再试。", 429);
-    }
-
     const prompt = buildCharacterReferencePrompt({
       name: input.name,
       role: input.role,
