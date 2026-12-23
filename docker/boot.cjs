@@ -9,10 +9,8 @@
  * instrumentation is also compiled for the edge runtime, which cannot import
  * `node:fs`.
  *
- * The server itself is started with `next start` instead of Next's standalone
- * output: with pnpm's symlinked node_modules, standalone copies links into
- * `.next/standalone/node_modules` that point at the pnpm store, which is not
- * part of the image.
+ * Next's standalone server runs as a child process so this entry point keeps
+ * ownership of the instance lock, fontconfig setup, and signal forwarding.
  */
 const fs = require("node:fs");
 const path = require("node:path");
@@ -41,7 +39,7 @@ const FONTCONFIG_PATH = path.join(FONTS_ROOT, "fonts.conf");
 
 /**
  * fontconfig reads FONTCONFIG_FILE once per process. Writing the file and
- * setting the variable here (before `next start`) is what makes both the
+ * setting the variable here (before the standalone server starts) makes both the
  * shipped fonts and the admin uploads resolvable for PDF/cover rendering.
  */
 function prepareFontconfig() {
@@ -132,10 +130,14 @@ try {
   console.error("[fonts] fontconfig setup failed", error);
 }
 
-const nextBin = require.resolve("next/dist/bin/next");
-const child = spawn(process.execPath, [nextBin, "start", "-p", String(PORT), "-H", "0.0.0.0"], {
+const standaloneServer = path.join(process.cwd(), "server.js");
+const child = spawn(process.execPath, [standaloneServer], {
   stdio: "inherit",
-  env: process.env,
+  env: {
+    ...process.env,
+    HOSTNAME: "0.0.0.0",
+    PORT: String(PORT),
+  },
 });
 
 function shutdown(signal) {
