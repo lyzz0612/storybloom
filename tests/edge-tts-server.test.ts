@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import {
   createEdgeTtsSsml,
-  generateSecMsGec,
   normalizeEdgeTtsText,
   parseEdgeTtsBinaryFrame,
   synthesizeEdgeTtsAudio,
 } from "@/lib/edge-tts-server";
+import { generateSecMsGec } from "@/lib/edge-tts-token";
 
 afterEach(() => {
   delete process.env.EDGE_TTS_WEBSOCKET_URL;
@@ -25,9 +25,9 @@ function createAudioFrame(audio: Buffer) {
 }
 
 describe("Edge TTS protocol helpers", () => {
-  it("matches the current Edge DRM token algorithm", () => {
+  it("matches the current Edge v2 DRM token algorithm", () => {
     expect(generateSecMsGec(1_720_000_000)).toBe(
-      "9E0411A29988AC95A0424E92611537B75A204A79E1E702A15969997497CCB404",
+      "576EF243D9E6C36D-B73D5ADB984074BAE7860791FCA9CE1D28D1F6678CE5644A7981ACCA7E3C0EF2",
     );
   });
 
@@ -65,7 +65,10 @@ describe("Edge TTS connection retries", () => {
       const currentConnection = connectionCount;
       const url = new URL(request.url || "/", "ws://127.0.0.1");
       expect(url.searchParams.get("TrustedClientToken")).toBeTruthy();
-      expect(url.searchParams.get("Sec-MS-GEC")).toMatch(/^[A-F0-9]{64}$/);
+      expect(url.searchParams.get("Sec-MS-GEC")).toMatch(
+        /^[A-F0-9]{16}-[A-F0-9]{64}$/,
+      );
+      expect(url.searchParams.get("Sec-MS-GEC-Version")).toMatch(/^2-/);
       expect(request.headers.cookie).toMatch(/^muid=[A-F0-9]{32};$/);
 
       let messageCount = 0;

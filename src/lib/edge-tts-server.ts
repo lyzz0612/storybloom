@@ -1,13 +1,15 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import WebSocket, { type RawData } from "ws";
+import {
+  generateSecMsGec,
+  TRUSTED_CLIENT_TOKEN,
+} from "@/lib/edge-tts-token";
 
 const BASE_WEBSOCKET_URL =
   "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
-const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM_FULL_VERSION = "143.0.3650.75";
 const CHROMIUM_MAJOR_VERSION = CHROMIUM_FULL_VERSION.split(".")[0];
-const SEC_MS_GEC_VERSION = `1-${CHROMIUM_FULL_VERSION}`;
-const WINDOWS_EPOCH_SECONDS = 11_644_473_600;
+const SEC_MS_GEC_VERSION = `2-${CHROMIUM_FULL_VERSION}`;
 const DEFAULT_TIMEOUT_MS = 25_000;
 const DEFAULT_MAX_ATTEMPTS = 2;
 const MAX_SSML_TEXT_BYTES = 4_096;
@@ -64,17 +66,6 @@ function generateMuid() {
   return randomBytes(16).toString("hex").toUpperCase();
 }
 
-export function generateSecMsGec(unixTimestamp = Date.now() / 1_000) {
-  let ticks = unixTimestamp + clockSkewSeconds + WINDOWS_EPOCH_SECONDS;
-  ticks -= ticks % 300;
-  ticks *= 10_000_000;
-
-  return createHash("sha256")
-    .update(`${ticks.toFixed(0)}${TRUSTED_CLIENT_TOKEN}`, "ascii")
-    .digest("hex")
-    .toUpperCase();
-}
-
 function websocketBaseUrl() {
   const configured = process.env.EDGE_TTS_WEBSOCKET_URL?.trim();
   if (!configured) return BASE_WEBSOCKET_URL;
@@ -93,7 +84,10 @@ function createWebSocketUrl() {
     url.searchParams.set("TrustedClientToken", TRUSTED_CLIENT_TOKEN);
   }
   url.searchParams.set("ConnectionId", connectionId());
-  url.searchParams.set("Sec-MS-GEC", generateSecMsGec());
+  url.searchParams.set(
+    "Sec-MS-GEC",
+    generateSecMsGec(Date.now() / 1_000 + clockSkewSeconds),
+  );
   url.searchParams.set("Sec-MS-GEC-Version", SEC_MS_GEC_VERSION);
   return url.toString();
 }
