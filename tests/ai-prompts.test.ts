@@ -8,7 +8,6 @@ import {
   listAdminPrompts,
   renderPromptTemplate,
   resolvePrompt,
-  resolvePromptTimeoutMs,
   savePromptOverride,
 } from "@/lib/ai/prompts";
 
@@ -116,38 +115,11 @@ describe("ai prompts", () => {
     expect(() => savePromptOverride({ id: "story_text", system: "   " })).toThrow();
   });
 
-  it("stores a per-category timeout in seconds and clears it back to the default", () => {
-    const fallback = listAdminPrompts().find((item) => item.id === "page_description")!;
-    expect(fallback.timeoutDefaultSeconds).toBe(90);
-    expect(fallback.timeoutSeconds).toBeUndefined();
-    expect(resolvePromptTimeoutMs("page_description")).toBe(90_000);
-
-    savePromptOverride({ id: "page_description", timeoutSeconds: "30" });
-    expect(resolvePromptTimeoutMs("page_description")).toBe(30_000);
-    expect(listAdminPrompts().find((item) => item.id === "page_description")).toMatchObject({
-      timeoutSeconds: 30,
-      timeoutDefaultSeconds: 90,
-    });
-
-    savePromptOverride({ id: "page_description", timeoutSeconds: null });
-    expect(resolvePromptTimeoutMs("page_description")).toBe(90_000);
-  });
-
-  it("validates timeout values and skips image categories", () => {
-    expect(() => savePromptOverride({ id: "page_description", timeoutSeconds: "1" })).toThrow();
-    expect(() => savePromptOverride({ id: "page_description", timeoutSeconds: "601" })).toThrow();
-    expect(() => savePromptOverride({ id: "page_description", timeoutSeconds: "abc" })).toThrow();
-    expect(() => savePromptOverride({ id: "draft_illustration", timeoutSeconds: "30" })).toThrow();
-    expect(listAdminPrompts().find((item) => item.id === "draft_illustration")!.timeoutDefaultSeconds)
-      .toBeUndefined();
-  });
-
-  it("keeps the prompt text when only the timeout changes", () => {
+  it("keeps a saved prompt after clearing other settings", () => {
     savePromptOverride({ id: "page_description", system: "自定义画面描述" });
-    savePromptOverride({ id: "page_description", timeoutSeconds: "45" });
     const item = listAdminPrompts().find((entry) => entry.id === "page_description")!;
 
     expect(item.system).toBe("自定义画面描述");
-    expect(item.timeoutSeconds).toBe(45);
+    expect(item.overridden).toBe(true);
   });
 });

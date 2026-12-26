@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
-import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
+import { resolvePromptSystem } from "@/lib/ai/prompts";
 import { JsonChatError, requestJson, type JsonConnection } from "@/lib/ai/json-chat";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 
@@ -26,7 +26,7 @@ export function generateBoard(connection: JsonConnection, source: BoardSource, s
   }).strict();
   const strings = { type: "array", minItems: pageCount, maxItems: pageCount, items: { type: "string" } };
   return requestJson({
-    connection, signal, name: promptId, timeoutMs: resolvePromptTimeoutMs(promptId),
+    connection, signal, name: promptId,
     schema: {
       type: "object", additionalProperties: false,
       required: ["pages", "descriptions", "coverDescription", "backDescription"],

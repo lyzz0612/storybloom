@@ -14,7 +14,6 @@ type RequestOptions = {
   name: string;
   schema: Record<string, unknown>;
   messages: { role: "system" | "user"; content: string | Record<string, unknown>[] }[];
-  timeoutMs?: number;
   maxTokens?: number;
   signal?: AbortSignal;
 };
@@ -43,10 +42,9 @@ function endpoint({ baseUrl, apiKey, model }: JsonConnection) {
 }
 
 async function complete(options: RequestOptions, mode: Mode, capture?: (output: string) => void) {
-  const { connection, name, schema, messages, signal, timeoutMs = 90000 } = options;
+  const { connection, name, schema, messages, signal } = options;
   const maxTokens = connection.maxTokens ?? options.maxTokens;
   const url = endpoint(connection);
-  const timeout = AbortSignal.timeout(timeoutMs);
   const response_format = mode === "json_schema"
     ? { type: mode, json_schema: { name, strict: true, schema } }
     : mode === "json_object" ? { type: mode } : undefined;
@@ -54,7 +52,7 @@ async function complete(options: RequestOptions, mode: Mode, capture?: (output: 
     const response = await fetch(url, {
       method: "POST", redirect: "error", cache: "no-store",
       headers: { Authorization: `Bearer ${connection.apiKey}`, "Content-Type": "application/json" },
-      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      signal,
       body: JSON.stringify({ model: connection.model, messages, response_format, max_tokens: maxTokens, stream: false }),
     });
     const body = await response.json().catch(() => null);
@@ -81,7 +79,7 @@ async function complete(options: RequestOptions, mode: Mode, capture?: (output: 
   } catch (error) {
     if (error instanceof JsonChatError) throw error;
     if (signal?.aborted) throw error;
-    throw timeout.aborted ? new JsonChatError("文本接口请求超时。", 504) : new JsonChatError("无法连接文本接口，请检查地址和网络。");
+    throw new JsonChatError("无法连接文本接口，请检查地址和网络。");
   }
 }
 
@@ -131,7 +129,7 @@ export async function probeJsonCapabilities(connection: JsonConnection): Promise
       : mode === "json_object" ? 'Show the JSON object {"ok":true} inside a markdown code fence.'
       : 'Return only the JSON object {"ok":true}.';
     try {
-      const text = await complete({ connection, name: "output_probe", schema, messages: [{ role: "user", content: prompt }], timeoutMs: 30000 }, mode);
+      const text = await complete({ connection, name: "output_probe", schema, messages: [{ role: "user", content: prompt }] }, mode);
       const result = mode === "plain" ? parseModelJson(text) : JSON.parse(text);
       return mode === "json_schema" ? result?.code === code && Object.keys(result).length === 1 : result?.ok === true;
     } catch (error) {

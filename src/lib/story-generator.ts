@@ -11,7 +11,7 @@ import {
 import {
   logGenerationEvent,
 } from "@/lib/generation-observability";
-import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
+import { resolvePromptSystem } from "@/lib/ai/prompts";
 import {
   GenerationProviderError,
   classifyGenerationError,
@@ -241,15 +241,10 @@ function getOutputTokenLimit() {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-function getStoryTextTimeoutMs(
-  provider: "cpa" | "agnes" | "bailian",
-  promptId: "story_text" | "story_prose" = "story_text",
-) {
-  const providerFallback =
-    provider === "cpa"
-      ? getPositiveIntegerEnv("CPA_TEXT_TIMEOUT_MS", DEFAULT_STORY_TEXT_TIMEOUT_MS)
-      : DEFAULT_STORY_TEXT_TIMEOUT_MS;
-  return resolvePromptTimeoutMs(promptId, providerFallback) ?? providerFallback;
+function getStoryTextTimeoutMs(provider: "cpa" | "agnes" | "bailian") {
+  return provider === "cpa"
+    ? getPositiveIntegerEnv("CPA_TEXT_TIMEOUT_MS", DEFAULT_STORY_TEXT_TIMEOUT_MS)
+    : DEFAULT_STORY_TEXT_TIMEOUT_MS;
 }
 
 function getThemeLabel(input: StoryInput) {
@@ -1437,7 +1432,6 @@ const storySchema = {
 async function requestConfiguredStory(connection: JsonConnection, system: string, user: string, repair?: StoryTextRepairContext) {
   const story = await requestJson({
     connection, name: "story_text", schema: storySchema,
-    timeoutMs: getStoryTextTimeoutMs("cpa", "story_text"),
     maxTokens: getOutputTokenLimit(),
     messages: [
       { role: "system", content: `${system}\nUse empty strings for unchanged wardrobe fields required by the schema. Use an empty wardrobe array when no cast is supplied. Keep illustration prompts concise, one short scene per page. Output compact JSON only.` },
@@ -1452,7 +1446,7 @@ async function requestConfiguredStory(connection: JsonConnection, system: string
 // shot design to the separate storyboard request instead of generating it twice.
 async function requestChineseProse(connection: JsonConnection, input: StoryInput, repair?: StoryTextRepairContext) {
   const result = await requestJson({
-    connection, name: "story_prose", timeoutMs: getStoryTextTimeoutMs("cpa", "story_prose"),
+    connection, name: "story_prose",
     schema: { type: "object", additionalProperties: false, required: ["coverTitle", "paragraphs"],
       properties: { coverTitle: stringField, paragraphs: { type: "array", minItems: 8, maxItems: 8, items: stringField } } },
     messages: [
@@ -1625,7 +1619,7 @@ export async function requestCpaStory(
       process.env.STORY_TEXT_MODEL?.trim() || DEFAULT_CPA_STORY_MODEL,
     system,
     user,
-    timeoutMs: getStoryTextTimeoutMs("cpa", "story_text"),
+    timeoutMs: getStoryTextTimeoutMs("cpa"),
     maxTokens: getOutputTokenLimit(),
     maxAttempts: getPositiveIntegerEnv(
       "STORY_TEXT_MAX_ATTEMPTS",
@@ -1656,7 +1650,7 @@ async function requestAgnesStory(
       process.env.STORY_TEXT_MODEL?.trim() || DEFAULT_AGNES_STORY_MODEL,
     system,
     user,
-    timeoutMs: getStoryTextTimeoutMs("agnes", "story_text"),
+    timeoutMs: getStoryTextTimeoutMs("agnes"),
     maxTokens: getOutputTokenLimit(),
     maxAttempts: getPositiveIntegerEnv(
       "STORY_TEXT_MAX_ATTEMPTS",
@@ -1689,7 +1683,7 @@ async function requestBailianStory(
     model,
     system,
     user,
-    timeoutMs: getStoryTextTimeoutMs("bailian", "story_text"),
+    timeoutMs: getStoryTextTimeoutMs("bailian"),
     maxTokens: getOutputTokenLimit(),
     maxAttempts: getPositiveIntegerEnv(
       "STORY_TEXT_MAX_ATTEMPTS",
