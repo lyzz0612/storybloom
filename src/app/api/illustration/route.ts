@@ -18,7 +18,6 @@ import {
   getFreeRegenerationFallbackProviders,
 } from "@/lib/illustration-regeneration-policy";
 import { hasFamilyCharacterReference } from "@/lib/family-story-characters";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 import { getCachedStory, mutateCachedStory } from "@/lib/storage";
 import {
   executeIllustrationGeneration,
@@ -42,19 +41,6 @@ import type { GeneratedStory, StoryPage } from "@/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
-
-const DEFAULT_ILLUSTRATION_RATE_LIMIT_PER_STORY = 64;
-
-
-function getIllustrationRateLimitPerStory() {
-  const configured = Number.parseInt(
-    process.env.ILLUSTRATION_RATE_LIMIT_PER_STORY || "",
-    10,
-  );
-  return Number.isFinite(configured) && configured >= 8
-    ? configured
-    : DEFAULT_ILLUSTRATION_RATE_LIMIT_PER_STORY;
-}
 
 const illustrationSchema = z.object({
   storyId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
@@ -489,31 +475,6 @@ export async function POST(req: NextRequest) {
           reused: true,
         },
         { status: 202 },
-      ),
-      authorizationPrincipal,
-    );
-  }
-
-  const rateLimit = getIllustrationRateLimitPerStory();
-  if (
-    !(await allowIpRequest(req, {
-      limit: rateLimit,
-      window: "1 h",
-      windowMs: 60 * 60 * 1000,
-      prefix: "illustration",
-      identifier: parsed.data.storyId,
-    }))
-  ) {
-    return responseWithAssetSession(
-      NextResponse.json(
-        { error: "这本绘本的插图重试次数较多，请稍后再试。" },
-        {
-          status: 429,
-          headers: {
-            "Retry-After": "3600",
-            "X-RateLimit-Limit": String(rateLimit),
-          },
-        },
       ),
       authorizationPrincipal,
     );

@@ -210,7 +210,7 @@ curl -fsS localhost:3000/api/health
 
 示例绘本使用静态中文 MP3，不请求 TTS。已发布绘本在用户开启朗读后按页请求 `/api/audio`，翻页后切换朗读内容，关闭朗读仍可手动翻页。
 
-带旁白视频需要可解码的真实音频文件，因此仍会逐页调用 `/api/audio`；选择“无旁白”不会调用 TTS。接口要求登录，只允许已配置的模型与音色，并按客户端 IP 限制请求频率。
+带旁白视频需要可解码的真实音频文件，因此仍会逐页调用 `/api/audio`；选择“无旁白”不会调用 TTS。接口要求登录，只允许已配置的模型与音色。
 
 配置 `BAILIAN_TOKEN_KEY` 时，视频旁白首先使用 Token Plan 的 `qwen-audio-3.0-tts-plus`：中文默认音色 `longanlingxin`，英文默认音色 `longanlufeng`，输出为 24 kHz MP3。未配置、空字符串或设置 `TOKEN_PLAN_TTS_ENABLED=0` 时会完全跳过；普通 Token Plan 请求失败时直接回退 Edge。可通过 `TOKEN_PLAN_TTS_VOICE_ZH`、`TOKEN_PLAN_TTS_VOICE_EN` 和 `TOKEN_PLAN_TTS_TIMEOUT_MS` 调整行为。服务端只接受可信的北京 OSS 音频地址，下载并验证 MP3 后再写入私有缓存，不会向前端暴露临时签名 URL。
 
@@ -239,7 +239,6 @@ npm run audio:generate-featured -- --force
 ```bash
 NEXT_PUBLIC_FAMILY_VOICE_CLONING_ENABLED=1
 MIMO_API_KEY=...        # 也可在 /admin 的「模型配置」里填写
-FAMILY_VOICE_ENROLLMENT_RATE_LIMIT_PER_HOUR=12
 ```
 
 ## 核心生成流程

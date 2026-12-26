@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { rejectAnonymous } from "@/lib/auth/require-user-response";
 import { z } from "zod";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 import { cacheCharacterReference } from "@/lib/storage";
 import { getTextConnection } from "@/lib/admin/ai-settings";
 import { JsonChatError, requestJson } from "@/lib/ai/json-chat";
@@ -23,9 +22,6 @@ async function recognizeStory(request: Request) {
   const input = storyInput.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: `故事正文应为 1 至 ${STORY_TEXT_MAX_LENGTH} 字。` }, { status: 400 });
   const connection = getTextConnection();
-  if (!await allowIpRequest(request, { limit: 30, window: "1 h", windowMs: 3600000, prefix: "story-character-recognition" })) {
-    return NextResponse.json({ error: "角色识别过于频繁，请稍后再试。" }, { status: 429 });
-  }
   const characters = await recognizeStoryCharacters(input.data.storyText, {
     signal: request.signal,
     pageTexts: input.data.pageTexts,
@@ -73,20 +69,6 @@ export async function POST(request: Request) {
           ),
         },
         { status: 400 }
-      );
-    }
-
-    if (
-      !(await allowIpRequest(request, {
-        limit: 5,
-        window: "1 h",
-        windowMs: 60 * 60 * 1000,
-        prefix: "character-recognition",
-      }))
-    ) {
-      return NextResponse.json(
-        { error: getErrorMessage(locale, "请求过于频繁，请稍后再试。", "Too many requests. Try again later.") },
-        { status: 429, headers: { "Retry-After": "3600" } },
       );
     }
 

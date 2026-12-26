@@ -26,8 +26,7 @@ export function POST(request: Request, { params }: Context) {
     const story = getStoryText(userId, id);
     if (!story) return boardJson({ error: "找不到该故事。" }, 404);
     const { pageCount, instruction } = input.parse(await request.json().catch(() => null));
-    const connection = await boardConnection(request, userId);
-    if (connection instanceof Response) return connection;
+    const connection = boardConnection();
     // Every storyboard rebuild costs one daily generation.
     const quota = reserveGenerationForUser(userId);
     if (!quota.success) {

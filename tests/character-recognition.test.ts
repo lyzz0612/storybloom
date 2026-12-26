@@ -9,7 +9,6 @@ vi.mock("@/lib/admin/ai-settings", () => ({ getTextConnection: vi.fn(() => ({
 })) }));
 vi.mock("@/lib/storage", () => ({ cacheCharacterReference: vi.fn(async () => "photo-token") }));
 vi.mock("@/lib/auth/require-user-response", () => ({ rejectAnonymous: vi.fn(async () => null) }));
-vi.mock("@/lib/request-rate-limit", () => ({ allowIpRequest: vi.fn(async () => true) }));
 
 function recognize(storyText = "小舟和小狗在草地上奔跑。", pageTexts?: string[]) {
   return POST(new Request("http://localhost/api/character-recognition", {
@@ -18,7 +17,9 @@ function recognize(storyText = "小舟和小狗在草地上奔跑。", pageTexts
 }
 
 function answer(json: object) {
-  const fetch = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify(json) } }] }));
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(
+    Response.json({ choices: [{ message: { content: JSON.stringify(json) } }] }),
+  ));
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
@@ -46,6 +47,13 @@ describe("character recognition", () => {
     answer({ characters });
 
     expect(await (await recognize()).json()).toEqual({ characters });
+  });
+
+  it("allows repeated story recognition without an hourly request cap", async () => {
+    answer({ characters: [] });
+    for (let attempt = 0; attempt < 35; attempt += 1) {
+      expect((await recognize()).status).toBe(200);
+    }
   });
 
   it("never substitutes a heuristic cast on invalid output", async () => {
@@ -126,13 +134,16 @@ describe("character recognition", () => {
     expect(contents[2]).toContain("第 20 页：");
   });
 
-  it("keeps multipart photo recognition and the independent vision model", async () => {
+  it("allows repeated photo recognition and keeps the independent vision model", async () => {
     vi.stubEnv("CHARACTER_VISION_MODEL", "vision");
     const fetch = answer({ valid: true, subjectCount: 1, summaryZh: "短发", prompt: "short hair" });
-    const form = new FormData();
-    form.set("image", new File(["test"], "test.png", { type: "image/png" }));
-    const response = await POST(new Request("http://localhost/api/character-recognition", { method: "POST", body: form }));
-    expect(await response.json()).toEqual({ summary: "短发", prompt: "short hair", referenceToken: "photo-token" });
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const form = new FormData();
+      form.set("image", new File(["test"], "test.png", { type: "image/png" }));
+      const response = await POST(new Request("http://localhost/api/character-recognition", { method: "POST", body: form }));
+      expect(await response.json()).toEqual({ summary: "短发", prompt: "short hair", referenceToken: "photo-token" });
+    }
+    expect(fetch).toHaveBeenCalledTimes(6);
     const body = JSON.parse(fetch.mock.calls[0][1].body);
     expect(body.model).toBe("vision");
     expect(body.messages.at(-1).content[1].type).toBe("image_url");

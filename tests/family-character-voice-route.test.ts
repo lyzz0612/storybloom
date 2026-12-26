@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => {
   return {
     FamilyStoreError,
     requireAuthenticatedUser: vi.fn(),
-    allowIpRequest: vi.fn(),
     inspectFamilyVoiceSample: vi.fn(),
     getFamilyCharacter: vi.fn(),
     getFamilyCharacterVoiceRow: vi.fn(),
@@ -38,10 +37,6 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
     requireAuthenticatedUser: mocks.requireAuthenticatedUser,
   };
 });
-
-vi.mock("@/lib/request-rate-limit", () => ({
-  allowIpRequest: mocks.allowIpRequest,
-}));
 
 vi.mock("@/lib/family-voice-media-server", async (importOriginal) => {
   const actual = await importOriginal<
@@ -130,7 +125,6 @@ describe("family character voice route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireAuthenticatedUser.mockResolvedValue({ id: USER_ID });
-    mocks.allowIpRequest.mockResolvedValue(true);
     mocks.inspectFamilyVoiceSample.mockResolvedValue({
       durationSeconds: 19.75,
       container: "WAVE",
@@ -171,19 +165,6 @@ describe("family character voice route", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(mocks.getFamilyCharacter).not.toHaveBeenCalled();
-    expect(mocks.readMediaObject).not.toHaveBeenCalled();
-  });
-
-  it("rate limits repeated enrollment attempts and signals orphan cleanup", async () => {
-    mocks.allowIpRequest.mockResolvedValue(false);
-
-    const response = await callRoute();
-    const body = await response.json();
-
-    expect(response.status).toBe(429);
-    expect(body.error).toContain("过于频繁");
-    expect(body.cleanupSample).toBe(true);
     expect(mocks.getFamilyCharacter).not.toHaveBeenCalled();
     expect(mocks.readMediaObject).not.toHaveBeenCalled();
   });

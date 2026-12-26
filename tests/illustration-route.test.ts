@@ -4,7 +4,6 @@ import type { GeneratedStory, StoryPage } from "@/types";
 
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
-  allowIpRequest: vi.fn(),
   cacheStory: vi.fn(),
   getCachedStory: vi.fn(),
   mutateCachedStory: vi.fn(),
@@ -32,10 +31,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: mocks.after,
-}));
-
-vi.mock("@/lib/request-rate-limit", () => ({
-  allowIpRequest: mocks.allowIpRequest,
 }));
 
 vi.mock("@/lib/storage", () => ({
@@ -204,8 +199,6 @@ function installAtomicStoryStore(initialStory: GeneratedStory) {
 describe("illustration route request control", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("ILLUSTRATION_RATE_LIMIT_PER_STORY", "");
-    mocks.allowIpRequest.mockResolvedValue(true);
     mocks.reserveGeneration.mockReturnValue({
       success: true,
       limit: 3,
@@ -321,7 +314,6 @@ describe("illustration route request control", () => {
 
     expect(response.status).toBe(202);
     expect(body).toMatchObject({ status: "accepted", reused: true });
-    expect(mocks.allowIpRequest).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
   });
 
@@ -376,7 +368,6 @@ describe("illustration route request control", () => {
 
     expect(response.status).toBe(202);
     expect(body).toMatchObject({ status: "accepted", reused: true });
-    expect(mocks.allowIpRequest).not.toHaveBeenCalled();
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
@@ -391,7 +382,6 @@ describe("illustration route request control", () => {
 
     expect(response.status).toBe(503);
     expect(mocks.getCachedStory).not.toHaveBeenCalled();
-    expect(mocks.allowIpRequest).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
   });
 
@@ -550,7 +540,6 @@ describe("illustration route request control", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({ page, allComplete: false });
-    expect(mocks.allowIpRequest).not.toHaveBeenCalled();
     expect(mocks.cacheStory).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
   });
@@ -658,12 +647,11 @@ describe("illustration route request control", () => {
 
     expect(response.status).toBe(409);
     expect(body.error).toContain("确认故事大纲");
-    expect(mocks.allowIpRequest).not.toHaveBeenCalled();
     expect(mocks.cacheStory).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
   });
 
-  it("uses a larger quota scoped to the current story for new jobs", async () => {
+  it("starts new illustration jobs without a per-story request cap", async () => {
     mocks.getCachedStory.mockResolvedValue(createStory(createPage()));
 
     const response = await POST(createRequest());
@@ -675,14 +663,6 @@ describe("illustration route request control", () => {
       imageRetryCount: 0,
     });
     expect(body.page.imageQuality).toBeUndefined();
-    expect(mocks.allowIpRequest).toHaveBeenCalledWith(
-      expect.any(NextRequest),
-      expect.objectContaining({
-        limit: 64,
-        prefix: "illustration",
-        identifier: "story-12345678",
-      }),
-    );
     expect(mocks.after).toHaveBeenCalledTimes(1);
   });
 

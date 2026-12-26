@@ -5,7 +5,6 @@ import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
 import { draftBody, draftRequest } from "@/lib/drafts/draft-route";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { getDraft } from "@/lib/drafts/draft-store";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 import {
   QUOTA_EXHAUSTED_MESSAGE,
   reserveGenerationForUser,
@@ -22,9 +21,6 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     const { pages } = currentRevision(draft);
     if (!Number.isInteger(page) || !pages[page]) throw new SyntaxError();
     const connection = getTextConnection();
-    if (!await allowIpRequest(request, { limit: 40, window: "1 h", windowMs: 3600000, prefix: "page-description", identifier: userId })) {
-      throw new JsonChatError("生成画面描述过于频繁，请稍后再试。", 429);
-    }
     // Every description request costs one daily generation.
     const quota = reserveGenerationForUser(userId);
     if (!quota.success) {

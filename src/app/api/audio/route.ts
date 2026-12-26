@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rejectAnonymous } from "@/lib/auth/require-user-response";
 import { z } from "zod";
-import { checkAudioRateLimit } from "@/lib/audio-rate-limit";
 import {
   FamilyCharacterVoiceError,
   getFamilyCharacterVoiceForNarration,
@@ -123,22 +122,6 @@ function createAudioStream(
 export async function POST(req: NextRequest) {
   const anonymous = await rejectAnonymous(req);
   if (anonymous) return anonymous;
-  const clientIdentifier =
-    req.headers.get("cf-connecting-ip")?.trim() ||
-    req.headers.get("x-real-ip")?.trim() ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
-  const rateLimit = await checkAudioRateLimit(clientIdentifier);
-  if (!rateLimit.success) {
-    return NextResponse.json(
-      { error: "音频请求过于频繁，请稍后重试。" },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
-      },
-    );
-  }
-
   const body = await req.json().catch(() => null);
   const parsed = audioSchema.safeParse(body);
   if (!parsed.success) {

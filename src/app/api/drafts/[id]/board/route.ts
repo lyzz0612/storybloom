@@ -18,8 +18,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     if (!validDraftBoardPages(pages)) {
       return boardJson({ error: "请提供封面、含正文的内页和封底。" }, 400);
     }
-    const connection = await boardConnection(request, userId);
-    if (connection instanceof Response) return connection;
+    const connection = boardConnection();
     try {
       // REST keeps its preview semantics; only the MCP command merges the result.
       const board = await generateDraftBoard({

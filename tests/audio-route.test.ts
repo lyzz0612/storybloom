@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  checkAudioRateLimit: vi.fn(),
   hasNarrationAudio: vi.fn(),
   prepareNarrationAudio: vi.fn(),
   reserveGeneration: vi.fn(),
@@ -16,10 +15,6 @@ vi.mock("@/lib/auth/session", () => ({
   AuthenticationError: class AuthenticationError extends Error {},
   requireAuthenticatedUser: (...args: unknown[]) =>
     mocks.requireAuthenticatedUser(...args),
-}));
-
-vi.mock("@/lib/audio-rate-limit", () => ({
-  checkAudioRateLimit: (...args: unknown[]) => mocks.checkAudioRateLimit(...args),
 }));
 
 vi.mock("@/lib/family-character-voice-server", () => ({
@@ -80,7 +75,6 @@ const successReservation = () => ({
 describe("audio route quota", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.checkAudioRateLimit.mockResolvedValue({ success: true, retryAfterSeconds: 0 });
     mocks.requireAuthenticatedUser.mockResolvedValue({
       id: "user-1",
       username: "mama",

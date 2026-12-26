@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rejectAnonymous } from "@/lib/auth/require-user-response";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -131,24 +130,6 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
         "Cache-Control": "no-store",
-      },
-    });
-  }
-
-  if (
-    !(await allowIpRequest(req, {
-      limit: 20,
-      window: "1 h",
-      windowMs: 60 * 60 * 1000,
-      prefix: "pollinations-image",
-    }))
-  ) {
-    return new NextResponse(createErrorSvg("Too many requests."), {
-      status: 429,
-      headers: {
-        "Content-Type": "image/svg+xml; charset=utf-8",
-        "Cache-Control": "no-store",
-        "Retry-After": "3600",
       },
     });
   }

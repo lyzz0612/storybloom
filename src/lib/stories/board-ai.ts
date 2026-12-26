@@ -5,7 +5,6 @@ import { getTextConnection } from "@/lib/admin/ai-settings";
 import { resolvePromptSystem, resolvePromptTimeoutMs } from "@/lib/ai/prompts";
 import { JsonChatError, requestJson, type JsonConnection } from "@/lib/ai/json-chat";
 import { getAuthenticatedUser } from "@/lib/auth/session";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 
 type BoardSource = {
   title: string;
@@ -63,8 +62,6 @@ export async function boardRequest(request: Request, action: (userId: string) =>
   }
 }
 
-export async function boardConnection(request: Request, userId: string) {
-  const connection = getTextConnection();
-  const allowed = await allowIpRequest(request, { limit: 40, window: "1 h", windowMs: 3_600_000, prefix: "ai-board", identifier: userId });
-  return allowed ? connection : boardJson({ error: "分镜生成过于频繁，请稍后重试。" }, 429);
+export function boardConnection() {
+  return getTextConnection();
 }

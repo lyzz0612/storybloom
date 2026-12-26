@@ -21,7 +21,6 @@ import {
   parseOwnedFamilyVoiceSamplePath,
 } from "@/lib/family-voice";
 import { MimoFamilyVoiceError, readMimoVoiceSample } from "@/lib/mimo-family-voice-server";
-import { allowIpRequest } from "@/lib/request-rate-limit";
 import { readMediaObject, removeMediaObjects } from "@/lib/media/media-store";
 
 export const runtime = "nodejs";
@@ -81,15 +80,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (!process.env.MIMO_API_KEY?.trim()) {
       throw new MimoFamilyVoiceError("家庭 MiMo 旁白尚未配置。", 503);
     }
-    const allowed = await allowIpRequest(request, {
-      limit: 12,
-      window: "1 h",
-      windowMs: 60 * 60 * 1_000,
-      prefix: "family-voice-enrollment",
-      identifier: user.id,
-    });
-    if (!allowed) throw new FamilyStoreError(429, "声音创建请求过于频繁，请稍后再试。");
-
     const character = getFamilyCharacter(user.id, characterId);
     if (!character) throw new FamilyStoreError(404, "没有找到这个预设形象。");
     if (character.kind !== "person") {
