@@ -92,6 +92,40 @@ describe("character recognition", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("batches long paginated stories and merges recurring characters", async () => {
+    const pageTexts = Array.from({ length: 20 }, (_, index) => `第${index + 1}页正文`);
+    const answers = [
+      { characters: [{ name: "轩轩", role: "child", appearance: "", pages: [1, 8] }] },
+      { characters: [
+        { name: "轩轩", role: "child", appearance: "短发", pages: [9] },
+        { name: "爸爸", role: "parent", appearance: "", pages: [9, 16] },
+      ] },
+      { characters: [
+        { name: "轩轩", role: "child", appearance: "短发", pages: [20] },
+        { name: "爸爸", role: "parent", appearance: "戴眼镜", pages: [17] },
+      ] },
+    ];
+    const fetch = vi.fn();
+    for (const value of answers) {
+      fetch.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify(value) } }] }));
+    }
+    vi.stubGlobal("fetch", fetch);
+
+    expect(await (await recognize("完整正文", pageTexts)).json()).toEqual({ characters: [
+      { name: "轩轩", role: "child", appearance: "短发", pages: [1, 8, 9, 20] },
+      { name: "爸爸", role: "parent", appearance: "戴眼镜", pages: [9, 16, 17] },
+    ] });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const contents = fetch.mock.calls.map(call => JSON.parse(call[1].body).messages.at(-1).content);
+    expect(contents[0]).toContain("第 1 页：");
+    expect(contents[0]).toContain("第 8 页：");
+    expect(contents[0]).not.toContain("第 9 页：");
+    expect(contents[1]).toContain("第 9 页：");
+    expect(contents[1]).toContain("第 16 页：");
+    expect(contents[2]).toContain("第 17 页：");
+    expect(contents[2]).toContain("第 20 页：");
+  });
+
   it("keeps multipart photo recognition and the independent vision model", async () => {
     vi.stubEnv("CHARACTER_VISION_MODEL", "vision");
     const fetch = answer({ valid: true, subjectCount: 1, summaryZh: "短发", prompt: "short hair" });

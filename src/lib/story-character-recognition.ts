@@ -43,13 +43,18 @@ const COMPOUND_CAST_NAMES: Record<string, string[]> = {
 };
 
 export function normalizeRecognizedCharacters(characters: RecognizedStoryCharacter[]): RecognizedStoryCharacter[] {
-  const out: RecognizedStoryCharacter[] = [];
-  const seen = new Set<string>();
+  const byName = new Map<string, RecognizedStoryCharacter>();
   const push = (character: RecognizedStoryCharacter) => {
     const name = character.name.trim();
-    if (!name || seen.has(name)) return;
-    seen.add(name);
-    out.push({ ...character, name, pages: [...new Set(character.pages)] });
+    if (!name) return;
+    const existing = byName.get(name);
+    if (!existing) {
+      byName.set(name, { ...character, name, pages: [...new Set(character.pages)] });
+      return;
+    }
+    existing.pages = [...new Set([...existing.pages, ...character.pages])].sort((a, b) => a - b);
+    if (character.appearance.length > existing.appearance.length) existing.appearance = character.appearance;
+    if (existing.role === "other" && character.role !== "other") existing.role = character.role;
   };
   for (const character of characters) {
     const parts = COMPOUND_CAST_NAMES[character.name.trim()];
@@ -59,15 +64,17 @@ export function normalizeRecognizedCharacters(characters: RecognizedStoryCharact
       push(character);
     }
   }
-  return out;
+  return [...byName.values()];
 }
+
+const PAGE_BATCH_SIZE = 8;
 
 export async function recognizeStoryCharacters(
   storyText: string,
   options: { signal?: AbortSignal; pageTexts?: string[] } = {},
 ): Promise<RecognizedStoryCharacter[]> {
   const connection = getTextConnection();
-  const result = await requestJson({
+  const recognize = (content: string) => requestJson({
     // No max_tokens unless the console sets one: the model's own ceiling applies.
     connection,
     name: "story_characters",
@@ -75,9 +82,7 @@ export async function recognizeStoryCharacters(
     signal: options.signal,
     messages: [
       { role: "system", content: resolvePromptSystem("story_characters") },
-      { role: "user", content: options.pageTexts?.length
-        ? options.pageTexts.map((text, index) => `第 ${index + 1} 页：\n${text}`).join("\n\n")
-        : storyText },
+      { role: "user", content },
     ],
     schema: {
       type: "object",
@@ -102,5 +107,22 @@ export async function recognizeStoryCharacters(
     },
     validate: value => cast.parse(value),
   });
-  return normalizeRecognizedCharacters(result.characters);
+
+  const pageTexts = options.pageTexts;
+  if (!pageTexts?.length || pageTexts.length <= PAGE_BATCH_SIZE) {
+    const result = await recognize(pageTexts?.length
+      ? pageTexts.map((text, index) => `第 ${index + 1} 页：\n${text}`).join("\n\n")
+      : storyText);
+    return normalizeRecognizedCharacters(result.characters);
+  }
+
+  const characters: RecognizedStoryCharacter[] = [];
+  for (let start = 0; start < pageTexts.length; start += PAGE_BATCH_SIZE) {
+    // Keep the original page numbers so independently recognized batches merge directly.
+    const content = pageTexts.slice(start, start + PAGE_BATCH_SIZE)
+      .map((text, index) => `第 ${start + index + 1} 页：\n${text}`).join("\n\n");
+    const result = await recognize(content);
+    characters.push(...result.characters);
+  }
+  return normalizeRecognizedCharacters(characters);
 }
