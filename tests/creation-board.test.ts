@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GET, POST } from "@/app/api/story-texts/[id]/board/route";
-import { POST as rebuild } from "@/app/api/drafts/[id]/board/route";
+import { GET as rebuildStatus, POST as rebuild } from "@/app/api/drafts/[id]/board/route";
 import { POST as confirm } from "@/app/api/drafts/route";
 import { createUser } from "@/lib/auth/users";
 import { SESSION_COOKIE, signIn } from "@/lib/auth/session";
@@ -36,6 +36,14 @@ const url = "http://localhost/api/board";
 const headers = () => ({ cookie: `${SESSION_COOKIE}=${token}` });
 const request = (body: unknown) => new Request(url, { headers: headers(), method: "POST", body: JSON.stringify(body) });
 const poll = (taskId: string) => GET(new Request(`${url}?task=${taskId}`, { headers: headers() }), context(storyId)).then(r => r.json());
+const pollDraft = (taskId: string, draftId: string) =>
+  rebuildStatus(new Request(`${url}?taskId=${taskId}`, { headers: headers() }), context(draftId)).then(r => r.json());
+/** Submits a draft rebuild, runs its background callback and reads the poll. */
+async function rebuildBoard(draftId: string, body: unknown) {
+  const { taskId } = await (await rebuild(request(body), context(draftId))).json();
+  await callbacks.at(-1)!();
+  return pollDraft(taskId, draftId);
+}
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "sb-board-"));
@@ -111,9 +119,9 @@ it("rejects missing pages, blank descriptions and provider failures without savi
   expect(await poll(taskId)).toMatchObject({ status: "failed", error: expect.any(String) });
   expect(getDatabase().prepare("SELECT value FROM kv WHERE key LIKE 'board:%'").pluck().get()).not.toContain("invalid-private-value");
   for (let i = 0; i < 2; i++) {
-    const response = await rebuild(request({ pages: rawPages }), context(draft.id));
-    expect(response.status).toBe(502);
-    expect(await response.text()).not.toContain("private-message");
+    const result = JSON.stringify(await rebuildBoard(draft.id, { pages: rawPages }));
+    expect(JSON.parse(result)).toMatchObject({ status: "failed", error: expect.any(String) });
+    expect(result).not.toContain("private-message");
   }
   expect(getDraft(userId, draft.id)).toEqual(draft);
 });
@@ -121,8 +129,8 @@ it("rejects missing pages, blank descriptions and provider failures without savi
 it("rebuilds from the submitted draft pages without sending images or mutating persisted data", async () => {
   const draft = createDraft(userId, { innerTexts: ["旧文字"] })!;
   fetchMock.mockResolvedValueOnce(modelResponse(board));
-  const result = await rebuild(request({ pages: rawPages, instruction: "调亮色调" }), context(draft.id));
-  expect(await result.json()).toEqual(board);
+  expect(await rebuildBoard(draft.id, { pages: rawPages, instruction: "调亮色调" }))
+    .toEqual({ status: "complete", ...board });
   const prompt = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).messages.at(-1).content;
   expect(prompt).toContain("调亮色调");
   expect(prompt).toContain("旧画面");

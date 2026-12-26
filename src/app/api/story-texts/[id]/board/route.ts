@@ -40,7 +40,7 @@ export function POST(request: Request, { params }: Context) {
     after(async () => {
       let result: Task["result"];
       try {
-        const board = await generateBoard(connection, { title, text, pageCount, instruction }, AbortSignal.timeout(125_000));
+        const board = await generateBoard(connection, { title, text, pageCount, instruction });
         result = { status: "complete", ...board };
       } catch (error) {
         await quota.release().catch(() => undefined);

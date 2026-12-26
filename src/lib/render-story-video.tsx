@@ -5,6 +5,7 @@ import type {
   StoryVideoRenderScene,
 } from "@/components/video/StoryVideoComposition";
 import { StoryVideoComposition } from "@/components/video/StoryVideoComposition";
+import { requestNarrationAudio } from "@/lib/audio-request";
 import {
   STORY_VIDEO_FPS,
   STORY_VIDEO_HEIGHT,
@@ -217,20 +218,15 @@ async function generatePageAudio({
     return null;
   }
 
-  const response = await fetch("/api/audio", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    },
-    body: JSON.stringify({
-      text,
-      mode: narrationMode,
-      sampleRate: 24000,
-      familyCharacterId,
-      familyVoiceRevision,
-    }),
+  const response = await requestNarrationAudio({
+    text,
+    mode: narrationMode,
+    sampleRate: 24000,
+    familyCharacterId,
+    familyVoiceRevision,
+  }, {
     signal,
+    ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
   });
   const data = (await response.json().catch(() => null)) as {
     audioUrl?: string;

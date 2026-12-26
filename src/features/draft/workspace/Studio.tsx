@@ -27,6 +27,7 @@ import {
   type GeneratedBoard,
 } from "@/lib/drafts/draft-model";
 import { pollDraftIllustrationTask } from "@/lib/draft-task-poll";
+import { pollTextTask } from "@/lib/text-task-poll";
 import { regenerate } from "../panels/board";
 import { Button, EmptyState, Field, IconButton, PageHeader, Segmented, Tabs, Toast } from "@/ui";
 import AdaptivePanel from "@/shell/AdaptivePanel";
@@ -50,6 +51,8 @@ const tabs = [
 ] as const;
 const message = (error: unknown) => error instanceof Error ? error.message : "暂时无法操作，请重试。";
 const aborted = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
+/** Background tasks are polled by id; the POST connection is not kept open. */
+const taskUrl = (path: string, taskId: string) => `/api/${path}?taskId=${encodeURIComponent(taskId)}`;
 type AssistAction = "board" | "description" | "cast";
 
 /** A picture that only exists in this tab until the next load of the draft. */
@@ -250,6 +253,9 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   async function assist(action: AssistAction, instruction = "") {
     if (busy || assistRunning.current.has(action)) return;
     assistRunning.current.add(action);
+    // The task keeps running server-side; this only decides whether the page
+    // still wants the result.
+    const alive = { isActive: () => mounted.current };
     setAi(current => ({ ...current, [action]: true }));
     setError(""); setNotice("");
     try {
@@ -258,9 +264,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       const sourcePages = currentRevision(requestDraft).pages;
       if (action === "board") {
         const pageSignature = sourcePages.map(item => item.id).join("|");
-        const result = await contentRequest<GeneratedBoard>(`drafts/${draft.id}/board`, "POST", {
+        const { taskId } = await contentRequest<{ taskId: string }>(`drafts/${draft.id}/board`, "POST", {
           pages: sourcePages.map(({ text, description, kind }) => ({ text, description, kind })), instruction,
         });
+        const result = await pollTextTask<GeneratedBoard>(taskUrl(`drafts/${draft.id}/board`, taskId), alive);
         const latestPages = currentRevision(latest.current).pages;
         if (latestPages.map(item => item.id).join("|") !== pageSignature) {
           throw new Error("生成期间页面已变化，分镜结果未应用。");
@@ -268,7 +275,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
         change(applyDraftPages(latest.current, regenerate(latestPages, result)), true);
       } else if (action === "description") {
         const target = page;
-        const result = await contentRequest<{ description: string }>(`drafts/${draft.id}/description`, "POST", { page: target.page });
+        const { taskId } = await contentRequest<{ taskId: string }>(`drafts/${draft.id}/description`, "POST", { page: target.page });
+        const result = await pollTextTask<{ description: string }>(taskUrl(`drafts/${draft.id}/description`, taskId), alive);
         if (!result.description?.trim() || result.description.length > 4000) throw new Error("AI 画面描述无效，原描述已保留。");
         if (currentRevision(latest.current).pages[target.page]?.id !== target.id) {
           throw new Error("页面顺序已变化，画面描述未应用。");
@@ -277,10 +285,11 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       } else {
         const innerPages = sourcePages.filter(p => p.kind === "inner");
         const storyText = innerPages.map(p => p.text).join("\n");
-        const result = await contentRequest<{ characters: RecognizedDraftCharacter[] }>("character-recognition", "POST", {
+        const { taskId } = await contentRequest<{ taskId: string }>("character-recognition", "POST", {
           storyText,
           pageTexts: innerPages.map(p => p.text),
         });
+        const result = await pollTextTask<{ characters: RecognizedDraftCharacter[] }>(taskUrl("character-recognition", taskId), alive);
         const current = latest.current;
         const next = withRecognizedCharacters(current, result.characters);
         const signature = (value: StoryDraft) => JSON.stringify({
@@ -295,7 +304,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
           setNotice(`已更新角色清单及各页出场角色（${next.characters.length} 位）。`);
         }
       }
-    } catch (cause) { setError(message(cause)); }
+    } catch (cause) {
+      if (!mounted.current || aborted(cause)) return;
+      setError(message(cause));
+    }
     finally {
       assistRunning.current.delete(action);
       setAi(current => ({ ...current, [action]: false }));

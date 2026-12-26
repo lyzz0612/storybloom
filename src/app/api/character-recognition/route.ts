@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { rejectAnonymous } from "@/lib/auth/require-user-response";
+import { getAuthenticatedUser } from "@/lib/auth/session";
 import { z } from "zod";
 import { cacheCharacterReference } from "@/lib/storage";
 import { getTextConnection } from "@/lib/admin/ai-settings";
@@ -7,10 +7,16 @@ import { JsonChatError, requestJson } from "@/lib/ai/json-chat";
 import { STORY_TEXT_MAX_LENGTH } from "@/lib/stories/story-text-model";
 import { recognizeStoryCharacters } from "@/lib/story-character-recognition";
 import { resolvePromptSystem } from "@/lib/ai/prompts";
+import {
+  readTextTask,
+  startTextTask,
+  TEXT_TASK_EXPIRED,
+} from "@/lib/ai-tasks/text-task";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
+const NO_STORE = { "Cache-Control": "private, no-store" };
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const storyInput = z.object({
@@ -18,15 +24,39 @@ const storyInput = z.object({
   pageTexts: z.array(z.string().max(4000)).max(100).optional(),
 });
 
-async function recognizeStory(request: Request) {
+type RecognizedCast = Awaited<ReturnType<typeof recognizeStoryCharacters>>;
+
+/**
+ * A long story is recognised batch by batch, which is exactly the work a phone
+ * drops when it locks. The POST only registers the run and returns its id.
+ */
+async function recognizeStory(request: Request, userId: string) {
   const input = storyInput.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: `故事正文应为 1 至 ${STORY_TEXT_MAX_LENGTH} 字。` }, { status: 400 });
-  const connection = getTextConnection();
-  const characters = await recognizeStoryCharacters(input.data.storyText, {
-    signal: request.signal,
-    pageTexts: input.data.pageTexts,
+  getTextConnection();
+  const { storyText, pageTexts } = input.data;
+  const taskId = startTextTask<{ characters: RecognizedCast }>("story_characters", userId, async () => {
+    try {
+      const characters = await recognizeStoryCharacters(storyText, { pageTexts });
+      return { status: "complete", characters };
+    } catch (error) {
+      return {
+        status: "failed",
+        error: error instanceof JsonChatError ? error.message : "角色识别失败，请稍后重试。",
+      };
+    }
   });
-  return NextResponse.json({ characters }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ taskId, status: "pending" }, { headers: NO_STORE });
+}
+
+/** Polls a background recognition; the page owns nothing but the task id. */
+export async function GET(request: Request) {
+  const user = await getAuthenticatedUser(request);
+  if (!user) return NextResponse.json({ error: "请先登录后再继续。" }, { status: 401, headers: NO_STORE });
+  const taskId = new URL(request.url).searchParams.get("taskId");
+  const state = readTextTask<{ characters: RecognizedCast }>("story_characters", user.id, taskId);
+  if (!state) return NextResponse.json({ error: TEXT_TASK_EXPIRED }, { status: 410, headers: NO_STORE });
+  return NextResponse.json(state, { headers: NO_STORE });
 }
 
 const recognitionSchema = z.object({
@@ -44,11 +74,13 @@ function getErrorMessage(locale: "zh" | "en", zh: string, en: string) {
 }
 
 export async function POST(request: Request) {
-  const anonymous = await rejectAnonymous(request);
-  if (anonymous) return anonymous;
+  const user = await getAuthenticatedUser(request);
+  if (!user) {
+    return NextResponse.json({ error: "请先登录后再继续。" }, { status: 401, headers: NO_STORE });
+  }
   let locale: "zh" | "en" = "zh";
   try {
-    if (request.headers.get("content-type")?.toLowerCase().includes("application/json")) return await recognizeStory(request);
+    if (request.headers.get("content-type")?.toLowerCase().includes("application/json")) return await recognizeStory(request, user.id);
     const formData = await request.formData();
     const image = formData.get("image");
     locale = formData.get("locale") === "en" ? "en" : "zh";

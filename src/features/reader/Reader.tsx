@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowCounterClockwise, CloudArrowUp, DownloadSimple, Globe, PencilSimple, SpeakerHigh, Stop } from "@phosphor-icons/react";
 import PageFrame from "@/components/book/PageFrame";
 import BookFontFace from "@/components/book/BookFontFace";
+import { requestNarrationAudio } from "@/lib/audio-request";
 import { bookPageSnapshot } from "@/lib/book-layout";
 import { books, bookCategories, drafts } from "@/lib/client-content";
 import type { BookCategorySummary, PublishedBook } from "@/lib/books/book-model";
@@ -119,10 +120,10 @@ function Book({ book, start, unavailable }: { book: PublishedBook; start: number
     setLoadingAudio(true);
     async function play() {
       try {
-        const response = await fetch("/api/audio", {
-          method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: narration, format: "mp3", mode: "zh" }),
-        });
+        const response = await requestNarrationAudio(
+          { text: narration, format: "mp3", mode: "zh" },
+          { signal: controller.signal },
+        );
         const result = await response.json();
         if (controller.signal.aborted) return;
         if (!response.ok || !result.audioUrl) throw new Error(result.error || "朗读音频生成失败。");

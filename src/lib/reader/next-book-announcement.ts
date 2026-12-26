@@ -2,6 +2,7 @@ import {
   pickBrowserVoice,
   type BrowserNarrationMode,
 } from "@/lib/browser-narration";
+import { requestNarrationAudio } from "@/lib/audio-request";
 import {
   createNarrationCacheKey,
   deleteCachedNarrationAudio,
@@ -132,16 +133,11 @@ export function prefetchAnnouncementAudio(
       const timeout = setTimeout(() => controller.abort(), ANNOUNCEMENT_TIMEOUT_MS);
 
       try {
-        const response = await fetchImpl("/api/audio", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            mode: ttsMode,
-            sampleRate: 24000,
-          }),
-          signal: controller.signal,
-        });
+        const response = await requestNarrationAudio({
+          text,
+          mode: ttsMode,
+          sampleRate: 24000,
+        }, { fetcher: fetchImpl, signal: controller.signal });
         const result = (await response.json().catch(() => null)) as {
           audioUrl?: string;
           model?: string;

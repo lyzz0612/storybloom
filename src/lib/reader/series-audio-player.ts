@@ -15,6 +15,7 @@ import {
   type ReadingProgressRecord,
 } from "@/lib/reading-progress";
 import { BookAudioTransport, type BookAudio } from "@/lib/reader/book-audio-transport";
+import { requestNarrationAudio } from "@/lib/audio-request";
 import {
   formatNextBookAnnouncement,
   nextSeriesBook,
@@ -688,17 +689,12 @@ export class SeriesAudioPlayer {
       }, CLOUD_REQUEST_TIMEOUT_MS);
 
       try {
-        const response = await fetchImpl("/api/audio", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            mode,
-            model: "qwen-audio-3.0-tts-plus",
-            sampleRate: 24000,
-          }),
-          signal: requestController.signal,
-        });
+        const response = await requestNarrationAudio({
+          text,
+          mode,
+          model: "qwen-audio-3.0-tts-plus",
+          sampleRate: 24000,
+        }, { fetcher: fetchImpl, signal: requestController.signal });
         const result = (await response.json().catch(() => null)) as {
           audioUrl?: string;
           model?: string;
