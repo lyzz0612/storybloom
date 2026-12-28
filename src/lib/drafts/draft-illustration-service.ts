@@ -133,7 +133,7 @@ async function runIllustrationTask(task: AiTaskRecord) {
     // The money is already spent if the text changed during generation. Publish
     // the image with a warning rather than silently discarding the result.
     const draft = getDraft(task.userId, task.targetId);
-    const current = draft && currentRevision(draft).pages.find((item) => item.id === pageId);
+    const current = draft && draft.pages.find((item) => item.id === pageId);
     const warning =
       current &&
       hashIllustrationInput({
@@ -192,7 +192,7 @@ export async function enqueueDraftIllustration(
   if (!draft) {
     throw new DraftIllustrationServiceError(404, "没有找到这份草稿。");
   }
-  const page = currentRevision(draft).pages[input.page];
+  const page = draft.pages[input.page];
   // A stale client could point at the wrong slot after a board rebuild.
   if (!page || page.kind !== input.pageKind) {
     throw new DraftIllustrationServiceError(404, "没有找到这一页。");
@@ -276,7 +276,7 @@ export function getDraftIllustrationTask(userId: string, taskId: string | null):
   }
 
   const draft = getDraft(userId, task.targetId);
-  const page = draft && currentRevision(draft).pages.find((item) => item.id === task.pageId);
+  const page = draft && draft.pages.find((item) => item.id === task.pageId);
   if (!page) {
     return { status: "failed", error: "这一页已不存在。" };
   }

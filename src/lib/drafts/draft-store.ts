@@ -46,9 +46,11 @@ import {
   resolveStylePresetId,
 } from "@/lib/book-style-presets";
 import {
-  appendDraftRevision, applyDraftPages, createDraftRecord, currentRevision,
-  renameDraftRecord, restoreDraftRevision,
-  type DraftPage, type SceneDescriptions, type StoryDraft,
+  appendDraftRevision, applyDraftPages, countPinnedRevisions, createDraftRecord, currentRevision,
+  DRAFT_PINNED_REVISION_LIMIT, DRAFT_REVISION_LABEL_MAX_LENGTH,
+  deleteDraftRevision, renameDraftRecord, revisionNumber,
+  restoreDraftRevision, revisionContentHash, revisionMetaOf, stripPageImages, updateDraftRevision,
+  type DraftPage, type DraftRevision, type DraftRevisionMeta, type SceneDescriptions, type StoryDraft,
 } from "./draft-model";
 
 const DRAFT_IMAGE_BUCKET = "drafts";
@@ -64,7 +66,7 @@ const EDITED_PAGE_TASK_ERROR = "这一页的内容已修改，本次生成已取
  * Returns the pages that lost their attempt so the caller can mark them.
  */
 function retireStalePageTasks(draft: StoryDraft) {
-  const pages = new Map(currentRevision(draft).pages.map(page => [page.id, page]));
+  const pages = new Map(draft.pages.map(page => [page.id, page]));
   const retired = new Set<string>();
   for (const task of listActiveAiTasks(draft.id)) {
     if (task.kind !== "draft_illustration" || !task.pageId) continue;
@@ -106,9 +108,14 @@ export type UpdateDraftInput = Partial<Pick<StoryDraft, "title" | "style" | "the
   backStyle?: BookPageStyleOverrides | null;
   pages?: DraftPage[];
   pageTexts?: Pick<DraftPage, "id" | "text" | "description" | "characterIds">[];
-  snapshot?: boolean;
-  restore?: number;
 };
+
+/** One explicit history operation; content saves never change the history. */
+export type DraftRevisionPatch =
+  | { action: "snapshot"; label?: string; pin?: boolean }
+  | { action: "restore"; revision: number }
+  | { action: "rename"; revision: number; label?: string | null; pinned?: boolean }
+  | { action: "delete"; revision: number };
 
 export class DraftStoreError extends Error {
   readonly code = "DRAFT_INPUT_INVALID";
@@ -235,10 +242,53 @@ const selectDraft = `SELECT id, title, style, theme, summary, isbn, characters, 
                      back_style AS backStyle, created_at AS createdAt, updated_at AS updatedAt
                      FROM drafts WHERE user_id = ?`;
 
+function parseRevisionMeta(value: string | null): DraftRevisionMeta | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed = JSON.parse(value) as DraftRevisionMeta;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A revision stores text and layout only; the live pages come from
+ * `draft_pages`, which is the single place a file reference lives. Old
+ * snapshots that still carry `imageUrl` are stripped on read so a deleted file
+ * can never be resurrected by history.
+ */
 function hydrate(row: DraftRow): StoryDraft {
-  const revisions = getDatabase().prepare(`SELECT revision, created_at AS createdAt, page_count AS pageCount,
-    pages_snapshot AS pages FROM draft_revisions WHERE draft_id = ? ORDER BY revision`).all(row.id) as
-    Array<{ revision: number; createdAt: string; pageCount: number; pages: string }>;
+  const db = getDatabase();
+  const revisions = db.prepare(`SELECT revision, created_at AS createdAt, page_count AS pageCount,
+    pages_snapshot AS pages, meta_snapshot AS meta, label, pinned, content_hash AS contentHash
+    FROM draft_revisions WHERE draft_id = ? ORDER BY revision`).all(row.id) as
+    Array<{ revision: number; createdAt: string; pageCount: number; pages: string; meta: string | null;
+      label: string | null; pinned: number; contentHash: string | null }>;
+  const liveRows = db.prepare(`SELECT page, id, kind, text, description, character_ids AS characterIds,
+    image_url AS imageUrl, image_status AS imageStatus, image_job_id AS imageJobId,
+    image_started_at AS imageStartedAt, image_error AS imageError
+    FROM draft_pages WHERE draft_id = ? ORDER BY page`).all(row.id) as
+    Array<DraftPage & { characterIds: string | null }>;
+  // SQLite returns NULL for absent values; the page shape uses `undefined`.
+  const livePages = liveRows.map(({ characterIds, imageUrl, imageJobId, imageStartedAt, imageError, ...page }) => ({
+    ...page,
+    ...(characterIds ? { characterIds: JSON.parse(characterIds) as string[] } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(imageJobId ? { imageJobId } : {}),
+    ...(imageStartedAt ? { imageStartedAt } : {}),
+    ...(imageError ? { imageError } : {}),
+  }));
+  const restored: DraftRevision[] = revisions.map(r => ({
+    revision: r.revision,
+    createdAt: r.createdAt,
+    pageCount: r.pageCount,
+    ...(r.label ? { label: r.label } : {}),
+    pinned: Boolean(r.pinned),
+    ...(r.contentHash ? { contentHash: r.contentHash } : {}),
+    meta: parseRevisionMeta(r.meta),
+    pages: stripPageImages(JSON.parse(r.pages)),
+  }));
   const coverStyle = storedPageStyle(row.coverStyle);
   const backStyle = storedPageStyle(row.backStyle);
   return {
@@ -251,7 +301,9 @@ function hydrate(row: DraftRow): StoryDraft {
     ...(coverStyle ? { coverStyle } : {}),
     ...(backStyle ? { backStyle } : {}),
     characters: JSON.parse(row.characters),
-    revisions: revisions.map(r => ({ ...r, pages: JSON.parse(r.pages) })),
+    // A draft whose live rows are missing falls back to its newest snapshot.
+    pages: livePages.length ? livePages : (restored[restored.length - 1]?.pages ?? []),
+    revisions: restored,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -277,26 +329,52 @@ export function getDraft(userId: string, id: string) {
   return row ? hydrate(row) : null;
 }
 
-// The editable pages and newest revision always change in the same transaction.
+/** One historical revision without loading the rest of the history twice. */
+export function getDraftRevision(userId: string, id: string, revision: number) {
+  return getDraft(userId, id)?.revisions.find(item => item.revision === revision) ?? null;
+}
+
+// The live pages and the draft row always change in the same transaction.
 function writePages(draft: StoryDraft) {
   const db = getDatabase();
-  const latest = currentRevision(draft);
   db.prepare("DELETE FROM draft_pages WHERE draft_id = ?").run(draft.id);
   const insertPage = db.prepare(`INSERT INTO draft_pages
-    (draft_id, page, id, kind, text, description, image_url, image_status,
+    (draft_id, page, id, kind, text, description, character_ids, image_url, image_status,
      image_job_id, image_started_at, image_error)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  for (const p of latest.pages) {
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const p of draft.pages) {
     insertPage.run(draft.id, p.page, p.id, p.kind, p.text, p.description,
+      p.characterIds === undefined ? null : JSON.stringify(p.characterIds),
       p.imageUrl ?? null, p.imageStatus, p.imageJobId ?? null,
       p.imageStartedAt ?? null, p.imageError ?? null);
   }
-  db.prepare(`INSERT INTO draft_revisions (draft_id, revision, created_at, page_count, pages_snapshot)
-    VALUES (?, ?, ?, ?, ?) ON CONFLICT(draft_id, revision) DO UPDATE SET
-    page_count = excluded.page_count, pages_snapshot = excluded.pages_snapshot`)
-    .run(draft.id, latest.revision, latest.createdAt, latest.pageCount, JSON.stringify(latest.pages));
-  db.prepare("DELETE FROM draft_revisions WHERE draft_id = ? AND revision < ?")
-    .run(draft.id, draft.revisions[0].revision);
+}
+
+/**
+ * Versions are frozen snapshots: they are written only at a version boundary,
+ * never on autosave. Pinned versions break the "keep the newest N" range, so
+ * the prune takes the surviving revision numbers instead of a lower bound.
+ */
+function writeRevisions(draft: StoryDraft) {
+  const db = getDatabase();
+  const upsert = db.prepare(`INSERT INTO draft_revisions
+      (draft_id, revision, created_at, page_count, pages_snapshot, meta_snapshot, label, pinned, content_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(draft_id, revision) DO UPDATE SET
+    created_at = excluded.created_at, page_count = excluded.page_count,
+    pages_snapshot = excluded.pages_snapshot, meta_snapshot = excluded.meta_snapshot,
+    label = excluded.label, pinned = excluded.pinned, content_hash = excluded.content_hash`);
+  for (const revision of draft.revisions) {
+    const meta = revision.meta ?? revisionMetaOf(draft);
+    upsert.run(draft.id, revision.revision, revision.createdAt, revision.pageCount,
+      JSON.stringify(stripPageImages(revision.pages)),
+      JSON.stringify(meta), revision.label ?? null, revision.pinned ? 1 : 0,
+      revision.contentHash ?? revisionContentHash(meta, revision.pages));
+  }
+  const keep = draft.revisions.map(revision => revision.revision);
+  if (!keep.length) return;
+  const placeholders = keep.map(() => "?").join(",");
+  db.prepare(`DELETE FROM draft_revisions WHERE draft_id = ? AND revision NOT IN (${placeholders})`)
+    .run(draft.id, ...keep);
 }
 
 function insertDraft(userId: string, draft: StoryDraft, storyId?: string) {
@@ -306,6 +384,7 @@ function insertDraft(userId: string, draft: StoryDraft, storyId?: string) {
       draft.theme, draft.summary, draft.isbn, serializePageStyle(draft.coverStyle), serializePageStyle(draft.backStyle),
       JSON.stringify(draft.characters), draft.createdAt, draft.updatedAt);
   writePages(draft);
+  writeRevisions(draft);
   return draft;
 }
 
@@ -369,7 +448,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
     let draft = getDraft(userId, id);
     if (!draft) return null;
     check(patch && typeof patch === "object" && !Array.isArray(patch), "草稿更新无效。");
-    const { title, style, theme, summary, isbn, characters, coverStyle, backStyle, pageTexts, restore, snapshot } = patch;
+    const { title, style, theme, summary, isbn, characters, coverStyle, backStyle, pageTexts } = patch;
     let { pages } = patch;
     if (pageTexts !== undefined) {
       check(!pages && Array.isArray(pageTexts) && pageTexts.length > 0 &&
@@ -378,7 +457,7 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
             p.characterIds.every(validId) &&
             new Set(p.characterIds).size === p.characterIds.length))), "页面文字或角色选择无效。");
       const changes = new Map(pageTexts.map(p => [p.id, p]));
-      pages = currentRevision(draft).pages.map(page => {
+      pages = draft.pages.map(page => {
         const change = changes.get(page.id);
         if (!change) return page;
         changes.delete(page.id);
@@ -419,16 +498,8 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
       retiredReferences = retiredCharacterReferencePaths(userId, id, draft.characters, characters);
       draft.characters = characters;
     }
-    check(snapshot === undefined || typeof snapshot === "boolean", "修订参数无效。");
     if (pages !== undefined) validatePages(pages);
-    if (restore !== undefined) {
-      check(!pages && !snapshot && draft.revisions.some(r => r.revision === restore), "恢复的修订无效。");
-      draft = restoreDraftRevision(draft, restore, now);
-    } else if (snapshot) {
-      draft = appendDraftRevision(draft, pages, now);
-    } else if (pages) {
-      draft = applyDraftPages(draft, pages, now);
-    }
+    if (pages) draft = applyDraftPages(draft, pages, now);
     draft.updatedAt = now;
     db.prepare(`UPDATE drafts SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?, cover_style = ?,
       back_style = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
@@ -436,21 +507,85 @@ export function updateDraft(userId: string, id: string, patch: UpdateDraftInput)
         serializePageStyle(draft.backStyle), JSON.stringify(draft.characters), now, userId, id);
     // Only the attempts that no longer match their page are retired: editing one
     // page must not cancel the pictures the other pages are still drawing.
-    if (pages !== undefined || restore !== undefined) {
+    if (pages !== undefined) {
       const retired = retireStalePageTasks(draft);
       if (retired.size) {
-        draft = applyDraftPages(draft, currentRevision(draft).pages.map(page => retired.has(page.id)
+        draft = applyDraftPages(draft, draft.pages.map(page => retired.has(page.id)
           ? { ...page, imageStatus: "failed" as const, imageJobId: undefined, imageStartedAt: undefined, imageError: EDITED_PAGE_TASK_ERROR }
           : page), now);
       }
     }
-    if (pages || snapshot || restore !== undefined) writePages(draft);
+    if (pages) writePages(draft);
     return draft;
   });
   if (retiredReferences.length) {
     void removeMediaObjects(CHARACTER_REFERENCE_BUCKET, retiredReferences).catch(() => {});
   }
   return result;
+}
+
+/**
+ * History operations run inside one transaction: pinning and trimming must not
+ * interleave, or a pin could land on a revision the same save just pruned.
+ * Returns the new revision number for snapshots and whether it was created.
+ */
+export function applyDraftRevisionPatch(userId: string, id: string, patch: DraftRevisionPatch) {
+  return withTransaction(() => {
+    const draft = getDraft(userId, id);
+    if (!draft) return null;
+    const now = nowIso();
+    let next: StoryDraft;
+    let created = false;
+
+    if (patch.action === "snapshot") {
+      const before = currentRevision(draft).revision;
+      next = appendDraftRevision(draft, undefined, now, { label: patch.label, pinned: patch.pin });
+      created = currentRevision(next).revision !== before;
+    } else if (patch.action === "restore") {
+      check(draft.revisions.some(revision => revision.revision === patch.revision), "恢复的修订无效。");
+      next = restoreDraftRevision(draft, patch.revision, now);
+    } else if (patch.action === "rename") {
+      check(draft.revisions.some(revision => revision.revision === patch.revision), "没有找到这个版本。");
+      if (patch.label !== undefined && patch.label !== null) {
+        check(typeof patch.label === "string" && patch.label.trim().length <= 200,
+          `版本名称不能超过 ${DRAFT_REVISION_LABEL_MAX_LENGTH} 字。`);
+      }
+      const target = draft.revisions.find(revision => revision.revision === patch.revision)!;
+      const pinning = patch.pinned === true && !target.pinned;
+      check(!pinning || countPinnedRevisions(draft) < DRAFT_PINNED_REVISION_LIMIT,
+        `最多钉住 ${DRAFT_PINNED_REVISION_LIMIT} 个版本，请先取消一个较早版本的钉住（${pinnableRevisions(draft)}）。`);
+      next = updateDraftRevision(draft, patch.revision, { label: patch.label, pinned: patch.pinned }, now);
+    } else {
+      check(patch.revision !== currentRevision(draft).revision, "当前版本不能删除。");
+      check(draft.revisions.some(revision => revision.revision === patch.revision), "没有找到这个版本。");
+      next = deleteDraftRevision(draft, patch.revision, now);
+    }
+
+    next.updatedAt = now;
+    getDatabase().prepare(`UPDATE drafts SET title = ?, style = ?, theme = ?, summary = ?, isbn = ?,
+      cover_style = ?, back_style = ?, characters = ?, updated_at = ? WHERE user_id = ? AND id = ?`)
+      .run(next.title, next.style, next.theme, next.summary, next.isbn,
+        serializePageStyle(next.coverStyle), serializePageStyle(next.backStyle),
+        JSON.stringify(next.characters), now, userId, id);
+    if (patch.action === "restore") {
+      // Restoring replaces the live pages, so those attempts no longer match.
+      const retired = retireStalePageTasks(next);
+      if (retired.size) {
+        next = applyDraftPages(next, next.pages.map(page => retired.has(page.id)
+          ? { ...page, imageStatus: "failed" as const, imageJobId: undefined, imageStartedAt: undefined, imageError: EDITED_PAGE_TASK_ERROR }
+          : page), now);
+      }
+      writePages(next);
+    }
+    writeRevisions(next);
+    return { draft: next, revision: revisionNumber(next), created };
+  });
+}
+
+/** Names of the revisions a user can unpin, newest first. */
+function pinnableRevisions(draft: StoryDraft) {
+  const pinned = draft.revisions.filter(revision => revision.pinned).map(revision => revision.revision);
+  return pinned.length ? `可取消：第 ${pinned.join("、")} 版` : "当前没有钉住的版本";
 }
 
 /** Marks one page as owned by a background task. Returns the page it changed. */
@@ -468,9 +603,8 @@ export function beginDraftPageGeneration(input: {
       .get(input.userId, input.draftId) as DraftRow | undefined;
     if (!row) return null;
     const draft = hydrate(row);
-    const latest = currentRevision(draft);
     let started = false;
-    const pages = latest.pages.map((page) => {
+    const pages = draft.pages.map((page) => {
       if (page.id !== input.pageId) return page;
       started = true;
       return {
@@ -508,12 +642,11 @@ export function commitDraftPageImage(input: {
       .get(input.userId, input.draftId) as DraftRow | undefined;
     if (!row) return false;
     const draft = hydrate(row);
-    const latest = currentRevision(draft);
-    const target = latest.pages.find((page) => page.id === input.pageId);
+    const target = draft.pages.find((page) => page.id === input.pageId);
     if (!target || target.imageStatus !== "pending" || target.imageJobId !== input.jobId) {
       return false;
     }
-    const pages = latest.pages.map((page) =>
+    const pages = draft.pages.map((page) =>
       page.id !== input.pageId
         ? page
         : {
@@ -545,13 +678,12 @@ export function failDraftPageImage(input: {
       .get(input.userId, input.draftId) as DraftRow | undefined;
     if (!row) return false;
     const draft = hydrate(row);
-    const latest = currentRevision(draft);
-    const target = latest.pages.find((page) => page.id === input.pageId);
+    const target = draft.pages.find((page) => page.id === input.pageId);
     if (!target) return false;
     if (target.imageStatus !== "pending") return false;
     // A task that no longer owns the page must not overwrite a newer attempt.
     if (input.jobId !== undefined && target.imageJobId !== input.jobId) return false;
-    const pages = latest.pages.map((page) =>
+    const pages = draft.pages.map((page) =>
       page.id !== input.pageId
         ? page
         : {
@@ -605,7 +737,7 @@ export async function createDraftFromBook(userId: string, bookId: string) {
     ...c, id: createWorkspaceId("char"), source: c.familyCharacterId ? "library" : "story",
   }));
   validateCharacters(draft.characters);
-  for (const page of currentRevision(draft).pages) {
+  for (const page of draft.pages) {
     page.characterIds = draft.characters.map(character => character.id);
     const source = pages[page.page];
     page.text = source.text;

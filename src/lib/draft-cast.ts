@@ -6,7 +6,7 @@ import { recognizeStoryCharacters } from "@/lib/story-character-recognition";
 import { STORY_TEXT_MAX_LENGTH } from "@/lib/stories/story-text-model";
 
 export function draftStoryPageTexts(draft: StoryDraft) {
-  return currentRevision(draft).pages
+  return draft.pages
     .filter((page) => page.kind === "inner")
     .map((page) => page.text.trim());
 }
@@ -37,7 +37,7 @@ export async function recognizeDraftCharactersIfEmpty(
     const next = withRecognizedCharacters(draft, recognized);
     return updateDraft(userId, draft.id, {
       characters: next.characters,
-      pages: currentRevision(next).pages,
+      pages: next.pages,
     }) ?? draft;
   } catch (error) {
     console.error("[drafts] auto character recognition failed", error);

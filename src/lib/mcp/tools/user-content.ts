@@ -14,7 +14,7 @@ import { getBook, listBooks, setBookPublic } from "@/lib/books/book-store";
 import type { PublishedBook } from "@/lib/books/book-model";
 import { deleteBook } from "@/lib/books/book-publish-store";
 import { recognizeDraftCharactersIfEmpty } from "@/lib/draft-cast";
-import { currentRevision } from "@/lib/drafts/draft-model";
+import { revisionNumber } from "@/lib/drafts/draft-model";
 import { createDraftFromBook } from "@/lib/drafts/draft-store";
 import { getValue } from "@/lib/db/kv";
 import { getRemainingFamilyCharacterGenerations } from "@/lib/family-character-generation";
@@ -571,7 +571,6 @@ export const bookTool = {
         const user = context.requireUser();
         const created = requireOwned(await createDraftFromBook(user.id, input.bookId), "没有找到这本绘本。");
         const draft = await recognizeDraftCharactersIfEmpty(user.id, created);
-        const revision = currentRevision(draft);
         return {
           draft: {
             id: draft.id,
@@ -580,7 +579,7 @@ export const bookTool = {
             theme: draft.theme,
             summary: draft.summary,
             isbn: draft.isbn,
-            revision: revision.revision,
+            revision: revisionNumber(draft),
             characters: draft.characters.map(character => ({
               id: character.id,
               name: character.name,
@@ -589,7 +588,7 @@ export const bookTool = {
               source: character.source,
               familyCharacterId: character.familyCharacterId,
             })),
-            pages: revision.pages.map(page => ({
+            pages: draft.pages.map(page => ({
               id: page.id,
               kind: page.kind,
               page: page.page,

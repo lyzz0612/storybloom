@@ -34,7 +34,7 @@ afterEach(async () => {
 
 function seedPage() {
   const draft = createDraft("alice", { title: "月亮", innerTexts: ["月亮"] })!;
-  const page = currentRevision(draft).pages[1];
+  const page = draft.pages[1];
   return { draftId: draft.id, pageId: page.id };
 }
 
@@ -111,7 +111,7 @@ describe("ai task store", () => {
     expect(swept.error).toBe(AI_TASK_INTERRUPTED_ERROR);
     expect(getAiTask("alice", alive.id)!.status).toBe("queued");
 
-    const page = currentRevision(getDraft("alice", draftId)!).pages.find((p) => p.id === pageId)!;
+    const page = getDraft("alice", draftId)!.pages.find((p) => p.id === pageId)!;
     expect(page.imageStatus).toBe("failed");
     expect(page.imageError).toBe(AI_TASK_INTERRUPTED_ERROR);
     expect(page.imageJobId).toBeUndefined();

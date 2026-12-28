@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DRAFT_REVISION_LIMIT,
+  DRAFT_AUTO_REVISION_LIMIT,
   appendDraftRevision,
   applyDraftPages,
   buildDraftPages,
@@ -78,7 +78,7 @@ describe("createDraftRecord", () => {
 });
 
 describe("applyDraftPages", () => {
-  it("keeps the revision number and replaces the pages in place", () => {
+  it("replaces the live pages without creating or rewriting a version", () => {
     const draft = createDraftRecord({ id: "draft_1", innerTexts: ["一", "二"] });
     const edited = currentRevision(draft).pages.map((page) =>
       page.kind === "inner" ? { ...page, text: `${page.text}（改）` } : page,
@@ -88,7 +88,9 @@ describe("applyDraftPages", () => {
 
     expect(next.revisions).toHaveLength(1);
     expect(currentRevision(next).revision).toBe(1);
-    expect(currentRevision(next).pages[1].text).toBe("一（改）");
+    expect(next.pages[1].text).toBe("一（改）");
+    // 版本是冻结快照，自动保存不会改写它。
+    expect(currentRevision(next).pages[1].text).toBe("一");
     expect(next.updatedAt).toBe("2026-02-02T00:00:00.000Z");
   });
 
@@ -98,7 +100,7 @@ describe("applyDraftPages", () => {
 
     const next = applyDraftPages(draft, withoutOne);
 
-    expect(currentRevision(next).pageCount).toBe(2);
+    expect(countInnerPages(next.pages)).toBe(2);
   });
 });
 
@@ -116,14 +118,38 @@ describe("appendDraftRevision", () => {
     expect(currentRevision(next).pages[1].text).toBe("改写后的文字");
   });
 
-  it("keeps the newest revisions within the limit", () => {
+  it("keeps the newest automatic revisions within the limit", () => {
     let draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
-    for (let index = 0; index < DRAFT_REVISION_LIMIT + 3; index += 1) {
+    for (let index = 0; index < DRAFT_AUTO_REVISION_LIMIT + 3; index += 1) {
+      draft = applyDraftPages(draft, draft.pages.map((page) =>
+        page.kind === "inner" ? { ...page, text: `第${index}稿` } : page));
       draft = appendDraftRevision(draft);
     }
 
-    expect(draft.revisions).toHaveLength(DRAFT_REVISION_LIMIT);
-    expect(currentRevision(draft).revision).toBe(DRAFT_REVISION_LIMIT + 4);
+    expect(draft.revisions).toHaveLength(DRAFT_AUTO_REVISION_LIMIT);
+    expect(currentRevision(draft).revision).toBe(DRAFT_AUTO_REVISION_LIMIT + 4);
+  });
+
+  it("merges an identical snapshot instead of adding an empty version", () => {
+    const draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
+
+    const next = appendDraftRevision(draft);
+
+    expect(next.revisions).toHaveLength(1);
+    expect(currentRevision(next).revision).toBe(1);
+  });
+
+  it("keeps pinned versions out of the automatic window", () => {
+    let draft = appendDraftRevision(createDraftRecord({ id: "draft_1", innerTexts: ["一"] }), undefined,
+      undefined, { label: "定稿", pinned: true });
+    for (let index = 0; index < DRAFT_AUTO_REVISION_LIMIT + 3; index += 1) {
+      draft = applyDraftPages(draft, draft.pages.map((page) =>
+        page.kind === "inner" ? { ...page, text: `第${index}稿` } : page));
+      draft = appendDraftRevision(draft);
+    }
+
+    expect(draft.revisions.filter(revision => revision.pinned)).toHaveLength(1);
+    expect(draft.revisions).toHaveLength(DRAFT_AUTO_REVISION_LIMIT + 1);
   });
 });
 

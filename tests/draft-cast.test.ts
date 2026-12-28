@@ -39,7 +39,7 @@ describe("automatic draft character recognition", () => {
       appearance: "短发",
       source: "story",
     });
-    expect(currentRevision(result).pages[1].characterIds).toEqual([result.characters[0].id]);
+    expect(result.pages[1].characterIds).toEqual([result.characters[0].id]);
     expect(recognizeStoryCharacters).toHaveBeenCalledWith("小满在公园里跑。", {
       pageTexts: ["小满在公园里跑。"],
     });

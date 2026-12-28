@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 import { closeDatabase } from "@/lib/db/sqlite";
 import { getAiTask } from "@/lib/ai-tasks/ai-task-store";
 import { createDraft, getDraft, updateDraft } from "@/lib/drafts/draft-store";
-import { currentRevision } from "@/lib/drafts/draft-model";
+import { countInnerPages } from "@/lib/drafts/draft-model";
 
 const mocks = vi.hoisted(() => ({
   afterCallbacks: [] as Array<() => unknown>,
@@ -73,13 +73,13 @@ afterEach(async () => {
 /** The body the workspace posts: it already carries the description being saved. */
 function illustrationRequest(draftId: string, position: number, description: string) {
   const draft = getDraft("alice", draftId)!;
-  const page = currentRevision(draft).pages[position];
+  const page = draft.pages[position];
   return new NextRequest("http://localhost/api/draft-illustration", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       draftId, pageKind: page.kind, page: page.page,
-      innerPageCount: currentRevision(draft).pageCount, title: draft.title,
+      innerPageCount: countInnerPages(draft.pages), title: draft.title,
       text: page.text, description, style: draft.style, characters: draft.characters,
     }),
   });
@@ -104,7 +104,7 @@ async function poll(taskId: string) {
 }
 
 function pageAt(draftId: string, position: number) {
-  return currentRevision(getDraft("alice", draftId)!).pages[position];
+  return getDraft("alice", draftId)!.pages[position];
 }
 
 describe("draft illustration request lifecycle", () => {

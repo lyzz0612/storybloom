@@ -41,7 +41,7 @@ async function pngDataUri() {
 async function illustratedDraft(innerTexts: string[] = ["出发了"]) {
   const draft = createDraft(owner, { title: "小船", innerTexts })!;
   const imageUrl = await pngDataUri();
-  const pages = currentRevision(draft).pages.map(page => ({
+  const pages = draft.pages.map(page => ({
     ...page, imageStatus: "complete" as const, imageUrl,
   }));
   return updateDraft(owner, draft.id, { pages })!;
@@ -92,9 +92,9 @@ describe("published book snapshots", () => {
 
   it("flushes just the edited text without reverting the illustration or another page", async () => {
     const draft = await illustratedDraft();
-    const original = currentRevision(draft).pages;
+    const original = draft.pages;
     const patched = updateDraft(owner, draft.id, { pageTexts: [{ id: original[1].id, text: "到家了", description: "港湾" }] })!;
-    const pages = currentRevision(patched).pages;
+    const pages = patched.pages;
     expect(pages[0]).toEqual(original[0]);
     expect(pages[1]).toEqual({ ...original[1], text: "到家了", description: "港湾" });
   });
@@ -108,7 +108,7 @@ describe("published book snapshots", () => {
     expect(original.pageCount).toBe(2);
 
     // The family deletes the second inner page before exporting again.
-    const pages = currentRevision(draft).pages
+    const pages = draft.pages
       .filter(page => page.page !== 2)
       .map(page => (page.kind === "back" ? { ...page, page: 2 } : page));
     updateDraft(owner, draft.id, { pages });
@@ -140,7 +140,7 @@ describe("published book snapshots", () => {
        VALUES (?, 'book', ?, 50, 2, ?)`,
     ).run(owner, original.id, new Date().toISOString());
 
-    const pages = currentRevision(draft).pages;
+    const pages = draft.pages;
     pages[1].text = "回家了";
     updateDraft(owner, draft.id, { pages });
 
@@ -175,7 +175,7 @@ describe("published book snapshots", () => {
     const coverBefore = first.pages.find(page => page.kind === "cover")!.imageUrl!;
     const pageBefore = first.pages.find(page => page.kind === "inner")!.imageUrl!;
 
-    const pages = currentRevision(draft).pages;
+    const pages = draft.pages;
     pages[1].text = "回家了";
     updateDraft(owner, draft.id, { pages });
     const second = await publishDraft(owner, draft.id);
@@ -282,7 +282,7 @@ describe("published book snapshots", () => {
     const cookie = `${SESSION_COOKIE}=${session!.token}`;
     const draft = createDraft(user.id, { title: "小船", innerTexts: ["出发了"] })!;
     const image = await pngDataUri();
-    const pages = currentRevision(draft).pages.map(page => ({
+    const pages = draft.pages.map(page => ({
       ...page, imageStatus: "complete" as const, imageUrl: image,
     }));
     updateDraft(user.id, draft.id, { pages });
@@ -328,7 +328,7 @@ describe("published book snapshots", () => {
   it("rejects incomplete or corrupt images without persisting a partial book", async () => {
     const draft = createDraft(owner, { innerTexts: ["测试"] })!;
     await expect(publishDraft(owner, draft.id)).rejects.toMatchObject({ code: "BOOK_INPUT_INVALID" });
-    const pages = currentRevision(draft).pages.map(page => ({
+    const pages = draft.pages.map(page => ({
       ...page, imageStatus: "complete" as const, imageUrl: "data:image/png;base64,AAAA",
     }));
     updateDraft(owner, draft.id, { pages });

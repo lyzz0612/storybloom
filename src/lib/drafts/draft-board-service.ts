@@ -4,7 +4,6 @@ import { z } from "zod";
 import { getTextConnection } from "@/lib/admin/ai-settings";
 import type { JsonConnection } from "@/lib/ai/json-chat";
 import { QUOTA_EXHAUSTED_MESSAGE, reserveGenerationForUser } from "@/lib/auth/quota";
-import { currentRevision } from "@/lib/drafts/draft-model";
 import { getDraft } from "@/lib/drafts/draft-store";
 import { boardInstruction, generateBoard } from "@/lib/stories/board-ai";
 
@@ -70,7 +69,7 @@ export async function generateOwnedDraftBoard(
   if (!draft) return null;
   const source = {
     instruction,
-    pages: currentRevision(draft).pages.map(({ kind, text, description }) => ({ kind, text, description })),
+    pages: draft.pages.map(({ kind, text, description }) => ({ kind, text, description })),
   };
   const parsed = draftBoardInput.safeParse(source);
   if (!parsed.success || !validDraftBoardPages(parsed.data.pages)) {

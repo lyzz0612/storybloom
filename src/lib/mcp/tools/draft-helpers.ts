@@ -4,7 +4,7 @@ import {
   type DraftIllustrationInput,
 } from "@/lib/draft-illustration-task";
 import {
-  currentRevision,
+  countInnerPages,
   pageCharacters,
   type DraftPage,
   type StoryDraft,
@@ -35,7 +35,7 @@ export function ownedDraft(userId: string, draftId: string) {
 
 export function ownedPage(draft: StoryDraft, pageId: string) {
   return requireOwned(
-    currentRevision(draft).pages.find(page => page.id === pageId),
+    draft.pages.find(page => page.id === pageId),
     "没有找到这一页，请刷新草稿后重试。",
   );
 }
@@ -66,7 +66,7 @@ export function illustrationInputForPage(draft: StoryDraft, page: DraftPage): Dr
     draftId: draft.id,
     pageKind: page.kind,
     page: page.page,
-    innerPageCount: currentRevision(draft).pageCount,
+    innerPageCount: countInnerPages(draft.pages),
     title: draft.title,
     text: page.text,
     description: page.description,

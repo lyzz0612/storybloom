@@ -17,7 +17,8 @@
 ## What Changes
 
 - 修订快照从「只有页面」扩展为 **meta + pages**：meta 收拢标题、画风、版式主题、简介、ISBN、封面/封底样式；pages 保留文字、画面描述、角色选择，**不再包含图片字段**。
-- 建版时机改为**操作节点**：切换页面、失焦、开始生图、发布、重建分镜、恢复。打字期间的自动保存仍原地更新最新版。
+- 当前页面与版本拆开：`draft_pages` 成为唯一的工作副本（含插画）；版本是只在操作节点写入的冻结快照，一经写入不再改写。
+- 建版时机改为**操作节点**：切换页面、失焦、开始生图、发布、重建分镜、恢复。打字期间的自动保存只更新当前页面，不产生版本，也不改写任何历史版本。
 - 新增**内容指纹去重**：与上一版内容相同的建版请求不产生新版本，返回既有版本。
 - 修订支持**命名与钉住**：自动版保留 20 个，钉住版限额 50 且**不占自动版名额**；裁剪规则改为两条独立窗口。
 - 恢复语义收紧：页面文字与全部样式回滚，**插画不回滚**（按 `page.id` 从当前页面继承），角色选择按当前角色表过滤。
@@ -38,7 +39,7 @@
 
 ## Impact
 
-- 数据：`draft_revisions` 新增 `meta_snapshot`、`label`、`pinned`、`content_hash` 四列；`SCHEMA_VERSION` 18 → 19；`pages_snapshot` 中去除图片字段（历史行保留原样，读取时忽略）
+- 数据：`draft_revisions` 新增 `meta_snapshot`、`label`、`pinned`、`content_hash` 四列，`draft_pages` 新增 `character_ids`；`SCHEMA_VERSION` 18 → 19；`pages_snapshot` 中不再写入图片字段（历史行的图片字段由启动迁移清除）
 - 接口：`PATCH /api/drafts/:id` 响应瘦身；新增 `POST /api/drafts/:id/revisions`；`GET /api/drafts/:id` 的修订列表改为摘要，全文按需取
 - 服务端：`draft-model.ts`（快照/恢复/裁剪/去重）、`draft-store.ts`（写入与事务）、`draft-present.ts`（新增摘要视图）、新增 `src/lib/drafts/media-sweep.ts`
 - 客户端：`Studio.tsx` 的保存与版本操作改走新端点；历史面板展示命名/钉住/摘要，并提示「插画不随版本恢复」

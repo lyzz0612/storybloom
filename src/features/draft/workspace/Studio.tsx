@@ -16,13 +16,13 @@ import {
 } from "@/lib/book-layout";
 import { BOOK_FONT_PREVIEW_TEXT, resolvePageFontStacks } from "@/lib/fonts/font-catalog";
 import {
-  applyDraftPages,
-  currentRevision,
+  DRAFT_AUTO_REVISION_LIMIT,
+  DRAFT_PINNED_REVISION_LIMIT,
   pageCharacters,
-  withRecognizedCharacters,
+  reconcileRecognizedCast,
   type DraftPage,
+  type DraftRevisionSummary,
   type RecognizedDraftCharacter,
-  type StoryDraft,
   type StoryDraftView,
   type GeneratedBoard,
 } from "@/lib/drafts/draft-model";
@@ -36,7 +36,7 @@ import Cast from "../panels/Cast";
 import PageStyle from "./PageStyle";
 import PageFrame from "@/components/book/PageFrame";
 import BookFontFace from "@/components/book/BookFontFace";
-import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage } from "./editing";
+import { illustrationInput, imageLabel, imageLimit, pageName, SaveQueue, textChanges, unfinishedPages, updatePage, withPages } from "./editing";
 import {
   NEW_BOOK_TARGET,
   defaultPublishTarget,
@@ -82,15 +82,16 @@ export default function Studio({ id }: { id: string }) {
 function Workspace({ initial }: { initial: StoryDraftView }) {
   const query = useSearchParams();
   const tab = tabs.find(t => t.value === query.get("tab"))?.value ?? "board";
-  const [draft, setDraft] = useState<StoryDraft>(initial);
-  const latest = useRef<StoryDraft>(initial);
-  const persisted = useRef<StoryDraft>(initial);
+  const [draft, setDraft] = useState<StoryDraftView>(initial);
+  const latest = useRef<StoryDraftView>(initial);
+  const persisted = useRef<StoryDraftView>(initial);
   const [layoutStyle, setLayoutStyle] = useState<BookStyleTokens>(initial.layoutStyle);
   const [label, setLabel] = useState<BookLabel>(initial.label);
   const [elementDefaults, setElementDefaults] = useState<BookPageElementDefaults>(initial.pageElements);
   const [styleOptions, setStyleOptions] = useState<BookStyleOptions>();
   const [pageId, setPageId] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLabels, setHistoryLabels] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [ai, setAi] = useState<Record<AssistAction, boolean>>({ board: false, description: false, cast: false });
   const assistRunning = useRef(new Set<AssistAction>());
@@ -116,7 +117,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     );
     return () => { live = false; };
   }, []);
-  const { pages, revision } = currentRevision(draft);
+  const { pages } = draft;
+  const revision = draft.revision;
   const index = Math.max(0, pages.findIndex(p => p.id === pageId));
   const source = pages[index];
   // The overlay only carries pixels the server already owns; it is never
@@ -152,10 +154,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     page.kind === "cover" ? elementDefaults.cover : elementDefaults.back,
   ));
   const unfinished = unfinishedPages(shown);
-  const [queue] = useState(() => new SaveQueue(async value => {
+  const [queue] = useState(() => new SaveQueue<StoryDraftView>(async value => {
     const changes = textChanges(persisted.current, value);
     await drafts.update(value.id, {
-      ...(changes === null ? { pages: currentRevision(value).pages } : changes.length ? { pageTexts: changes } : {}),
+      ...(changes === null ? { pages: value.pages } : changes.length ? { pageTexts: changes } : {}),
       style: value.style, theme: value.theme, summary: value.summary, isbn: value.isbn,
       coverStyle: value.coverStyle ?? null, backStyle: value.backStyle ?? null,
       characters: value.characters,
@@ -168,8 +170,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     const flush = () => { void queue.flush().catch(cause => setSaveError(message(cause))); };
     const hide = () => {
       if (latest.current === persisted.current) return;
-      const before = new Map(currentRevision(persisted.current).pages.map(p => [p.id, p]));
-      const pageTexts = currentRevision(latest.current).pages.filter(p => {
+      const before = new Map(persisted.current.pages.map(p => [p.id, p]));
+      const pageTexts = latest.current.pages.filter(p => {
         const old = before.get(p.id);
         return old && (old.text !== p.text || old.description !== p.description ||
           JSON.stringify(old.characterIds ?? null) !== JSON.stringify(p.characterIds ?? null));
@@ -177,6 +179,12 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       if (pageTexts.length) void fetch(`/api/drafts/${initial.id}`, {
         method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pageTexts }),
+      }).catch(() => undefined);
+      // Leaving the page is a version boundary; the server merges it when the
+      // content has not changed since the newest revision.
+      void fetch(`/api/drafts/${initial.id}/revisions`, {
+        method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "snapshot" }),
       }).catch(() => undefined);
       flush();
     };
@@ -214,7 +222,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   // reload; pick it back up instead of showing a spinner nobody drives.
   useEffect(() => {
     mounted.current = true;
-    for (const item of currentRevision(initial).pages) {
+    for (const item of initial.pages) {
       if (item.imageStatus === "pending" && item.imageJobId && !requests.current.has(item.id)) {
         requests.current.add(item.id);
         setViews(current => ({ ...current, [item.id]: { status: "pending" } }));
@@ -232,7 +240,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     window.history.replaceState(null, "", url);
   }
 
-  function change(next: StoryDraft, immediate = false) {
+  function change(next: StoryDraftView, immediate = false) {
     if (next === latest.current) return;
     latest.current = next;
     setDraft(next);
@@ -241,13 +249,52 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     queue.schedule(next, immediate ? 0 : 350);
   }
 
-  function changeCharacters(characters: StoryDraft["characters"]) {
+  function changeCharacters(characters: StoryDraftView["characters"]) {
     const current = latest.current;
     const validIds = new Set(characters.map(character => character.id));
-    const pages = currentRevision(current).pages.map(page => page.characterIds === undefined
+    const pages = current.pages.map(page => page.characterIds === undefined
       ? page
       : { ...page, characterIds: page.characterIds.filter(id => validIds.has(id)) });
-    change(applyDraftPages({ ...current, characters }, pages));
+    change(withPages({ ...current, characters }, pages));
+  }
+
+  /**
+   * Replaces local state with a server response, but only when no edit landed
+   * in the meantime — a checkpoint must never roll back keystrokes.
+   */
+  function applyServerDraft(next: StoryDraftView) {
+    persisted.current = next;
+    latest.current = next;
+    setDraft(next);
+    setLayoutStyle(next.layoutStyle); setLabel(next.label);
+    setElementDefaults(next.pageElements);
+    setSaving(false); setSaveError("");
+    // Restoring a version can drop the page that is currently open.
+    setPageId((current) => next.pages.some(page => page.id === current) ? current : next.pages[0]?.id ?? "");
+  }
+
+  /**
+   * Version boundary. Content saves update the newest revision in place;
+   * switching pages, leaving the window, generating, rebuilding the storyboard
+   * and publishing each leave a version behind. The server merges a snapshot
+   * whose content equals the newest revision, so calling this is always safe.
+   */
+  async function checkpoint(label?: string) {
+    const snapshot = latest.current;
+    try {
+      await queue.flush();
+      const result = await drafts.history(snapshot.id, { action: "snapshot", ...(label ? { label } : {}) });
+      if (latest.current === snapshot) applyServerDraft(result.draft);
+    } catch (cause) {
+      setSaveError(message(cause));
+    }
+  }
+
+  /** Selecting another page is a version boundary for the page being left. */
+  function selectPage(id: string) {
+    if (!id || id === pageId) return;
+    void checkpoint();
+    setPageId(id);
   }
 
   async function assist(action: AssistAction, instruction = "") {
@@ -261,24 +308,25 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     try {
       await queue.flush();
       const requestDraft = latest.current;
-      const sourcePages = currentRevision(requestDraft).pages;
+      const sourcePages = requestDraft.pages;
       if (action === "board") {
         const pageSignature = sourcePages.map(item => item.id).join("|");
         const { taskId } = await contentRequest<{ taskId: string }>(`drafts/${draft.id}/board`, "POST", {
           pages: sourcePages.map(({ text, description, kind }) => ({ text, description, kind })), instruction,
         });
         const result = await pollTextTask<GeneratedBoard>(taskUrl(`drafts/${draft.id}/board`, taskId), alive);
-        const latestPages = currentRevision(latest.current).pages;
+        const latestPages = latest.current.pages;
         if (latestPages.map(item => item.id).join("|") !== pageSignature) {
           throw new Error("生成期间页面已变化，分镜结果未应用。");
         }
-        change(applyDraftPages(latest.current, regenerate(latestPages, result)), true);
+        change(withPages(latest.current, regenerate(latestPages, result)), true);
+        void checkpoint("重建分镜前");
       } else if (action === "description") {
         const target = page;
         const { taskId } = await contentRequest<{ taskId: string }>(`drafts/${draft.id}/description`, "POST", { page: target.page });
         const result = await pollTextTask<{ description: string }>(taskUrl(`drafts/${draft.id}/description`, taskId), alive);
         if (!result.description?.trim() || result.description.length > 4000) throw new Error("AI 画面描述无效，原描述已保留。");
-        if (currentRevision(latest.current).pages[target.page]?.id !== target.id) {
+        if (latest.current.pages[target.page]?.id !== target.id) {
           throw new Error("页面顺序已变化，画面描述未应用。");
         }
         change(updatePage(latest.current, target.id, { description: result.description.trim() }), true);
@@ -291,11 +339,12 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
         });
         const result = await pollTextTask<{ characters: RecognizedDraftCharacter[] }>(taskUrl("character-recognition", taskId), alive);
         const current = latest.current;
-        const next = withRecognizedCharacters(current, result.characters);
-        const signature = (value: StoryDraft) => JSON.stringify({
+        const reconciled = reconcileRecognizedCast(current.characters, current.pages, result.characters);
+        const next = withPages({ ...current, characters: reconciled.characters }, reconciled.pages);
+        const signature = (value: StoryDraftView) => JSON.stringify({
           characters: value.characters.map(({ id, name, recognizedName, role, appearance }) =>
             ({ id, name, recognizedName, role, appearance })),
-          pages: currentRevision(value).pages.map(page => page.characterIds ?? null),
+          pages: value.pages.map(page => page.characterIds ?? null),
         });
         if (signature(next) === signature(current)) {
           setNotice("角色清单和出场页面没有变化。");
@@ -324,7 +373,10 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       // Persist the page first: the request carries this text, so an autosave
       // landing afterwards must not look like a later edit.
       await queue.flush();
-      const latestPage = currentRevision(latest.current).pages.find(item => item.id === target.id) ?? target;
+      // Starting a generation is a version boundary: the text the picture is
+      // drawn from becomes a version even if the parent keeps editing.
+      void checkpoint();
+      const latestPage = latest.current.pages.find(item => item.id === target.id) ?? target;
       const { taskId } = await contentRequest<{ taskId: string }>(
         "draft-illustration", "POST", illustrationInput(latest.current, latestPage),
       );
@@ -363,11 +415,11 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     setBusy(true); setError(""); setBookId("");
     try {
       await queue.flush();
-      const next = await drafts.update(draft.id, typeof action === "number" ? { restore: action } : { snapshot: true });
-      persisted.current = latest.current = next;
-      setDraft(next); setLayoutStyle(next.layoutStyle); setLabel(next.label);
-      setElementDefaults(next.pageElements);
-      setHistoryOpen(false); setSaving(false); setSaveError("");
+      const result = await drafts.history(draft.id, typeof action === "number"
+        ? { action: "restore", revision: action }
+        : { action: "snapshot" });
+      applyServerDraft(result.draft);
+      setHistoryOpen(false);
       if (action === "publish") {
         const replacing = publishChoice !== NEW_BOOK_TARGET;
         const book = await drafts.publish(
@@ -382,7 +434,49 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     finally { setBusy(false); }
   }
 
+  /** Rename, pin, or delete one revision; the server returns the new history. */
+  async function editRevision(
+    revisionNumber: number,
+    patch: { label?: string | null; pinned?: boolean } | "delete",
+  ) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await queue.flush();
+      const result = await drafts.history(draft.id, patch === "delete"
+        ? { action: "delete", revision: revisionNumber }
+        : { action: "rename", revision: revisionNumber, ...patch });
+      applyServerDraft(result.draft);
+    } catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+
   const preview = tab === "preview";
+  const pinnedVersions = draft.revisions.filter(item => item.pinned).sort((a, b) => b.revision - a.revision);
+  const autoVersions = draft.revisions.filter(item => !item.pinned).sort((a, b) => b.revision - a.revision);
+  const renderRevision = (item: DraftRevisionSummary) => {
+    const isCurrent = item.revision === revision;
+    const drafted = historyLabels[item.revision] ?? item.label ?? "";
+    return <details key={item.revision}>
+      <summary>
+        {item.label ? `${item.label} · ` : ""}第 {item.revision} 版 · {new Date(item.createdAt).toLocaleString("zh-CN")}
+        {item.pinned ? " · 已钉住" : ""}{isCurrent ? " · 当前" : ""}
+      </summary>
+      <p>{item.preview || "（这一版没有文字）"}</p>
+      {!item.hasMeta && <p className={styles.publishHint}>这一版早于版面样式纳入版本，恢复时样式沿用当前。</p>}
+      <div>
+        <input value={drafted} maxLength={20} placeholder="给这一版起个名字" aria-label="版本名称"
+          onChange={event => setHistoryLabels(current => ({ ...current, [item.revision]: event.target.value }))} />
+        <Button variant="secondary" disabled={busy} onClick={() => void editRevision(item.revision, { label: drafted.trim() || null })}>命名</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void editRevision(item.revision, { pinned: !item.pinned })}>
+          {item.pinned ? "取消钉住" : "钉住"}
+        </Button>
+        {!isCurrent && <Button variant="secondary" disabled={busy || !!requests.current.size}
+          onClick={() => void commit(item.revision)}>恢复为新版本</Button>}
+        {!isCurrent && <Button variant="ghost" disabled={busy} onClick={() => void editRevision(item.revision, "delete")}>删除</Button>}
+      </div>
+    </details>;
+  };
   const pending = requests.current.has(page.id);
   const status = page.imageStatus === "pending" && !pending ? "failed" : page.imageStatus;
   const tooMany = requests.current.size >= imageLimit;
@@ -434,9 +528,9 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     </Toast>}
     <Tabs label="草稿工作区" value={tab} options={tabs} onChange={switchTab}>
       <fieldset className={styles.body} disabled={busy}>
-        {tab === "board" ? <Storyboard pages={pages} onChange={next => change(applyDraftPages(latest.current, next))}
+        {tab === "board" ? <Storyboard pages={pages} onChange={next => change(withPages(latest.current, next))}
           onRebuild={instruction => void assist("board", instruction)} generating={ai.board} disabled={busy}
-          onSelect={position => { setPageId(pages[position]?.id || ""); switchTab("pages"); }} />
+          onSelect={position => { selectPage(pages[position]?.id || ""); switchTab("pages"); }} />
           : tab === "cast" ? <Cast draftId={draft.id} characters={draft.characters} style={draft.style}
             onRecognize={() => void assist("cast")} recognizing={ai.cast}
             canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
@@ -444,7 +538,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
             onCharacters={changeCharacters} />
           : <div className={preview ? styles.preview : styles.layout}>
             {!preview && <div className={styles.strip} aria-label="页面缩略图">
-              {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
+              {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => selectPage(p.id)}>
                 {p.imageUrl ? <Image src={p.imageUrl} width={76} height={76} alt="" /> : <ImageSquare size={30} />}
                 <strong>{pageName(p)}</strong><small>{p.imageStatus === "pending" && !requests.current.has(p.id) ? "已中断" : imageLabel[p.imageStatus]}</small>
               </button>)}
@@ -465,9 +559,9 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
                 />
               </div>
               <div className={styles.turn}>
-                <IconButton label="上一页" disabled={!index} onClick={() => setPageId(pages[index - 1].id)}><CaretLeft /></IconButton>
+                <IconButton label="上一页" disabled={!index} onClick={() => selectPage(pages[index - 1].id)}><CaretLeft /></IconButton>
                 <strong>{pageName(page)} · {index + 1} / {pages.length}</strong>
-                <IconButton label="下一页" disabled={index === pages.length - 1} onClick={() => setPageId(pages[index + 1].id)}><CaretRight /></IconButton>
+                <IconButton label="下一页" disabled={index === pages.length - 1} onClick={() => selectPage(pages[index + 1].id)}><CaretRight /></IconButton>
               </div>
             </div>
             {preview ? <div className={styles.footer}>
@@ -576,12 +670,17 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     {historyOpen && <AdaptivePanel title="修订历史" onClose={() => setHistoryOpen(false)}>
       <div className={styles.history}>
         <Button busy={busy} disabled={!!requests.current.size} onClick={() => void commit("snapshot")}>保存为新版本</Button>
+        <p className={styles.publishHint}>
+          自动版本保留最近 {DRAFT_AUTO_REVISION_LIMIT} 个；钉住的版本最多 {DRAFT_PINNED_REVISION_LIMIT} 个，不占自动名额。
+          恢复会回滚文字与版面样式，插画保持当前。
+        </p>
         {error && <Toast tone="error">{error}</Toast>}
-        {[...draft.revisions].reverse().map(r => <details key={r.revision}>
-          <summary>第 {r.revision} 版 · {new Date(r.createdAt).toLocaleString("zh-CN")}{r.revision === revision && " · 当前"}</summary>
-          {r.pages.map(p => <div key={p.id}>{p.imageUrl && <Image alt={pageName(p)} src={p.imageUrl} width={48} height={48} />}<span>{pageName(p)} · {p.text}</span></div>)}
-          {r.revision !== revision && <Button variant="secondary" disabled={busy || !!requests.current.size} onClick={() => void commit(r.revision)}>恢复为新版本</Button>}
-        </details>)}
+        {pinnedVersions.length > 0 && <>
+          <h3>钉住</h3>
+          {pinnedVersions.map(renderRevision)}
+        </>}
+        <h3>自动</h3>
+        {autoVersions.map(renderRevision)}
       </div>
     </AdaptivePanel>}
   </main>;

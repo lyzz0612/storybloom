@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   applyDraftPages,
   createDraftRecord,
-  currentRevision,
   pageCharacters,
   withRecognizedCharacters,
 } from "@/lib/drafts/draft-model";
@@ -21,12 +20,12 @@ function book(id: string, title: string, draftId?: string, updatedAt = "2026-01-
 describe("draft workspace", () => {
   it("only retries the failed page, even if the user reordered pages or edited text during generation", () => {
     const draft = createDraftRecord({ innerTexts: ["春", "夏"] });
-    const [cover, first, second, back] = currentRevision(draft).pages;
+    const [cover, first, second, back] = draft.pages;
     const failed = updatePage(draft, first.id, { imageStatus: "failed" });
     const retry = updatePage(failed, first.id, { imageStatus: "pending" });
-    const moved = applyDraftPages(retry, [cover, { ...second, page: 1 }, { ...currentRevision(retry).pages[1], page: 2, text: "春天" }, back]);
+    const moved = applyDraftPages(retry, [cover, { ...second, page: 1 }, { ...retry.pages[1], page: 2, text: "春天" }, back]);
     const complete = updatePage(moved, first.id, { imageUrl: "example", imageStatus: "complete" });
-    const pages = currentRevision(complete).pages;
+    const pages = complete.pages;
     expect(pages[2]).toEqual({ ...first, page: 2, text: "春天", imageUrl: "example", imageStatus: "complete" });
     expect(pages[1]).toEqual({ ...second, page: 1 });
     expect(unfinishedPages(pages)).toEqual(["封面", "第 1 页", "封底"]);
@@ -39,7 +38,7 @@ describe("draft workspace", () => {
       { id: "char_child", name: "小满", role: "child", source: "story" },
       { id: "char_mom", name: "妈妈", role: "parent", source: "story" },
     ];
-    const target = currentRevision(draft).pages[1];
+    const target = draft.pages[1];
     const changed = updatePage(draft, target.id, { characterIds: ["char_mom"] });
 
     expect(textChanges(draft, changed)).toEqual([{
@@ -48,8 +47,8 @@ describe("draft workspace", () => {
       description: target.description,
       characterIds: ["char_mom"],
     }]);
-    expect(pageCharacters(changed, currentRevision(changed).pages[1]).map(character => character.name)).toEqual(["妈妈"]);
-    expect(illustrationInput(changed, currentRevision(changed).pages[1]).characters.map(character => character.name)).toEqual(["妈妈"]);
+    expect(pageCharacters(changed, changed.pages[1]).map(character => character.name)).toEqual(["妈妈"]);
+    expect(illustrationInput(changed, changed.pages[1]).characters.map(character => character.name)).toEqual(["妈妈"]);
 
     const legacyPage = { ...target, characterIds: undefined };
     expect(illustrationInput(draft, legacyPage).characters).toHaveLength(2);
@@ -68,12 +67,12 @@ describe("draft workspace", () => {
       },
       { id: "char_robot", name: "机器人", role: "other", source: "manual" },
     ];
-    const pages = currentRevision(draft).pages.map(page => ({ ...page, characterIds: ["char_child", "char_robot"] }));
+    const pages = draft.pages.map(page => ({ ...page, characterIds: ["char_child", "char_robot"] }));
     const selected = applyDraftPages(draft, pages);
     const next = withRecognizedCharacters(selected, [
       { name: "小满", role: "child", appearance: "短发", pages: [2] },
     ]);
-    const nextPages = currentRevision(next).pages;
+    const nextPages = next.pages;
 
     expect(next.characters.map(character => character.name)).toEqual(["满满", "机器人"]);
     expect(next.characters[0].referenceImage).toEqual(draft.characters[0].referenceImage);

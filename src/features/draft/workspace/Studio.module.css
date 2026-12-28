@@ -27,6 +27,7 @@
 .history details { border-top: 1px solid var(--sb-line); padding: var(--sb-space-4) 0; }
 .history summary { cursor: pointer; font-weight: bold; }
 .history details div { display: flex; align-items: center; gap: var(--sb-space-3); margin-block: var(--sb-space-3); font-size: var(--sb-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.history details input { flex: 1; min-width: 0; }
 .history img { object-fit: contain; }
 .publish { display: grid; gap: var(--sb-space-4); }
 .publish fieldset { display: grid; gap: var(--sb-space-3); margin: 0; padding: 0; border: 0; }

@@ -36,7 +36,7 @@ export async function publishDraft(
   const draft = getDraft(userId, draftId);
   if (!draft) throw new BookStoreError("BOOK_NOT_FOUND", "没有找到这份草稿。");
 
-  const { pages } = currentRevision(draft);
+  const pages = draft.pages;
   const unfinished = pages.filter((page) => page.imageStatus !== "complete" || !page.imageUrl);
   if (unfinished.length) {
     const numbers = unfinished.map((page) => page.page).join("、");

@@ -6,13 +6,16 @@ import { createWorkspaceId } from "@/lib/content-id";
 import type { DraftCharacter } from "@/lib/draft-characters";
 import { draftStoryPageTexts, draftStoryText } from "@/lib/draft-cast";
 import {
+  countInnerPages,
   currentRevision,
+  summarizeRevision,
   validBoard,
   withRecognizedCharacters,
   type DraftPage,
 } from "@/lib/drafts/draft-model";
-import { presentDraft } from "@/lib/drafts/draft-present";
+import { presentDraft, presentRevision } from "@/lib/drafts/draft-present";
 import {
+  applyDraftRevisionPatch,
   createDraft,
   deleteDraft,
   DraftStoreError,
@@ -46,6 +49,7 @@ import {
 
 const DELETE_DRAFT_CONFIRMATION = "DELETE_DRAFT";
 const DELETE_PAGE_CONFIRMATION = "DELETE_DRAFT_PAGE";
+const DELETE_REVISION_CONFIRMATION = "DELETE_DRAFT_REVISION";
 const PUBLISH_CONFIRMATION = "PUBLISH_DRAFT";
 
 const idInput = z.object({ draftId: draftIdSchema }).strict();
@@ -127,6 +131,29 @@ const revisionInput = z.object({
   revision: z.number().int().min(1),
 }).strict();
 
+const snapshotInput = z.object({
+  draftId: draftIdSchema,
+  /** Optional name for the version, e.g. "定稿给奶奶". */
+  label: z.string().max(200).optional(),
+  /** Pinned versions survive the automatic window. */
+  pin: z.boolean().optional(),
+}).strict();
+
+const updateRevisionInput = z.object({
+  draftId: draftIdSchema,
+  revision: z.number().int().min(1),
+  /** null clears the name; omitted keeps it. */
+  label: z.string().max(200).nullable().optional(),
+  pinned: z.boolean().optional(),
+}).strict().refine(value => value.label !== undefined || value.pinned !== undefined,
+  "至少提供 label 或 pinned。");
+
+const getInput = z.object({
+  draftId: draftIdSchema,
+  /** true 时附带每个版本的完整页面；默认只给版本摘要，避免撑爆上下文。 */
+  includeRevisions: z.boolean().default(false),
+}).strict();
+
 const characterInput = z.object({
   /** Omit to create a character; supply an existing id to retain its reference image. */
   id: pageIdSchema.optional(),
@@ -197,11 +224,14 @@ export const draftTool: McpToolDefinition = {
       },
     },
     get: {
-      description: "读取一份自己拥有的完整草稿。",
-      schema: idInput,
-      handler: ({ requireUser }, input: z.infer<typeof idInput>) => {
+      description: "读取一份自己拥有的完整草稿；默认只返回版本摘要，includeRevisions=true 才附带每个版本的页面。",
+      schema: getInput,
+      handler: ({ requireUser }, input: z.infer<typeof getInput>) => {
         const user = requireUser();
-        return { draft: presentDraft(ownedDraft(user.id, input.draftId)) };
+        const draft = ownedDraft(user.id, input.draftId);
+        return input.includeRevisions
+          ? { draft: presentDraft(draft), revisions: draft.revisions }
+          : { draft: presentDraft(draft) };
       },
     },
     create: {
@@ -245,10 +275,10 @@ export const draftTool: McpToolDefinition = {
       handler: ({ requireUser }, input: z.infer<typeof addPageInput>) => {
         const user = requireUser();
         const draft = ownedDraft(user.id, input.draftId);
-        const revision = currentRevision(draft);
-        const insertAt = input.page ?? revision.pageCount + 1;
-        if (insertAt > revision.pageCount + 1) {
-          throw new McpCommandError(`插入位置必须在 1 至 ${revision.pageCount + 1} 之间。`);
+        const pageCount = countInnerPages(draft.pages);
+        const insertAt = input.page ?? pageCount + 1;
+        if (insertAt > pageCount + 1) {
+          throw new McpCommandError(`插入位置必须在 1 至 ${pageCount + 1} 之间。`);
         }
         const page: DraftPage = {
           id: createWorkspaceId("page"),
@@ -259,7 +289,7 @@ export const draftTool: McpToolDefinition = {
           characterIds: [],
           imageStatus: "empty",
         };
-        const pages = [...revision.pages];
+        const pages = [...draft.pages];
         pages.splice(insertAt, 0, page);
         return { draft: presentDraft(saveDraftPages(user.id, draft, pages)) };
       },
@@ -274,7 +304,7 @@ export const draftTool: McpToolDefinition = {
         if (input.characterIds?.some(id => !draft.characters.some(character => character.id === id))) {
           throw new McpCommandError("角色选择中包含草稿里不存在的角色。");
         }
-        const pages = currentRevision(draft).pages.map(page => page.id === target.id ? {
+        const pages = draft.pages.map(page => page.id === target.id ? {
           ...page,
           ...(input.text !== undefined ? { text: input.text } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
@@ -291,11 +321,11 @@ export const draftTool: McpToolDefinition = {
         const draft = ownedDraft(user.id, input.draftId);
         const target = ownedPage(draft, input.pageId);
         if (target.kind !== "inner") throw new McpCommandError("只能移动内页。");
-        const revision = currentRevision(draft);
-        if (input.toPage > revision.pageCount) {
-          throw new McpCommandError(`目标页码必须在 1 至 ${revision.pageCount} 之间。`);
+        const pageCount = countInnerPages(draft.pages);
+        if (input.toPage > pageCount) {
+          throw new McpCommandError(`目标页码必须在 1 至 ${pageCount} 之间。`);
         }
-        const pages = [...revision.pages];
+        const pages = [...draft.pages];
         const from = pages.findIndex(page => page.id === target.id);
         const [moved] = pages.splice(from, 1);
         pages.splice(input.toPage, 0, moved);
@@ -311,46 +341,99 @@ export const draftTool: McpToolDefinition = {
         const draft = ownedDraft(user.id, input.draftId);
         const target = ownedPage(draft, input.pageId);
         if (target.kind !== "inner") throw new McpCommandError("封面和封底不能删除。");
-        const revision = currentRevision(draft);
-        if (revision.pageCount <= BOOK_INNER_PAGE_MIN) {
+        const pageCount = countInnerPages(draft.pages);
+        if (pageCount <= BOOK_INNER_PAGE_MIN) {
           throw new McpCommandError(`绘本至少保留 ${BOOK_INNER_PAGE_MIN} 张内页。`);
         }
         return {
           draft: presentDraft(saveDraftPages(
             user.id,
             draft,
-            revision.pages.filter(page => page.id !== target.id),
+            draft.pages.filter(page => page.id !== target.id),
           )),
         };
       },
     },
     list_revisions: {
-      description: "列出草稿保留的修订及其页面快照。",
+      description: "列出版本历史摘要（版本号、时间、名称、钉住、内页数、文字预览），不含页面正文；需要正文用 get_revision。",
       schema: idInput,
       handler: ({ requireUser }, input: z.infer<typeof idInput>) => {
         const user = requireUser();
         const draft = ownedDraft(user.id, input.draftId);
-        return { draftId: draft.id, revisions: draft.revisions };
+        return { draftId: draft.id, current: currentRevision(draft).revision, revisions: draft.revisions.map(summarizeRevision) };
       },
     },
-    snapshot: {
-      description: "把当前页面保存为新的修订快照，不改写历史。",
-      schema: idInput,
-      handler: ({ requireUser }, input: z.infer<typeof idInput>) => {
-        const user = requireUser();
-        ownedDraft(user.id, input.draftId);
-        return { draft: presentDraft(updateOwnedDraft(user.id, input.draftId, { snapshot: true })) };
-      },
-    },
-    restore: {
-      description: "把指定修订复制为新的当前修订；整本页面恢复会触发现有任务退休逻辑。",
+    get_revision: {
+      description: "读取某一个历史版本的版面设置与页面正文（不含插画）。",
       schema: revisionInput,
       handler: ({ requireUser }, input: z.infer<typeof revisionInput>) => {
         const user = requireUser();
-        ownedDraft(user.id, input.draftId);
+        const draft = ownedDraft(user.id, input.draftId);
+        const revision = draft.revisions.find(item => item.revision === input.revision);
+        if (!revision) throw new McpCommandError("没有找到这个版本。");
+        return { revision: presentRevision(revision) };
+      },
+    },
+    snapshot: {
+      description: "把当前内容保存为新的版本，可附带名称（label）或钉住（pin）；内容与最新版本一致时复用而不新增，返回 created 表示是否真的建了新版本。",
+      schema: snapshotInput,
+      handler: ({ requireUser }, input: z.infer<typeof snapshotInput>) => {
+        const user = requireUser();
+        const result = applyDraftRevisionPatch(user.id, input.draftId, {
+          action: "snapshot",
+          ...(input.label === undefined ? {} : { label: input.label }),
+          ...(input.pin === undefined ? {} : { pin: input.pin }),
+        });
+        if (!result) throw new McpCommandError("没有找到这份草稿，或你无权访问。");
+        const revision = currentRevision(result.draft);
         return {
-          draft: presentDraft(updateOwnedDraft(user.id, input.draftId, { restore: input.revision })),
+          revision: result.revision,
+          created: result.created,
+          ...(revision.label ? { label: revision.label } : {}),
+          pinned: revision.pinned,
+          ...(result.created ? {} : { duplicateOf: result.revision }),
         };
+      },
+    },
+    update_revision: {
+      description: "给某个版本命名或钉住/取消钉住；钉住版本不占自动版本名额，上限由服务端限制。",
+      schema: updateRevisionInput,
+      handler: ({ requireUser }, input: z.infer<typeof updateRevisionInput>) => {
+        const user = requireUser();
+        const result = applyDraftRevisionPatch(user.id, input.draftId, {
+          action: "rename",
+          revision: input.revision,
+          ...(input.label === undefined ? {} : { label: input.label }),
+          ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+        });
+        if (!result) throw new McpCommandError("没有找到这份草稿，或你无权访问。");
+        const draft = presentDraft(result.draft);
+        return { revision: result.revision, revisions: draft.revisions };
+      },
+    },
+    delete_revision: {
+      description: `删除一个历史版本（当前版本不能删除）；需要 confirmation="${DELETE_REVISION_CONFIRMATION}"。`,
+      schema: z.object({
+        draftId: draftIdSchema,
+        revision: z.number().int().min(1),
+        confirmation: z.literal(DELETE_REVISION_CONFIRMATION),
+      }).strict(),
+      confirmation: DELETE_REVISION_CONFIRMATION,
+      handler: ({ requireUser }, input: { draftId: string; revision: number }) => {
+        const user = requireUser();
+        const result = applyDraftRevisionPatch(user.id, input.draftId, { action: "delete", revision: input.revision });
+        if (!result) throw new McpCommandError("没有找到这份草稿，或你无权访问。");
+        return { deleted: input.revision, revisions: presentDraft(result.draft).revisions };
+      },
+    },
+    restore: {
+      description: "把指定版本复制为新的当前版本：版面样式与页面文字会回滚，插画保持当前不变。",
+      schema: revisionInput,
+      handler: ({ requireUser }, input: z.infer<typeof revisionInput>) => {
+        const user = requireUser();
+        const result = applyDraftRevisionPatch(user.id, input.draftId, { action: "restore", revision: input.revision });
+        if (!result) throw new McpCommandError("没有找到这份草稿，或你无权访问。");
+        return { draft: presentDraft(result.draft), revision: result.revision };
       },
     },
     set_characters: {
@@ -404,7 +487,7 @@ export const draftTool: McpToolDefinition = {
         return {
           draft: presentDraft(updateOwnedDraft(user.id, latest.id, {
             characters: next.characters,
-            pages: currentRevision(next).pages,
+            pages: next.pages,
           })),
         };
       },
@@ -419,13 +502,13 @@ export const draftTool: McpToolDefinition = {
             await generateOwnedDraftBoard(user.id, input.draftId, input.instruction),
             "没有找到这份草稿，或你无权访问。",
           );
-          if (!validBoard(generated.board, currentRevision(generated.draft).pageCount)) {
+          if (!validBoard(generated.board, countInnerPages(generated.draft.pages))) {
             throw new McpCommandError("AI 返回的分镜或画面描述不完整，原草稿未修改。");
           }
-          const sourcePages = currentRevision(generated.draft).pages;
+          const sourcePages = generated.draft.pages;
           const latest = ownedDraft(user.id, input.draftId);
           const signature = (pages: DraftPage[]) => pages.map(page => page.id).join("|");
-          if (signature(sourcePages) !== signature(currentRevision(latest).pages)) {
+          if (signature(sourcePages) !== signature(latest.pages)) {
             throw new McpCommandError("生成期间页面已变化，分镜结果未应用。");
           }
           const pages = sourcePages.map((page, index): DraftPage => {

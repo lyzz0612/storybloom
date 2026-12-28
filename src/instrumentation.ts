@@ -43,5 +43,23 @@ export async function register() {
     } catch (error) {
       console.error("[fonts] fontconfig setup failed", error);
     }
+    // Regenerated illustrations leave their previous file behind; sweep on boot
+    // and once a day. The timer stays out of the process exit path.
+    try {
+      const { applyStoredSettings } = await import("@/lib/admin/app-settings");
+      applyStoredSettings();
+      const { sweepOrphanDraftMedia, MEDIA_SWEEP_INTERVAL_MS } = await import("@/lib/drafts/media-sweep");
+      const run = () => {
+        void sweepOrphanDraftMedia()
+          .then(({ removed, graceDays }) => {
+            if (removed > 0) console.info(`[media-sweep] removed ${removed} orphan draft image(s), grace ${graceDays}d`);
+          })
+          .catch(error => console.error("[media-sweep] sweep failed", error));
+      };
+      run();
+      setInterval(run, MEDIA_SWEEP_INTERVAL_MS).unref();
+    } catch (error) {
+      console.error("[media-sweep] startup sweep failed", error);
+    }
   }
 }

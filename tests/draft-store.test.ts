@@ -13,10 +13,8 @@ import {
   updateStylePreset,
 } from "@/lib/book-style-presets";
 import { readMediaObject, removeMediaDirectory, writeMediaObject } from "@/lib/media/media-store";
-import { currentRevision, DRAFT_REVISION_LIMIT } from "@/lib/drafts/draft-model";
-import {
-  createDraft, createDraftFromBook, deleteDraft, DraftStoreError, getDraft, listDrafts, updateDraft,
-} from "@/lib/drafts/draft-store";
+import { applyDraftRevisionPatch, createDraft, createDraftFromBook, deleteDraft, DraftStoreError, getDraft, listDrafts, updateDraft } from "@/lib/drafts/draft-store";
+import { countInnerPages, DRAFT_AUTO_REVISION_LIMIT } from "@/lib/drafts/draft-model";
 import { presentDraft } from "@/lib/drafts/draft-present";
 
 let root: string;
@@ -57,21 +55,73 @@ describe("draft store", () => {
     expect(getDatabase().prepare("SELECT * FROM draft_revisions").all()).toEqual([]);
   });
 
-  it("autosaves the latest revision and restores without rewriting history", () => {
+  it("autosaves the latest revision, snapshots on demand and restores without rewriting history", () => {
     const draft = createDraft("alice", seed)!;
-    const pages = currentRevision(draft).pages;
-    updateDraft("alice", draft.id, { snapshot: true });
+    const pages = draft.pages;
     pages[1].text = "新文字";
-    pages[1].imageStatus = "failed";
     const saved = updateDraft("alice", draft.id, { pages })!;
-    expect(saved.revisions).toHaveLength(2);
-    expect(currentRevision(saved).pages).toEqual(pages);
-    const restored = updateDraft("alice", draft.id, { restore: 1 })!;
-    expect(restored.revisions.map(r => r.pages[1].text)).toEqual(["月亮", "新文字", "月亮"]);
+    expect(saved.revisions).toHaveLength(1);
+    expect(saved.pages[1].text).toBe("新文字");
+
+    const snapshot = applyDraftRevisionPatch("alice", draft.id, { action: "snapshot", label: "初稿" })!;
+    expect(snapshot.created).toBe(true);
+    expect(snapshot.draft.revisions.at(-1)).toMatchObject({ revision: 2, label: "初稿", pinned: false });
+    expect(snapshot.draft.revisions[0].meta).toMatchObject({ title: "星星" });
+
+    pages[1].text = "再改";
+    updateDraft("alice", draft.id, { pages });
+    const restored = applyDraftRevisionPatch("alice", draft.id, { action: "restore", revision: 1 })!;
+    expect(restored.draft.revisions.map(r => r.pages[1].text)).toEqual(["月亮", "新文字", "月亮"]);
+    expect(restored.draft.pages[1].text).toBe("月亮");
     expect(getDatabase().prepare("SELECT text FROM draft_pages WHERE page = 1").get()).toEqual({ text: "月亮" });
-    for (let i = 0; i < DRAFT_REVISION_LIMIT; i++) updateDraft("alice", draft.id, { snapshot: true });
-    expect(getDraft("alice", draft.id)?.revisions).toHaveLength(DRAFT_REVISION_LIMIT);
-    expect(() => updateDraft("alice", draft.id, { restore: 1 })).toThrow(DraftStoreError);
+
+    // 回滚的内容与上一版一致时不再追加版本，避免历史被空版本挤占。
+    const merged = applyDraftRevisionPatch("alice", draft.id, { action: "snapshot" })!;
+    expect(merged.created).toBe(false);
+
+    for (let i = 0; i < DRAFT_AUTO_REVISION_LIMIT; i++) {
+      const next = getDraft("alice", draft.id)!.pages.map(page =>
+        page.page === 1 ? { ...page, text: `第${i}版` } : page);
+      updateDraft("alice", draft.id, { pages: next });
+      applyDraftRevisionPatch("alice", draft.id, { action: "snapshot" });
+    }
+    expect(getDraft("alice", draft.id)?.revisions).toHaveLength(DRAFT_AUTO_REVISION_LIMIT);
+    expect(() => applyDraftRevisionPatch("alice", draft.id, { action: "restore", revision: 1 })).toThrow(DraftStoreError);
+  });
+
+  it("keeps pinned versions outside the automatic window and rolls style back with them", () => {
+    const draft = createDraft("alice", seed)!;
+    const pages = draft.pages.map(page =>
+      page.page === 1 ? { ...page, text: "第一稿" } : page);
+    updateDraft("alice", draft.id, { pages, theme: "warm", summary: "初版简介" });
+    const first = applyDraftRevisionPatch("alice", draft.id, { action: "snapshot", label: "定稿", pin: true })!;
+    expect(first.created).toBe(true);
+    const pinnedRevision = first.revision;
+    expect(first.draft.revisions.at(-1)?.meta).toMatchObject({ theme: "warm", summary: "初版简介" });
+
+    updateDraft("alice", draft.id, { theme: "night", summary: "新版简介" });
+    for (let i = 0; i < DRAFT_AUTO_REVISION_LIMIT + 3; i++) {
+      const next = getDraft("alice", draft.id)!.pages.map(page =>
+        page.page === 1 ? { ...page, text: `第${i}轮` } : page);
+      updateDraft("alice", draft.id, { pages: next });
+      applyDraftRevisionPatch("alice", draft.id, { action: "snapshot" });
+    }
+    const churned = getDraft("alice", draft.id)!;
+    expect(churned.revisions).toHaveLength(DRAFT_AUTO_REVISION_LIMIT + 1);
+    expect(churned.revisions.find(r => r.revision === pinnedRevision)?.label).toBe("定稿");
+
+    const restored = applyDraftRevisionPatch("alice", draft.id, { action: "restore", revision: pinnedRevision })!;
+    expect(restored.draft).toMatchObject({ theme: "warm", summary: "初版简介" });
+    expect(restored.draft.revisions.at(-1)?.label).toBeUndefined();
+    expect(restored.draft.revisions.at(-1)?.pinned).toBe(false);
+  });
+
+  it("rejects renaming a missing version and deleting the current one", () => {
+    const draft = createDraft("alice", seed)!;
+    expect(() => applyDraftRevisionPatch("alice", draft.id, { action: "rename", revision: 9, label: "x" }))
+      .toThrow(DraftStoreError);
+    expect(() => applyDraftRevisionPatch("alice", draft.id, { action: "delete", revision: 1 }))
+      .toThrow(DraftStoreError);
   });
 
   it("persists per-page character selections through partial autosaves", () => {
@@ -82,19 +132,19 @@ describe("draft store", () => {
         { id: "char_mom", name: "妈妈", role: "parent", source: "manual" },
       ],
     });
-    const page = currentRevision(draft).pages[1];
+    const page = draft.pages[1];
     const saved = updateDraft("alice", draft.id, {
       pageTexts: [{ id: page.id, text: page.text, description: page.description, characterIds: ["char_mom"] }],
     })!;
 
-    expect(currentRevision(saved).pages[1].characterIds).toEqual(["char_mom"]);
-    expect(currentRevision(getDraft("alice", draft.id)!).pages[1].characterIds).toEqual(["char_mom"]);
-    expect(currentRevision(saved).pages[0].characterIds).toEqual([]);
+    expect(saved.pages[1].characterIds).toEqual(["char_mom"]);
+    expect(getDraft("alice", draft.id)!.pages[1].characterIds).toEqual(["char_mom"]);
+    expect(saved.pages[0].characterIds).toEqual([]);
   });
 
   it("rejects unsafe image references and invalid page data without modifying the draft", () => {
     const draft = createDraft("alice", seed)!;
-    const pages = currentRevision(draft).pages;
+    const pages = draft.pages;
     expect(() => updateDraft("alice", draft.id, { pages: [pages[0]] })).toThrow(DraftStoreError);
     expect(() => updateDraft("alice", draft.id, { pages: pages.map(p => ({ ...p, imageUrl: "../secret" })) }))
       .toThrow(DraftStoreError);
@@ -107,19 +157,19 @@ describe("draft store", () => {
     const source = createDraft("alice", seed)!;
     const book = await publishBook("alice", {
       title: seed.title, style: "fairytale", characters: [{ role: "child", name: "小满" }],
-      pages: currentRevision(source).pages.map(p => ({ ...p, imageUrl })),
+      pages: source.pages.map(p => ({ ...p, imageUrl })),
     });
     expect(await createDraftFromBook("bob", book.id)).toBeNull();
     const copy = (await createDraftFromBook("alice", book.id))!;
     expect(copy.characters[0].name).toBe("小满");
-    expect(currentRevision(copy).pages.every(page =>
+    expect(copy.pages.every(page =>
       page.characterIds?.length === 1 && page.characterIds[0] === copy.characters[0].id)).toBe(true);
     expect(copy.style).toBe("fairytale");
     updateDraft("alice", copy.id, { title: "副本" });
     expect(getBook("alice", book.id)).toEqual(book);
     await removeMediaDirectory("books", `alice/${book.id}`);
     const saved = getDraft("alice", copy.id)!;
-    const urls = currentRevision(saved).pages.map((page) => page.imageUrl);
+    const urls = saved.pages.map((page) => page.imageUrl);
     expect(urls.every((url) => url?.startsWith(`/api/media/drafts/alice/${copy.id}/`))).toBe(true);
     const storedPath = decodeURIComponent(urls[0]!.slice("/api/media/drafts/".length));
     expect((await readMediaObject("drafts", storedPath))?.data.length).toBeGreaterThan(0);
@@ -143,7 +193,7 @@ describe("draft store", () => {
     expect(draft).toMatchObject({ theme: "night", summary: "封面简介", isbn: "978-0-000" });
     const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).png().toBuffer();
     const imageUrl = `data:image/png;base64,${bytes.toString("base64")}`;
-    const pages = currentRevision(draft).pages.map((page) => ({
+    const pages = draft.pages.map((page) => ({
       ...page, imageStatus: "complete" as const, imageUrl,
     }));
     const saved = updateDraft("alice", draft.id, { pages, theme: "warm", summary: "新简介", isbn: "" })!;
@@ -172,7 +222,7 @@ describe("draft store", () => {
     const source = createDraft("alice", { ...seed, theme: "warm" })!;
     const book = await publishBook("alice", {
       title: seed.title, style: "cartoon", theme: "warm", characters: [],
-      pages: currentRevision(source).pages.map(({ kind, page, text }) => ({ kind, page, text })),
+      pages: source.pages.map(({ kind, page, text }) => ({ kind, page, text })),
     });
     updateLayoutPreset({
       id: "warm", name: "暖纸", paper: "#010203", ink: "#000000", accent: "#000000", font: "sans",
@@ -203,7 +253,7 @@ describe("draft store", () => {
     }];
     updateDraft("alice", draft.id, { characters });
     const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).png().toBuffer();
-    const pages = currentRevision(getDraft("alice", draft.id)!).pages.map((page) => ({
+    const pages = getDraft("alice", draft.id)!.pages.map((page) => ({
       ...page, imageStatus: "complete" as const, imageUrl: `data:image/png;base64,${bytes.toString("base64")}`,
     }));
     updateDraft("alice", draft.id, { pages });

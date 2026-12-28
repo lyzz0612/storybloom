@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /**
  * Idempotent schema for the single-file persistence layer.
@@ -285,12 +285,14 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS draft_pages (
     draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE, page INTEGER NOT NULL,
     id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, description TEXT NOT NULL,
+    character_ids TEXT,
     image_url TEXT, image_status TEXT NOT NULL CHECK(image_status IN ('empty','pending','complete','failed')),
     PRIMARY KEY(draft_id, page), UNIQUE(draft_id, id)
   )`,
   `CREATE TABLE IF NOT EXISTS draft_revisions (
     draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE, revision INTEGER NOT NULL,
     created_at TEXT NOT NULL, page_count INTEGER NOT NULL, pages_snapshot TEXT NOT NULL,
+    meta_snapshot TEXT, label TEXT, pinned INTEGER NOT NULL DEFAULT 0, content_hash TEXT,
     PRIMARY KEY(draft_id, revision)
   )`,
   // Background AI work outlives the request that started it. `process_id` is
@@ -399,4 +401,14 @@ export const ADDED_COLUMNS: ReadonlyArray<{ table: string; column: string; defin
   { table: "books", column: "r2_prefix", definition: "TEXT" },
   // Registry font picked for a layout preset; NULL keeps the legacy serif/sans.
   { table: "layout_presets", column: "font_id", definition: "TEXT" },
+  // A revision records the layout settings of its moment; NULL on revisions
+  // written before layout was versioned, which restore reads as "keep current".
+  { table: "draft_revisions", column: "meta_snapshot", definition: "TEXT" },
+  { table: "draft_revisions", column: "label", definition: "TEXT" },
+  // Pinned revisions never consume the automatic 20-version window.
+  { table: "draft_revisions", column: "pinned", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "draft_revisions", column: "content_hash", definition: "TEXT" },
+  // The live page row now carries its cast selection, so a version snapshot is
+  // the only other copy of it.
+  { table: "draft_pages", column: "character_ids", definition: "TEXT" },
 ];

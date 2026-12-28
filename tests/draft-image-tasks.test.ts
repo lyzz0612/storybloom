@@ -13,7 +13,7 @@ import {
   getDraft,
   updateDraft,
 } from "@/lib/drafts/draft-store";
-import { currentRevision, type DraftPage } from "@/lib/drafts/draft-model";
+import { countInnerPages, type DraftPage } from "@/lib/drafts/draft-model";
 
 let root: string;
 beforeEach(async () => {
@@ -33,7 +33,7 @@ const IMAGE = "data:image/webp;base64,UklGRg==";
 
 function setup() {
   const draft = createDraft("alice", { title: "月亮", innerTexts: ["月亮"] })!;
-  const page = currentRevision(draft).pages[1];
+  const page = draft.pages[1];
   const task = createAiTask({
     userId: "alice",
     kind: "draft_illustration",
@@ -51,7 +51,7 @@ function setup() {
 }
 
 function page(draftId: string, pageId: string): DraftPage {
-  return currentRevision(getDraft("alice", draftId)!).pages.find((p) => p.id === pageId)!;
+  return getDraft("alice", draftId)!.pages.find((p) => p.id === pageId)!;
 }
 
 describe("draft page image tasks", () => {
@@ -121,7 +121,7 @@ describe("draft page image tasks", () => {
   it("retires the attempt when the draft replaces its pages", () => {
     const { draftId, taskId } = setup();
     const draft = getDraft("alice", draftId)!;
-    const pages = currentRevision(draft).pages.map((item) =>
+    const pages = draft.pages.map((item) =>
       item.imageJobId ? { ...item, text: "改过的文字" } : item,
     );
     updateDraft("alice", draftId, { pages });
@@ -132,7 +132,7 @@ describe("draft page image tasks", () => {
 describe("page edits and running attempts", () => {
   function startPage(draftId: string, position: number, description: string) {
     const draft = getDraft("alice", draftId)!;
-    const target = currentRevision(draft).pages[position];
+    const target = draft.pages[position];
     const task = createAiTask({
       userId: "alice",
       kind: "draft_illustration",
@@ -140,7 +140,7 @@ describe("page edits and running attempts", () => {
       pageId: target.id,
       payload: {
         draftId, pageKind: target.kind, page: target.page,
-        innerPageCount: currentRevision(draft).pageCount, title: draft.title,
+        innerPageCount: countInnerPages(draft.pages), title: draft.title,
         text: target.text, description, style: draft.style, characters: draft.characters,
       },
     });
@@ -149,7 +149,7 @@ describe("page edits and running attempts", () => {
   }
 
   function editDescription(draftId: string, position: number, description: string) {
-    const target = currentRevision(getDraft("alice", draftId)!).pages[position];
+    const target = getDraft("alice", draftId)!.pages[position];
     updateDraft("alice", draftId, {
       pageTexts: [{ id: target.id, text: target.text, description }],
     });

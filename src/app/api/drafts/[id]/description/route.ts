@@ -26,7 +26,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     const { id } = await params;
     const draft = getDraft(userId, id);
     if (!draft) return null;
-    const { pages } = currentRevision(draft);
+    const pages = draft.pages;
     if (!Number.isInteger(page) || !pages[page]) throw new SyntaxError();
     const connection = getTextConnection();
     // Every description request costs one daily generation.

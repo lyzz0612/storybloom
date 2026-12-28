@@ -2,10 +2,11 @@
 
 ## Context
 
-- 现状：`drafts` 行持有标题、`style`、`theme`、`summary`、`isbn`、`cover_style`、`back_style`、`characters`；`draft_pages` 持有当前页面（含图片字段）；`draft_revisions` 持有 `pages_snapshot`（整本页面 JSON，含 `imageUrl` / `imageStatus` 等）。
+- 现状：`drafts` 行持有标题、`style`、`theme`、`summary`、`isbn`、`cover_style`、`back_style`、`characters`；`draft_pages` 持有当前页面（含图片字段）；`draft_revisions` 持有 `pages_snapshot`（整本页面 JSON，含 `imageUrl` / `imageStatus` 等）。读取路径只读 `draft_revisions`，`draft_pages` 实际上只写不读——这也是自动保存必须原地改写修订的原因。
 - 写入路径只有一条：`writePages()` 先清空 `draft_pages` 再按「最新修订」重写，同时 upsert 最新修订，并把窗口外的修订行删掉。
 - 裁剪是 `revisions.slice(-20)`，DB 侧对应 `DELETE ... WHERE revision < revisions[0].revision`——它依赖「保留窗口连续」这个前提。
 - 自动保存由 `SaveQueue` 以 350ms 防抖驱动；`PATCH` 响应被 `Studio` 丢弃，只有 `commit()`（建版/恢复/发布）会消费返回值。
+- 自动保存必须原地改写最新修订，否则读取端看不到内容；这让「版本」与「当前状态」被绑在同一行上。
 - 插画文件写入发生在 `writeMediaObject` 之后、`commitDraftPageImage` 之前，命名带 `taskId`，旧文件无回收路径；`deleteDraft` 是唯一的目录级清理。
 - MCP 工具结果统一经过 `textResult()`，以两空格缩进的 JSON 作为单个 text block 返回，没有大小上限。
 
@@ -46,7 +47,16 @@ interface DraftRevision {
 }
 ```
 
-DB 上对应 `meta_snapshot TEXT`，`pages_snapshot` 保持列名不变但写入前剥掉图片字段。历史行里已有的图片字段在读取时忽略（`hydrate` 时 strip），不做数据回填——回填会把「旧版本的图」变成伪历史。
+DB 上对应 `meta_snapshot TEXT`，`pages_snapshot` 保持列名不变但写入前剥掉图片字段。历史行里已有的图片字段在读取时忽略（`hydrate` 时 strip），并由启动迁移直接清掉，不做文件回填——回填会把「旧版本的图」变成伪历史。
+
+**当前页面与版本分开存放。** 自动保存如果继续原地改写最新修订，那么「最新修订」恒等于当前内容，任何建版请求都会与它重复，去重规则会退化成「永不建版」。所以：
+
+```
+draft_pages      当前可见状态（文字 + 插画），自动保存只写这里
+draft_revisions  冻结的版本快照（文字 + 版面设置），只在版本边界写入
+```
+
+`draft_pages` 因此要补一列 `character_ids`——角色选择原本只存在于修订快照里，页面状态独立之后必须自己持有。
 
 **角色清单（`characters`）不进 meta。** 角色带 `referenceImage`，而角色离开卡司时 `retiredCharacterReferencePaths()` 会删掉对应的参考图文件；如果版本快照持有角色清单，恢复一个旧版本就可能引用已被删除的参考图。页面上的 `characterIds` 进快照，但恢复时按当前角色表过滤（与 `withRecognizedCharacters` 现有的过滤方式一致）。
 
@@ -71,9 +81,11 @@ characters  ← 不动（草稿级状态，与现有语义一致）
 ### D3 建版边界：操作节点 + 内容指纹
 
 ```
-打字 ──350ms 合并──▶ 自动保存（原地更新最新修订，不建版）
-切页 / 失焦 / 开始生图 / 发布 / 重建分镜 / 恢复 ──▶ 建版（append）
+打字 ──350ms 合并──▶ 自动保存（只更新当前页面，版本不动）
+切页 / 失焦 / 开始生图 / 发布 / 重建分镜 / 恢复 ──▶ 建版（把当前页面快照为新版本）
 ```
+
+版本一旦写入就不可变。这样「第 1 版」永远是最初的样子，恢复它也会连同当时的页数一起回来。
 
 建版前对 `{meta, pages(去图字段), pageCount}` 计算内容指纹（稳定序列化后 sha256，前 16 字节）。若与最新修订的 `content_hash` 相同，**不新增版本**，返回既有修订并标记 `created: false`。这同时解决两个问题：切换页面但什么都没改不会产生空版本；MCP 的 agent 重试不会堆出重复版本。
 
@@ -157,7 +169,7 @@ DB 侧必须同步把「区间删除」改成「集合删除」（`WHERE revisio
 
 ### D10 迁移顺序
 
-`SCHEMA_VERSION` 18 → 19，四列走 `ADDED_COLUMNS`（`meta_snapshot` 允许为空，`label` 可空，`pinned` 默认 0，`content_hash` 可空）。升级时**不回填** `meta_snapshot` 与 `content_hash`：前者无源可依，后者要回填就得逐行解析全部历史快照，收益仅是省掉一次「首版无 hash」的边界。
+`SCHEMA_VERSION` 18 → 19，`draft_revisions` 四列（`meta_snapshot` / `label` / `pinned` / `content_hash`）与 `draft_pages.character_ids` 都走 `ADDED_COLUMNS`。升级时**不回填** `meta_snapshot` 与 `content_hash`：前者无源可依，后者要回填就得逐行解析全部历史快照，收益仅是省掉一次「首版无 hash」的边界。`draft_pages` 的历史行由 `hydrate` 回落到修订快照里的角色选择。
 
 ## Risks / Trade-offs
 

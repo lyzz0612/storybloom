@@ -53,6 +53,13 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   { key: "R2_ACCESS_KEY_ID", label: "R2 Access Key ID", group: "storage", secret: true },
   { key: "R2_SECRET_ACCESS_KEY", label: "R2 Secret Access Key", group: "storage", secret: true },
   { key: "R2_DIRECTORY", label: "R2 目录（bucket 内路径，留空 = 根目录）", group: "storage", secret: false },
+  {
+    key: "MEDIA_ORPHAN_GRACE_DAYS",
+    label: "废弃插画保留天数（1~90，默认 2）",
+    group: "storage",
+    secret: false,
+    hint: "重画后不再被引用的插画，超过这个天数会被自动清理；天数越大，磁盘峰值越高。",
+  },
 ];
 
 const DEFINITIONS = new Map(SETTING_DEFINITIONS.map((item) => [item.key, item]));
@@ -195,6 +202,13 @@ export function saveSettings(changes: Record<string, string | null>) {
       } catch (error) {
         throw new SettingsError(error instanceof Error ? error.message : "R2 目录无效。");
       }
+    }
+    if (value !== null && key === "MEDIA_ORPHAN_GRACE_DAYS") {
+      const days = Number(value);
+      if (!Number.isInteger(days) || days < 1 || days > 90) {
+        throw new SettingsError("废弃插画保留天数必须是 1 到 90 之间的整数。");
+      }
+      value = String(days);
     }
     if (value !== null && value.length > MAX_VALUE_LENGTH) {
       throw new SettingsError(`${definition.label} 过长。`);
