@@ -21,6 +21,8 @@ import {
   pageCharacters,
   withRecognizedCharacters,
   type DraftPage,
+  type DraftRevision,
+  type DraftRevisionSummary,
   type RecognizedDraftCharacter,
   type StoryDraft,
   type StoryDraftView,
@@ -82,15 +84,17 @@ export default function Studio({ id }: { id: string }) {
 function Workspace({ initial }: { initial: StoryDraftView }) {
   const query = useSearchParams();
   const tab = tabs.find(t => t.value === query.get("tab"))?.value ?? "board";
-  const [draft, setDraft] = useState<StoryDraft>(initial);
-  const latest = useRef<StoryDraft>(initial);
-  const persisted = useRef<StoryDraft>(initial);
+  const [draft, setDraft] = useState<StoryDraftView>(initial);
+  const latest = useRef<StoryDraftView>(initial);
+  const persisted = useRef<StoryDraftView>(initial);
   const [layoutStyle, setLayoutStyle] = useState<BookStyleTokens>(initial.layoutStyle);
   const [label, setLabel] = useState<BookLabel>(initial.label);
   const [elementDefaults, setElementDefaults] = useState<BookPageElementDefaults>(initial.pageElements);
   const [styleOptions, setStyleOptions] = useState<BookStyleOptions>();
   const [pageId, setPageId] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [versionLabel, setVersionLabel] = useState("");
+  const [versionPin, setVersionPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ai, setAi] = useState<Record<AssistAction, boolean>>({ board: false, description: false, cast: false });
   const assistRunning = useRef(new Set<AssistAction>());
@@ -106,6 +110,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
   const [publishError, setPublishError] = useState("");
   const [publishLoading, setPublishLoading] = useState(false);
   const requests = useRef(new Set<string>());
+  const checkpointChain = useRef<Promise<void>>(Promise.resolve());
   const [views, setViews] = useState<Record<string, IllustrationView>>({});
   const mounted = useRef(true);
   useEffect(() => {
@@ -152,7 +157,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     page.kind === "cover" ? elementDefaults.cover : elementDefaults.back,
   ));
   const unfinished = unfinishedPages(shown);
-  const [queue] = useState(() => new SaveQueue(async value => {
+  const [queue] = useState(() => new SaveQueue<StoryDraftView>(async value => {
     const changes = textChanges(persisted.current, value);
     await drafts.update(value.id, {
       ...(changes === null ? { pages: currentRevision(value).pages } : changes.length ? { pageTexts: changes } : {}),
@@ -163,6 +168,29 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     persisted.current = value;
     if (latest.current === value) { setSaving(false); setSaveError(""); }
   }, cause => { setSaving(false); setSaveError(message(cause)); }));
+
+  function acceptVersions(next: StoryDraftView) {
+    // A background checkpoint must never overwrite typing that happened while
+    // its request was in flight; only the revision list belongs to the response.
+    const current = { ...latest.current, revisions: next.revisions };
+    latest.current = current;
+    setDraft(current);
+    persisted.current = { ...persisted.current, revisions: next.revisions };
+  }
+
+  function checkpoint(options: { label?: string; pin?: boolean } = {}) {
+    const run = checkpointChain.current.then(async () => {
+      await queue.flush();
+      const result = await drafts.snapshot(initial.id, options);
+      acceptVersions(result.draft);
+    });
+    checkpointChain.current = run.catch(() => undefined);
+    return run;
+  }
+
+  function backgroundCheckpoint() {
+    void checkpoint().catch(cause => setSaveError(message(cause)));
+  }
 
   useEffect(() => {
     const flush = () => { void queue.flush().catch(cause => setSaveError(message(cause))); };
@@ -230,9 +258,15 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
     window.history.replaceState(null, "", url);
+    backgroundCheckpoint();
   }
 
-  function change(next: StoryDraft, immediate = false) {
+  function selectPage(id: string) {
+    setPageId(id);
+    backgroundCheckpoint();
+  }
+
+  function change(next: StoryDraftView, immediate = false) {
     if (next === latest.current) return;
     latest.current = next;
     setDraft(next);
@@ -259,7 +293,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     setAi(current => ({ ...current, [action]: true }));
     setError(""); setNotice("");
     try {
-      await queue.flush();
+      if (action === "board") await checkpoint();
+      else await queue.flush();
       const requestDraft = latest.current;
       const sourcePages = currentRevision(requestDraft).pages;
       if (action === "board") {
@@ -292,7 +327,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
         const result = await pollTextTask<{ characters: RecognizedDraftCharacter[] }>(taskUrl("character-recognition", taskId), alive);
         const current = latest.current;
         const next = withRecognizedCharacters(current, result.characters);
-        const signature = (value: StoryDraft) => JSON.stringify({
+        const signature = (value: StoryDraftView) => JSON.stringify({
           characters: value.characters.map(({ id, name, recognizedName, role, appearance }) =>
             ({ id, name, recognizedName, role, appearance })),
           pages: currentRevision(value).pages.map(page => page.characterIds ?? null),
@@ -321,9 +356,8 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     setError("");
     setViews(current => ({ ...current, [target.id]: { status: "pending" } }));
     try {
-      // Persist the page first: the request carries this text, so an autosave
-      // landing afterwards must not look like a later edit.
-      await queue.flush();
+      // Freeze the exact text/style before the server starts the illustration.
+      await checkpoint();
       const latestPage = currentRevision(latest.current).pages.find(item => item.id === target.id) ?? target;
       const { taskId } = await contentRequest<{ taskId: string }>(
         "draft-illustration", "POST", illustrationInput(latest.current, latestPage),
@@ -362,12 +396,21 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     if (busy || requests.current.size || (action === "publish" && unfinished.length)) return;
     setBusy(true); setError(""); setBookId("");
     try {
+      await checkpointChain.current;
       await queue.flush();
-      const next = await drafts.update(draft.id, typeof action === "number" ? { restore: action } : { snapshot: true });
+      const snapshot = typeof action === "number" ? null : await drafts.snapshot(draft.id,
+        action === "snapshot" ? { label: versionLabel, pin: versionPin } : {});
+      const next = typeof action === "number"
+        ? await drafts.restore(draft.id, action)
+        : snapshot!.draft;
       persisted.current = latest.current = next;
       setDraft(next); setLayoutStyle(next.layoutStyle); setLabel(next.label);
       setElementDefaults(next.pageElements);
       setHistoryOpen(false); setSaving(false); setSaveError("");
+      if (action === "snapshot") {
+        setVersionLabel(""); setVersionPin(false);
+        setNotice(snapshot?.created ? "已保存为新版本。" : "内容与最新版本相同，已复用该版本。");
+      }
       if (action === "publish") {
         const replacing = publishChoice !== NEW_BOOK_TARGET;
         const book = await drafts.publish(
@@ -378,6 +421,24 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
         setBookId(book.id);
         setPublishOpen(false);
       }
+    } catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+
+  async function revise(revision: number, data: { label?: string; pinned?: boolean }) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      acceptVersions(await drafts.updateRevision(draft.id, revision, data));
+    } catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+
+  async function removeRevision(revision: number) {
+    if (busy || !window.confirm(`确定删除第 ${revision} 版吗？当前内容不受影响。`)) return;
+    setBusy(true); setError("");
+    try {
+      acceptVersions(await drafts.deleteRevision(draft.id, revision));
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
@@ -411,7 +472,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       ))}
     <PageHeader title={draft.title} eyebrow={`草稿 · 第 ${revision} 版`} description={saveError ? "自动保存失败" : saving ? "正在保存…" : "已保存"}
       actions={<Button disabled={busy} variant="secondary" onClick={() => setHistoryOpen(true)}><ClockCounterClockwise />修订历史</Button>} />
-    <fieldset className={styles.sharedSettings} aria-label="整本共享设置" disabled={busy}>
+    <fieldset className={styles.sharedSettings} aria-label="整本共享设置" disabled={busy} onBlur={backgroundCheckpoint}>
       <div className={styles.sharedSetting}><h2>插画风格</h2>
         <Segmented label="画风" options={styleChoices} value={draft.style}
           onChange={style => change({ ...latest.current, style })} />
@@ -436,7 +497,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
       <fieldset className={styles.body} disabled={busy}>
         {tab === "board" ? <Storyboard pages={pages} onChange={next => change(applyDraftPages(latest.current, next))}
           onRebuild={instruction => void assist("board", instruction)} generating={ai.board} disabled={busy}
-          onSelect={position => { setPageId(pages[position]?.id || ""); switchTab("pages"); }} />
+          onSelect={position => { selectPage(pages[position]?.id || ""); switchTab("pages"); }} />
           : tab === "cast" ? <Cast draftId={draft.id} characters={draft.characters} style={draft.style}
             onRecognize={() => void assist("cast")} recognizing={ai.cast}
             canRecognize={pages.some(p => p.kind === "inner" && p.text.trim())}
@@ -444,7 +505,7 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
             onCharacters={changeCharacters} />
           : <div className={preview ? styles.preview : styles.layout}>
             {!preview && <div className={styles.strip} aria-label="页面缩略图">
-              {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => setPageId(p.id)}>
+              {shown.map(p => <button type="button" key={p.id} aria-pressed={p.id === page.id} onClick={() => selectPage(p.id)}>
                 {p.imageUrl ? <Image src={p.imageUrl} width={76} height={76} alt="" /> : <ImageSquare size={30} />}
                 <strong>{pageName(p)}</strong><small>{p.imageStatus === "pending" && !requests.current.has(p.id) ? "已中断" : imageLabel[p.imageStatus]}</small>
               </button>)}
@@ -465,15 +526,15 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
                 />
               </div>
               <div className={styles.turn}>
-                <IconButton label="上一页" disabled={!index} onClick={() => setPageId(pages[index - 1].id)}><CaretLeft /></IconButton>
+                <IconButton label="上一页" disabled={!index} onClick={() => selectPage(pages[index - 1].id)}><CaretLeft /></IconButton>
                 <strong>{pageName(page)} · {index + 1} / {pages.length}</strong>
-                <IconButton label="下一页" disabled={index === pages.length - 1} onClick={() => setPageId(pages[index + 1].id)}><CaretRight /></IconButton>
+                <IconButton label="下一页" disabled={index === pages.length - 1} onClick={() => selectPage(pages[index + 1].id)}><CaretRight /></IconButton>
               </div>
             </div>
             {preview ? <div className={styles.footer}>
               {unfinished.length > 0 && <small>插画尚未完成：{unfinished.join("、")}</small>}
               <Button disabled={!!unfinished.length} busy={busy} onClick={() => void openPublish()}>发布绘本</Button>
-            </div> : <div className={styles.properties}>
+            </div> : <div className={styles.properties} onBlur={backgroundCheckpoint}>
               {page.kind === "cover" && <PageStyle kind="cover" resolved={pageBaseStyle}
                 natural={{
                   coverTitle: page.text.trim() || draft.title,
@@ -575,14 +636,91 @@ function Workspace({ initial }: { initial: StoryDraftView }) {
     </AdaptivePanel>}
     {historyOpen && <AdaptivePanel title="修订历史" onClose={() => setHistoryOpen(false)}>
       <div className={styles.history}>
-        <Button busy={busy} disabled={!!requests.current.size} onClick={() => void commit("snapshot")}>保存为新版本</Button>
+        <p className={styles.historyHint}>版本保存文字、画面描述、角色选择与整本样式，不保存插画。恢复时插画按页面保留当前状态。</p>
+        <div className={styles.newVersion}>
+          <Field label="新版本名称（选填）" hint="最多 20 字；留空使用版本号">
+            <input maxLength={20} value={versionLabel} onChange={event => setVersionLabel(event.target.value)}
+              placeholder="例如：第一版定稿" />
+          </Field>
+          <label className={styles.pinControl}>
+            <input type="checkbox" checked={versionPin} onChange={event => setVersionPin(event.target.checked)} />
+            <span>钉住此版本（不被自动裁剪）</span>
+          </label>
+          <Button busy={busy} disabled={!!requests.current.size} onClick={() => void commit("snapshot")}>保存为新版本</Button>
+        </div>
         {error && <Toast tone="error">{error}</Toast>}
-        {[...draft.revisions].reverse().map(r => <details key={r.revision}>
-          <summary>第 {r.revision} 版 · {new Date(r.createdAt).toLocaleString("zh-CN")}{r.revision === revision && " · 当前"}</summary>
-          {r.pages.map(p => <div key={p.id}>{p.imageUrl && <Image alt={pageName(p)} src={p.imageUrl} width={48} height={48} />}<span>{pageName(p)} · {p.text}</span></div>)}
-          {r.revision !== revision && <Button variant="secondary" disabled={busy || !!requests.current.size} onClick={() => void commit(r.revision)}>恢复为新版本</Button>}
-        </details>)}
+        {[...draft.revisions].reverse().map(summary => <RevisionDetails
+          key={summary.revision}
+          draftId={draft.id}
+          summary={summary}
+          current={summary.revision === revision}
+          busy={busy || !!requests.current.size}
+          onRestore={() => void commit(summary.revision)}
+          onUpdate={data => void revise(summary.revision, data)}
+          onDelete={() => void removeRevision(summary.revision)}
+        />)}
       </div>
     </AdaptivePanel>}
   </main>;
+}
+
+function RevisionDetails({
+  draftId,
+  summary,
+  current,
+  busy,
+  onRestore,
+  onUpdate,
+  onDelete,
+}: {
+  draftId: string;
+  summary: DraftRevisionSummary;
+  current: boolean;
+  busy: boolean;
+  onRestore: () => void;
+  onUpdate: (data: { label?: string; pinned?: boolean }) => void;
+  onDelete: () => void;
+}) {
+  const [revision, setRevision] = useState<DraftRevision>();
+  const [label, setLabel] = useState(summary.label ?? "");
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => setLabel(summary.label ?? ""), [summary.label]);
+
+  async function load(open: boolean) {
+    if (!open || revision || loading) return;
+    setLoading(true); setLoadError("");
+    try {
+      setRevision(await drafts.getRevision(draftId, summary.revision));
+    } catch (cause) { setLoadError(message(cause)); }
+    finally { setLoading(false); }
+  }
+
+  return <details onToggle={event => void load(event.currentTarget.open)}>
+    <summary>
+      {summary.label || `第 ${summary.revision} 版`} · {new Date(summary.createdAt).toLocaleString("zh-CN")}
+      {current && " · 当前"}{summary.pinned && " · 已钉住"}
+    </summary>
+    <div className={styles.revisionBody}>
+      <small>{summary.preview || "这一版没有正文。"}</small>
+      {!summary.hasMeta && <p className={styles.historyHint}>该旧版本只含页面内容，恢复时沿用当前样式。</p>}
+      <div className={styles.revisionActions}>
+        <Button variant="secondary" disabled={busy} onClick={() => onUpdate({ pinned: !summary.pinned })}>
+          {summary.pinned ? "取消钉住" : "钉住"}
+        </Button>
+        {!current && <Button variant="secondary" disabled={busy} onClick={onRestore}>恢复为新版本</Button>}
+        {!current && <Button variant="ghost" disabled={busy} onClick={onDelete}>删除</Button>}
+      </div>
+      <div className={styles.renameRevision}>
+        <input aria-label={`第 ${summary.revision} 版名称`} maxLength={20} value={label}
+          onChange={event => setLabel(event.target.value)} placeholder="版本名称" />
+        <Button variant="secondary" disabled={busy} onClick={() => onUpdate({ label })}>保存名称</Button>
+      </div>
+      {loading && <p role="status">正在读取这一版…</p>}
+      {loadError && <p role="alert">{loadError}</p>}
+      {revision?.pages.map(page => <div className={styles.revisionPage} key={page.id}>
+        <strong>{pageName(page)}</strong><span>{page.text || "（空白）"}</span>
+      </div>)}
+    </div>
+  </details>;
 }

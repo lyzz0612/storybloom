@@ -136,7 +136,7 @@ export async function listMediaObjects(bucket: string, prefix = "") {
     throw new MediaPathError(`Media prefix escapes the bucket: ${prefix}`);
   }
 
-  const entries: Array<{ path: string; name: string; size: number }> = [];
+  const entries: Array<{ path: string; name: string; size: number; mtime: number }> = [];
 
   async function walk(directory: string) {
     let items;
@@ -157,6 +157,7 @@ export async function listMediaObjects(bucket: string, prefix = "") {
         path: path.relative(base, absolute).split(path.sep).join("/"),
         name: item.name,
         size: stat.size,
+        mtime: stat.mtimeMs,
       });
     }
   }

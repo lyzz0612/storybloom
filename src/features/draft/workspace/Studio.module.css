@@ -25,9 +25,16 @@
 .pageCastEmpty { margin: 0; color: var(--sb-muted); font-size: var(--sb-sm); }
 .pageCastWarning { margin: var(--sb-space-2) 0 0; color: var(--sb-danger, #a34040); font-size: var(--sb-sm); line-height: 1.5; }
 .history details { border-top: 1px solid var(--sb-line); padding: var(--sb-space-4) 0; }
-.history summary { cursor: pointer; font-weight: bold; }
-.history details div { display: flex; align-items: center; gap: var(--sb-space-3); margin-block: var(--sb-space-3); font-size: var(--sb-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
-.history img { object-fit: contain; }
+.history summary { cursor: pointer; font-weight: bold; line-height: 1.6; }
+.historyHint { margin: 0; color: var(--sb-muted); font-size: var(--sb-sm); line-height: 1.6; }
+.newVersion { display: grid; gap: var(--sb-space-3); padding: var(--sb-space-4); background: var(--sb-surface); border: 1px solid var(--sb-line); border-radius: var(--sb-radius); }
+.pinControl, .revisionActions, .renameRevision { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sb-space-2); }
+.pinControl { font-size: var(--sb-sm); }
+.revisionBody { display: grid; gap: var(--sb-space-3); margin-top: var(--sb-space-3); }
+.revisionBody > small { color: var(--sb-muted); line-height: 1.6; white-space: pre-wrap; }
+.renameRevision input { flex: 1 1 160px; min-width: 0; }
+.revisionPage { display: grid; grid-template-columns: minmax(72px, auto) 1fr; gap: var(--sb-space-3); padding-top: var(--sb-space-2); border-top: 1px dashed var(--sb-line); font-size: var(--sb-sm); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.revisionPage strong { flex-shrink: 0; }
 .publish { display: grid; gap: var(--sb-space-4); }
 .publish fieldset { display: grid; gap: var(--sb-space-3); margin: 0; padding: 0; border: 0; }
 .publish legend { padding: 0; font-weight: bold; }

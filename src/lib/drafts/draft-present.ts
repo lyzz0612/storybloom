@@ -3,14 +3,27 @@ import "server-only";
 import { getBookLabel, getBookPageElementDefaults, resolvedBookStyleTokens } from "@/lib/book-style-presets";
 import { resolveBookPageSnapshot, type BookPageSnapshot } from "@/lib/book-layout";
 import { withResolvedFontStack, withResolvedPageFonts } from "@/lib/fonts/font-registry";
-import type { StoryDraft, StoryDraftView } from "./draft-model";
+import type {
+  DraftRevision,
+  DraftRevisionSummary,
+  StoryDraft,
+  StoryDraftView,
+} from "./draft-model";
 
-/**
- * Adds the resolved page styles to a draft API response. Inner pages use the
- * theme preset; the cover and back cover merge this draft's overrides over the
- * global element defaults so an unset field is never left blank. Font stacks
- * (page and per element) are filled here so the browser never looks an id up.
- */
+/** Shared by HTTP and MCP so revision lists never serialize full page arrays. */
+export function presentRevisionSummary(revision: DraftRevision): DraftRevisionSummary {
+  const { meta: _meta, pages, ...base } = revision;
+  const preview = pages.find(page => page.kind === "inner" && page.text.trim())?.text
+    ?? pages.find(page => page.text.trim())?.text
+    ?? "";
+  return {
+    ...base,
+    preview: preview.slice(0, 120),
+    hasMeta: Boolean(revision.meta),
+  };
+}
+
+/** Adds resolved page styles and replaces full history with lightweight summaries. */
 export function presentDraft(draft: StoryDraft): StoryDraftView {
   const layoutStyle = withResolvedFontStack(resolvedBookStyleTokens(draft.theme));
   const label = getBookLabel();
@@ -18,6 +31,7 @@ export function presentDraft(draft: StoryDraft): StoryDraftView {
   const base: BookPageSnapshot = { ...layoutStyle, label };
   return {
     ...draft,
+    revisions: draft.revisions.map(presentRevisionSummary),
     layoutStyle,
     label,
     pageElements,

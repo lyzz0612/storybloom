@@ -15,6 +15,7 @@ import {
   draftBoardInput,
   validDraftBoardPages,
 } from "@/lib/drafts/draft-board-service";
+import { snapshotDraftRevision } from "@/lib/drafts/draft-store";
 import {
   QUOTA_EXHAUSTED_MESSAGE,
   reserveGenerationForUser,
@@ -38,6 +39,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     if (!validDraftBoardPages(pages)) {
       return boardJson({ error: "请提供封面、含正文的内页和封底。" }, 400);
     }
+    snapshotDraftRevision(userId, id);
     const connection = boardConnection();
     // Every storyboard rebuild costs one daily generation.
     const quota = reserveGenerationForUser(userId);

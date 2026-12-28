@@ -5,7 +5,7 @@ import { getTextConnection } from "@/lib/admin/ai-settings";
 import type { JsonConnection } from "@/lib/ai/json-chat";
 import { QUOTA_EXHAUSTED_MESSAGE, reserveGenerationForUser } from "@/lib/auth/quota";
 import { currentRevision } from "@/lib/drafts/draft-model";
-import { getDraft } from "@/lib/drafts/draft-store";
+import { getDraft, snapshotDraftRevision } from "@/lib/drafts/draft-store";
 import { boardInstruction, generateBoard } from "@/lib/stories/board-ai";
 
 export const draftBoardInput = z.object({
@@ -76,11 +76,12 @@ export async function generateOwnedDraftBoard(
   if (!parsed.success || !validDraftBoardPages(parsed.data.pages)) {
     throw new DraftBoardServiceError(400, "请提供封面、含正文的内页和封底。");
   }
+  const snapshot = snapshotDraftRevision(userId, draftId);
   const board = await generateDraftBoard({
     userId,
     title: draft.title,
     ...parsed.data,
     signal: options.signal,
   });
-  return { draft, board };
+  return { draft: snapshot?.draft ?? draft, board };
 }

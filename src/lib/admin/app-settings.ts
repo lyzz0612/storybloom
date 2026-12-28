@@ -53,6 +53,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   { key: "R2_ACCESS_KEY_ID", label: "R2 Access Key ID", group: "storage", secret: true },
   { key: "R2_SECRET_ACCESS_KEY", label: "R2 Secret Access Key", group: "storage", secret: true },
   { key: "R2_DIRECTORY", label: "R2 目录（bucket 内路径，留空 = 根目录）", group: "storage", secret: false },
+  { key: "MEDIA_ORPHAN_GRACE_DAYS", label: "草稿媒体保留天数（1~90 天）", group: "storage", secret: false, hint: "默认 2 天；只回收未被当前草稿页面引用且超过保留期的文件。" },
 ];
 
 const DEFINITIONS = new Map(SETTING_DEFINITIONS.map((item) => [item.key, item]));
@@ -64,6 +65,19 @@ export class SettingsError extends Error {
     super(message);
     this.name = "SettingsError";
   }
+}
+
+const DEFAULT_MEDIA_ORPHAN_GRACE_DAYS = 2;
+
+function parseMediaOrphanGraceDays(value: string) {
+  if (!/^\d+$/.test(value)) return null;
+  const days = Number(value);
+  return days >= 1 && days <= 90 ? days : null;
+}
+
+export function getMediaOrphanGraceDays() {
+  const value = process.env.MEDIA_ORPHAN_GRACE_DAYS?.trim();
+  return (value && parseMediaOrphanGraceDays(value)) || DEFAULT_MEDIA_ORPHAN_GRACE_DAYS;
 }
 
 function masterKey() {
@@ -195,6 +209,9 @@ export function saveSettings(changes: Record<string, string | null>) {
       } catch (error) {
         throw new SettingsError(error instanceof Error ? error.message : "R2 目录无效。");
       }
+    }
+    if (value !== null && value !== "" && key === "MEDIA_ORPHAN_GRACE_DAYS" && parseMediaOrphanGraceDays(value) === null) {
+      throw new SettingsError("草稿媒体保留天数必须是 1~90 的整数。");
     }
     if (value !== null && value.length > MAX_VALUE_LENGTH) {
       throw new SettingsError(`${definition.label} 过长。`);

@@ -1,6 +1,6 @@
 import type { Inspiration, InspirationInput } from "@/lib/inspirations/inspiration-model";
 import type { StoryText, StoryTextSource } from "@/lib/stories/story-text-model";
-import type { StoryDraftView } from "@/lib/drafts/draft-model";
+import type { DraftRevision, StoryDraftView } from "@/lib/drafts/draft-model";
 import type { CreateDraftInput, UpdateDraftInput, listDraftSummaries } from "@/lib/drafts/draft-store";
 import type { PublishedBook, BookCategorySummary } from "@/lib/books/book-model";
 import type { BookStyleTokens } from "@/lib/book-layout";
@@ -44,7 +44,18 @@ export const drafts = {
   list: async () => (await contentRequest<{ drafts: StoryDraftView[] }>("drafts")).drafts,
   get: async (id: string) => (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}`)).draft,
   create: async (data: CreateDraftInput) => (await contentRequest<{ draft: StoryDraftView }>("drafts", "POST", data)).draft,
-  update: async (id: string, data: UpdateDraftInput) => (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}`, "PATCH", data)).draft,
+  update: (id: string, data: UpdateDraftInput) => contentRequest<{ ok: true }>(`drafts/${idPath(id)}`, "PATCH", data),
+  snapshot: (id: string, data: { label?: string; pin?: boolean } = {}) =>
+    contentRequest<{ draft: StoryDraftView; revision: number; created: boolean; duplicateOf?: number }>(
+      `drafts/${idPath(id)}/revisions`, "POST", { action: "snapshot", ...data }),
+  restore: async (id: string, revision: number) =>
+    (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}/revisions`, "POST", { action: "restore", revision })).draft,
+  updateRevision: async (id: string, revision: number, data: { label?: string; pinned?: boolean }) =>
+    (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}/revisions`, "POST", { action: "update", revision, ...data })).draft,
+  deleteRevision: async (id: string, revision: number) =>
+    (await contentRequest<{ draft: StoryDraftView }>(`drafts/${idPath(id)}/revisions`, "POST", { action: "delete", revision })).draft,
+  getRevision: async (id: string, revision: number) =>
+    (await contentRequest<{ revision: DraftRevision }>(`drafts/${idPath(id)}/revisions/${revision}`)).revision,
   remove: (id: string) => contentRequest(`drafts/${idPath(id)}`, "DELETE"),
   fromBook: async (bookId: string) => (await contentRequest<{ draft: StoryDraftView }>("drafts/from-book", "POST", { bookId })).draft,
   publish: async (id: string, target?: { bookId?: string; asNew?: boolean }) =>

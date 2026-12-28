@@ -14,7 +14,7 @@ export function GET(request: Request, { params }: Context) {
 export function PATCH(request: Request, { params }: Context) {
   return draftRequest(request, async (userId) => {
     const draft = updateDraft(userId, (await params).id, await draftBody(request));
-    return draft && { draft: presentDraft(draft) };
+    return draft && { ok: true };
   });
 }
 

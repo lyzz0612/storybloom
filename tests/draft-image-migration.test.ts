@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDatabase } from "@/lib/db/sqlite";
+import { closeDatabase, getDatabase } from "@/lib/db/sqlite";
 import { currentRevision } from "@/lib/drafts/draft-model";
 import { createDraft, getDraft, updateDraft } from "@/lib/drafts/draft-store";
 import { migrateDraftImagesToFiles } from "@/lib/drafts/draft-image-migration";
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 describe("draft image migration", () => {
-  it("moves base64 draft images and revision snapshots into draft files", async () => {
+  it("moves live base64 images to files and strips every image field from revisions", async () => {
     const draft = createDraft("alice", { title: "星星", innerTexts: ["月亮"] })!;
     const bytes = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#fff" } }).png().toBuffer();
     const pages = currentRevision(draft).pages.map((page) => ({
@@ -33,15 +33,20 @@ describe("draft image migration", () => {
       imageUrl: `data:image/png;base64,${bytes.toString("base64")}`,
     }));
     updateDraft("alice", draft.id, { pages });
+    getDatabase().prepare("UPDATE draft_revisions SET pages_snapshot = ? WHERE draft_id = ?")
+      .run(JSON.stringify(pages), draft.id);
 
     expect(await migrateDraftImagesToFiles()).toBeGreaterThan(0);
     const saved = getDraft("alice", draft.id)!;
     for (const revision of saved.revisions) {
       for (const page of revision.pages) {
-        expect(page.imageUrl?.startsWith(`/api/media/drafts/alice/${draft.id}/`)).toBe(true);
+        expect(page).not.toHaveProperty("imageUrl");
+        expect(page).not.toHaveProperty("imageStatus");
+        expect(page).not.toHaveProperty("imageJobId");
       }
     }
     const firstUrl = currentRevision(saved).pages[0].imageUrl!;
+    expect(firstUrl.startsWith(`/api/media/drafts/alice/${draft.id}/`)).toBe(true);
     const storedPath = decodeURIComponent(firstUrl.slice("/api/media/drafts/".length));
     expect((await readMediaObject("drafts", storedPath))?.data.length).toBeGreaterThan(0);
     expect(await migrateDraftImagesToFiles()).toBe(0);

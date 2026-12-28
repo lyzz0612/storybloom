@@ -116,10 +116,32 @@ describe("appendDraftRevision", () => {
     expect(currentRevision(next).pages[1].text).toBe("改写后的文字");
   });
 
+  it("deduplicates unchanged content and keeps pinned versions outside the automatic window", () => {
+    let draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
+    expect(appendDraftRevision(draft).revisions).toHaveLength(1);
+    draft = appendDraftRevision(draft, currentRevision(draft).pages.map(page => page.kind === "inner"
+      ? { ...page, text: "钉住的内容", imageUrl: "/api/media/drafts/a/b/c.webp", imageStatus: "complete" as const }
+      : page), undefined, { pinned: true });
+    expect(draft.revisions[1].pinned).toBe(true);
+    expect(draft.revisions[1].pages[1]).not.toHaveProperty("imageUrl");
+    expect(draft.revisions[1].pages[1]).not.toHaveProperty("imageStatus");
+
+    for (let index = 0; index < DRAFT_REVISION_LIMIT + 2; index += 1) {
+      draft = appendDraftRevision(draft, currentRevision(draft).pages.map(page => page.kind === "inner"
+        ? { ...page, text: `自动 ${index}` }
+        : page));
+    }
+    expect(draft.revisions.some(revision => revision.pinned && revision.revision === 2)).toBe(true);
+    expect(draft.revisions.filter(revision => !revision.pinned)).toHaveLength(DRAFT_REVISION_LIMIT);
+  });
+
   it("keeps the newest revisions within the limit", () => {
     let draft = createDraftRecord({ id: "draft_1", innerTexts: ["一"] });
     for (let index = 0; index < DRAFT_REVISION_LIMIT + 3; index += 1) {
-      draft = appendDraftRevision(draft);
+      const pages = currentRevision(draft).pages.map(page => page.kind === "inner"
+        ? { ...page, text: `内容 ${index}` }
+        : page);
+      draft = appendDraftRevision(draft, pages);
     }
 
     expect(draft.revisions).toHaveLength(DRAFT_REVISION_LIMIT);
@@ -140,6 +162,27 @@ describe("restoreDraftRevision", () => {
     expect(restored.revisions.map((item) => item.revision)).toEqual([1, 2, 3]);
     expect(currentRevision(restored).pages[1].text).toBe("第一版文字");
     expect(withSecond.revisions[1].pages[1].text).toBe("第二版文字");
+  });
+
+  it("restores text and styles while inheriting the current illustration by page id", () => {
+    const draft = createDraftRecord({ id: "draft_1", innerTexts: ["第一版文字"] });
+    const edited = currentRevision(draft).pages.map(page => page.kind === "inner" ? {
+      ...page,
+      text: "第二版文字",
+      imageUrl: "/api/media/drafts/alice/draft_1/page_1.webp",
+      imageStatus: "complete" as const,
+    } : page);
+    const withSecond = appendDraftRevision({ ...draft, style: "cartoon", coverStyle: { ink: "#000000" } }, edited);
+
+    const restored = restoreDraftRevision(withSecond, 1);
+
+    expect(restored.style).toBe("watercolor");
+    expect(restored.coverStyle).toBeUndefined();
+    expect(currentRevision(restored).pages[1]).toMatchObject({
+      text: "第一版文字",
+      imageUrl: "/api/media/drafts/alice/draft_1/page_1.webp",
+      imageStatus: "complete",
+    });
   });
 
   it("ignores a revision that does not exist", () => {

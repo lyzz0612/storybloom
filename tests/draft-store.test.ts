@@ -15,7 +15,8 @@ import {
 import { readMediaObject, removeMediaDirectory, writeMediaObject } from "@/lib/media/media-store";
 import { currentRevision, DRAFT_REVISION_LIMIT } from "@/lib/drafts/draft-model";
 import {
-  createDraft, createDraftFromBook, deleteDraft, DraftStoreError, getDraft, listDrafts, updateDraft,
+  createDraft, createDraftFromBook, deleteDraft, deleteDraftRevision, DraftStoreError, getDraft, listDrafts,
+  restoreDraftRevision, snapshotDraftRevision, updateDraft, updateDraftRevision,
 } from "@/lib/drafts/draft-store";
 import { presentDraft } from "@/lib/drafts/draft-present";
 
@@ -57,21 +58,49 @@ describe("draft store", () => {
     expect(getDatabase().prepare("SELECT * FROM draft_revisions").all()).toEqual([]);
   });
 
-  it("autosaves the latest revision and restores without rewriting history", () => {
+  it("autosaves only live pages, deduplicates snapshots and restores without rewriting history", () => {
     const draft = createDraft("alice", seed)!;
     const pages = currentRevision(draft).pages;
-    updateDraft("alice", draft.id, { snapshot: true });
     pages[1].text = "新文字";
     pages[1].imageStatus = "failed";
     const saved = updateDraft("alice", draft.id, { pages })!;
-    expect(saved.revisions).toHaveLength(2);
+    expect(saved.revisions).toHaveLength(1);
+    expect(saved.revisions[0].pages[1].text).toBe("月亮");
     expect(currentRevision(saved).pages).toEqual(pages);
-    const restored = updateDraft("alice", draft.id, { restore: 1 })!;
+    expect(snapshotDraftRevision("alice", draft.id)?.created).toBe(true);
+    expect(snapshotDraftRevision("alice", draft.id)?.created).toBe(false);
+    const restored = restoreDraftRevision("alice", draft.id, 1)!;
     expect(restored.revisions.map(r => r.pages[1].text)).toEqual(["月亮", "新文字", "月亮"]);
+    expect(restored.revisions.every(revision => revision.pages.every(page => !("imageStatus" in page)))).toBe(true);
     expect(getDatabase().prepare("SELECT text FROM draft_pages WHERE page = 1").get()).toEqual({ text: "月亮" });
-    for (let i = 0; i < DRAFT_REVISION_LIMIT; i++) updateDraft("alice", draft.id, { snapshot: true });
+    for (let i = 0; i < DRAFT_REVISION_LIMIT; i++) {
+      const nextPages = currentRevision(getDraft("alice", draft.id)!).pages.map(page => page.kind === "inner"
+        ? { ...page, text: `版本 ${i}` }
+        : page);
+      updateDraft("alice", draft.id, { pages: nextPages });
+      snapshotDraftRevision("alice", draft.id);
+    }
     expect(getDraft("alice", draft.id)?.revisions).toHaveLength(DRAFT_REVISION_LIMIT);
-    expect(() => updateDraft("alice", draft.id, { restore: 1 })).toThrow(DraftStoreError);
+    expect(() => restoreDraftRevision("alice", draft.id, 1)).toThrow(DraftStoreError);
+  });
+
+  it("names, pins and deletes revisions without deleting the current version", () => {
+    const draft = createDraft("alice", seed)!;
+    const pages = currentRevision(draft).pages.map(page => page.kind === "inner" ? { ...page, text: "定稿文字" } : page);
+    updateDraft("alice", draft.id, { pages });
+    const snapshot = snapshotDraftRevision("alice", draft.id, { label: "  第一版定稿  ", pin: true })!;
+    expect(snapshot).toMatchObject({ created: true, revision: 2 });
+    expect(snapshot.draft.revisions[1]).toMatchObject({ label: "第一版定稿", pinned: true });
+
+    const renamed = updateDraftRevision("alice", draft.id, 2, { label: "最终稿", pinned: true })!;
+    expect(renamed.revisions[1].label).toBe("最终稿");
+    expect(snapshotDraftRevision("alice", draft.id)).toMatchObject({ created: false, duplicateOf: 2 });
+    expect(() => deleteDraftRevision("alice", draft.id, 2)).toThrow("当前版本不能删除");
+
+    updateDraft("alice", draft.id, { pages: pages.map(page => page.kind === "inner" ? { ...page, text: "后续修改" } : page) });
+    snapshotDraftRevision("alice", draft.id);
+    const deleted = deleteDraftRevision("alice", draft.id, 2)!;
+    expect(deleted.revisions.map(revision => revision.revision)).toEqual([1, 3]);
   });
 
   it("persists per-page character selections through partial autosaves", () => {
