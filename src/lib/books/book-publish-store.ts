@@ -3,7 +3,7 @@ import "server-only";
 import { BookStoreError, publishBook } from "@/lib/books/book-store";
 import { getDatabase } from "@/lib/db/sqlite";
 import { currentRevision } from "@/lib/drafts/draft-model";
-import { getDraft } from "@/lib/drafts/draft-store";
+import { getDraft, snapshotDraftRevision } from "@/lib/drafts/draft-store";
 import { removeMediaDirectory } from "@/lib/media/media-store";
 
 export { getBook, listBooks } from "@/lib/books/book-store";
@@ -42,6 +42,8 @@ export async function publishDraft(
     const numbers = unfinished.map((page) => page.page).join("、");
     throw new BookStoreError("BOOK_INPUT_INVALID", `以下页面的插画尚未完成：${numbers}。`);
   }
+  // Publishing is a revision boundary even when called through MCP.
+  snapshotDraftRevision(userId, draftId);
   // Exporting the same draft again replaces the book it already produced, so
   // its reading link, favorites and public flag survive a re-export.
   const replaceBookId = target.mode === "replace"

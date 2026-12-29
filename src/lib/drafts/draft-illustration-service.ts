@@ -15,6 +15,7 @@ import { currentRevision } from "@/lib/drafts/draft-model";
 import {
   beginDraftPageGeneration,
   commitDraftPageImage,
+  snapshotDraftRevision,
   failDraftPageImage,
   getDraft,
 } from "@/lib/drafts/draft-store";
@@ -207,6 +208,8 @@ export async function enqueueDraftIllustration(
   });
   if (running) return { taskId: running.id, status: "pending" as const };
 
+  // Starting a new illustration freezes the text/style it was based on.
+  snapshotDraftRevision(user.id, input.draftId);
   const quota = reserveGeneration(user);
   if (!quota.success) {
     throw new DraftIllustrationServiceError(429, QUOTA_EXHAUSTED_MESSAGE(quota.limit));

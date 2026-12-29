@@ -11,13 +11,17 @@ import {
   withRecognizedCharacters,
   type DraftPage,
 } from "@/lib/drafts/draft-model";
-import { presentDraft } from "@/lib/drafts/draft-present";
+import { presentDraft, presentRevisionSummary } from "@/lib/drafts/draft-present";
 import {
   createDraft,
   deleteDraft,
+  deleteDraftRevision,
   DraftStoreError,
   listDrafts,
   listDraftSummaries,
+  restoreDraftRevision,
+  snapshotDraftRevision,
+  updateDraftRevision,
 } from "@/lib/drafts/draft-store";
 import {
   DraftBoardServiceError,
@@ -46,10 +50,12 @@ import {
 
 const DELETE_DRAFT_CONFIRMATION = "DELETE_DRAFT";
 const DELETE_PAGE_CONFIRMATION = "DELETE_DRAFT_PAGE";
+const DELETE_REVISION_CONFIRMATION = "DELETE_DRAFT_REVISION";
 const PUBLISH_CONFIRMATION = "PUBLISH_DRAFT";
 
 const idInput = z.object({ draftId: draftIdSchema }).strict();
 const pageInput = z.object({ draftId: draftIdSchema, pageId: pageIdSchema }).strict();
+const getInput = z.object({ draftId: draftIdSchema, includeRevisions: z.boolean().default(false) }).strict();
 const taskInput = z.object({ taskId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict();
 
 const listInput = z.object({
@@ -127,6 +133,26 @@ const revisionInput = z.object({
   revision: z.number().int().min(1),
 }).strict();
 
+const snapshotInput = z.object({
+  draftId: draftIdSchema,
+  label: z.string().max(20).optional(),
+  pin: z.boolean().optional(),
+}).strict();
+
+const updateRevisionInput = z.object({
+  draftId: draftIdSchema,
+  revision: z.number().int().min(1),
+  label: z.string().max(20).optional(),
+  pinned: z.boolean().optional(),
+}).strict().refine(value => value.label !== undefined || value.pinned !== undefined,
+  "至少提供 label 或 pinned。");
+
+const deleteRevisionInput = z.object({
+  draftId: draftIdSchema,
+  revision: z.number().int().min(1),
+  confirmation: z.literal(DELETE_REVISION_CONFIRMATION),
+}).strict();
+
 const characterInput = z.object({
   /** Omit to create a character; supply an existing id to retain its reference image. */
   id: pageIdSchema.optional(),
@@ -179,6 +205,15 @@ function createOwnedDraft(userId: string, input: Omit<z.infer<typeof createInput
   }
 }
 
+function ownedRevisionOperation<T>(operation: () => T | null | undefined): T {
+  try {
+    return requireOwned(operation(), "没有找到这份草稿，或你无权访问。");
+  } catch (error) {
+    if (error instanceof DraftStoreError) throw new McpCommandError(error.message);
+    throw error;
+  }
+}
+
 export const draftTool: McpToolDefinition = {
   name: "draft",
   title: "绘本草稿",
@@ -197,11 +232,15 @@ export const draftTool: McpToolDefinition = {
       },
     },
     get: {
-      description: "读取一份自己拥有的完整草稿。",
-      schema: idInput,
-      handler: ({ requireUser }, input: z.infer<typeof idInput>) => {
+      description: "读取当前草稿与页面；默认不含修订，includeRevisions=true 时附完整修订快照（可能很大）。",
+      schema: getInput,
+      handler: ({ requireUser }, input: z.infer<typeof getInput>) => {
         const user = requireUser();
-        return { draft: presentDraft(ownedDraft(user.id, input.draftId)) };
+        const draft = ownedDraft(user.id, input.draftId);
+        const presented = presentDraft(draft);
+        if (input.includeRevisions) return { draft: { ...presented, revisions: draft.revisions } };
+        const { revisions: _revisions, ...withoutRevisions } = presented;
+        return { draft: withoutRevisions };
       },
     },
     create: {
@@ -325,31 +364,72 @@ export const draftTool: McpToolDefinition = {
       },
     },
     list_revisions: {
-      description: "列出草稿保留的修订及其页面快照。",
+      description: "列出版本号、时间、名称、钉住状态和正文摘要，不返回完整页面；单版全文用 get_revision。",
       schema: idInput,
       handler: ({ requireUser }, input: z.infer<typeof idInput>) => {
         const user = requireUser();
         const draft = ownedDraft(user.id, input.draftId);
-        return { draftId: draft.id, revisions: draft.revisions };
+        return { draftId: draft.id, revisions: draft.revisions.map(presentRevisionSummary) };
       },
     },
     snapshot: {
-      description: "把当前页面保存为新的修订快照，不改写历史。",
-      schema: idInput,
-      handler: ({ requireUser }, input: z.infer<typeof idInput>) => {
+      description: "把当前文字与样式保存为手动版本；支持 label 和 pin。相同内容自动去重，插画不进入版本。",
+      schema: snapshotInput,
+      handler: ({ requireUser }, input: z.infer<typeof snapshotInput>) => {
         const user = requireUser();
-        ownedDraft(user.id, input.draftId);
-        return { draft: presentDraft(updateOwnedDraft(user.id, input.draftId, { snapshot: true })) };
+        const result = ownedRevisionOperation(() => snapshotDraftRevision(user.id, input.draftId, {
+          label: input.label,
+          pin: input.pin,
+        }));
+        return {
+          draftId: input.draftId,
+          revision: result.revision,
+          created: result.created,
+          ...(result.duplicateOf !== undefined ? { duplicateOf: result.duplicateOf } : {}),
+        };
       },
     },
-    restore: {
-      description: "把指定修订复制为新的当前修订；整本页面恢复会触发现有任务退休逻辑。",
+    get_revision: {
+      description: "读取一个版本的完整文字、角色选择与样式快照；版本不含插画。",
       schema: revisionInput,
       handler: ({ requireUser }, input: z.infer<typeof revisionInput>) => {
         const user = requireUser();
-        ownedDraft(user.id, input.draftId);
+        const draft = ownedDraft(user.id, input.draftId);
+        const revision = requireOwned(draft.revisions.find(item => item.revision === input.revision),
+          "没有找到这个修订版本。");
+        return { draftId: draft.id, revision };
+      },
+    },
+    update_revision: {
+      description: "修改版本名称或钉住状态；label 为空字符串可清除名称，钉住版不参与自动裁剪。",
+      schema: updateRevisionInput,
+      handler: ({ requireUser }, input: z.infer<typeof updateRevisionInput>) => {
+        const user = requireUser();
+        const draft = ownedRevisionOperation(() => updateDraftRevision(user.id, input.draftId, input.revision, {
+          label: input.label,
+          pinned: input.pinned,
+        }));
+        const revision = draft.revisions.find(item => item.revision === input.revision)!;
+        return { draftId: draft.id, revision: presentRevisionSummary(revision) };
+      },
+    },
+    delete_revision: {
+      description: `删除一个旧版本；当前版本不可删。需要 confirmation="${DELETE_REVISION_CONFIRMATION}"。`,
+      schema: deleteRevisionInput,
+      confirmation: DELETE_REVISION_CONFIRMATION,
+      handler: ({ requireUser }, input: z.infer<typeof deleteRevisionInput>) => {
+        const user = requireUser();
+        ownedRevisionOperation(() => deleteDraftRevision(user.id, input.draftId, input.revision));
+        return { ok: true, draftId: input.draftId, revision: input.revision };
+      },
+    },
+    restore: {
+      description: "把指定版本追加为新当前版本：文字与已有样式快照回滚，插画不回滚并按页面 id 继承当前状态。",
+      schema: revisionInput,
+      handler: ({ requireUser }, input: z.infer<typeof revisionInput>) => {
+        const user = requireUser();
         return {
-          draft: presentDraft(updateOwnedDraft(user.id, input.draftId, { restore: input.revision })),
+          draft: presentDraft(ownedRevisionOperation(() => restoreDraftRevision(user.id, input.draftId, input.revision))),
         };
       },
     },

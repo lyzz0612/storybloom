@@ -9,6 +9,12 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     try {
+      const { applyStoredSettings } = await import("@/lib/admin/app-settings");
+      applyStoredSettings();
+    } catch (error) {
+      console.error("[settings] startup settings overlay failed", error);
+    }
+    try {
       const { recoverInterruptedAiTasks } = await import(
         "@/lib/ai-tasks/interrupted-recovery"
       );
@@ -33,6 +39,12 @@ export async function register() {
       }
     } catch (error) {
       console.error("[drafts] draft image migration failed", error);
+    }
+    try {
+      const { startMediaSweepSchedule } = await import("@/lib/drafts/media-sweep");
+      startMediaSweepSchedule();
+    } catch (error) {
+      console.error("[media-sweep] scheduler setup failed", error);
     }
     try {
       // fontconfig reads FONTCONFIG_FILE once, before the first render; writing
