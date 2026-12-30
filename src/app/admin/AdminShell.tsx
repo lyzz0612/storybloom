@@ -19,16 +19,17 @@ import styles from "./admin.module.css";
 
 type Section = "home" | "users" | "ai" | "audit" | "prompts" | "styles" | "r2" | "mcp" | "system";
 
-const NAV = [
-  { href: "/admin", label: "概览", icon: SquaresFour, key: "home" },
-  { href: "/admin/users", label: "用户", icon: UsersThree, key: "users" },
-  { href: "/admin/ai", label: "AI 配置", icon: SlidersHorizontal, key: "ai" },
-  { href: "/admin/audit", label: "AI 审计", icon: ListMagnifyingGlass, key: "audit" },
-  { href: "/admin/prompts", label: "提示词", icon: ChatText, key: "prompts" },
-  { href: "/admin/styles", label: "样式", icon: Palette, key: "styles" },
-  { href: "/admin/r2", label: "R2 配置", icon: CloudArrowUp, key: "r2" },
-  { href: "/admin/mcp", label: "MCP", icon: Key, key: "mcp" },
-  { href: "/admin/system", label: "系统", icon: GearSix, key: "system" },
+/** One source of truth for the admin sections: the sidebar and the mobile home menu both read it. */
+export const ADMIN_NAV = [
+  { href: "/admin", label: "概览", hint: "统计与快捷入口", icon: SquaresFour, key: "home" },
+  { href: "/admin/users", label: "用户", hint: "创建账号、停用、重置密码与每日额度", icon: UsersThree, key: "users" },
+  { href: "/admin/ai", label: "AI 配置", hint: "接口地址、Key、模型与格式", icon: SlidersHorizontal, key: "ai" },
+  { href: "/admin/audit", label: "AI 审计", hint: "按类别查看最近的提示词与模型输出", icon: ListMagnifyingGlass, key: "audit" },
+  { href: "/admin/prompts", label: "提示词", hint: "按类别查看与编辑系统提示词", icon: ChatText, key: "prompts" },
+  { href: "/admin/styles", label: "样式", hint: "画风预设、版式颜色字体与标签", icon: Palette, key: "styles" },
+  { href: "/admin/r2", label: "R2 配置", hint: "配置绘本发布到 R2 的存储连接", icon: CloudArrowUp, key: "r2" },
+  { href: "/admin/mcp", label: "MCP", hint: "外部工具与接口密钥", icon: Key, key: "mcp" },
+  { href: "/admin/system", label: "系统", hint: "管理员口令、密钥加密与运行信息", icon: GearSix, key: "system" },
 ] as const;
 
 export default function AdminShell({
@@ -128,7 +129,7 @@ export default function AdminShell({
           <small>管理后台</small>
         </Link>
         <nav className={styles.nav} aria-label="后台导航">
-          {NAV.map((item) => {
+          {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
             return (
               <Link

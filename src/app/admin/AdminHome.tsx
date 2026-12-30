@@ -2,48 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CaretRight, ChatText, CloudArrowUp, GearSix, ListMagnifyingGlass, SlidersHorizontal, UsersThree } from "@phosphor-icons/react";
+import { CaretRight } from "@phosphor-icons/react";
 import { adminApi, type AdminUser } from "./admin-client";
+import { ADMIN_NAV } from "./AdminShell";
 import styles from "./admin.module.css";
 
-const MENU = [
-  {
-    href: "/admin/users",
-    label: "用户管理",
-    hint: "创建账号、停用、重置密码与每日额度",
-    icon: UsersThree,
-  },
-  {
-    href: "/admin/ai",
-    label: "AI 配置",
-    hint: "接口地址、Key、模型与格式",
-    icon: SlidersHorizontal,
-  },
-  {
-    href: "/admin/audit",
-    label: "AI 审计",
-    hint: "按类别查看最近的提示词与模型输出",
-    icon: ListMagnifyingGlass,
-  },
-  {
-    href: "/admin/prompts",
-    label: "提示词管理",
-    hint: "按类别查看与编辑系统提示词，输出格式内置只读",
-    icon: ChatText,
-  },
-  {
-    href: "/admin/r2",
-    label: "R2 配置",
-    hint: "配置绘本发布到 R2 的存储连接",
-    icon: CloudArrowUp,
-  },
-  {
-    href: "/admin/system",
-    label: "系统状态",
-    hint: "管理员口令、密钥加密与运行信息",
-    icon: GearSix,
-  },
-];
+/** Mobile-only directory: the sidebar is hidden below 860px, so every section must appear here. */
+const MENU = ADMIN_NAV.filter((item) => item.key !== "home");
 
 export default function AdminHome() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
