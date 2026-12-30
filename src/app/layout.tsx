@@ -46,6 +46,8 @@ export default function RootLayout({
     <DocumentLanguage>
       <head>
         <script dangerouslySetInnerHTML={{ __html: shellScript }} />
+        {/* Phones with forced dark mode would lighten the book text but keep the paper light. */}
+        <meta name="color-scheme" content="only light" />
         <meta
           name="google-site-verification"
           content="q5VVkwXgzlXATGPVkfoAdsMnEVNXDytB0dVufv_eHy8"

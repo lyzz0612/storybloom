@@ -1,6 +1,8 @@
 /* Base */
 :root {
-  color-scheme: light;
+  /* `only light` opts out of browser/phone forced dark mode, which otherwise
+     lightens text without darkening the book page's CSS-variable paper colour. */
+  color-scheme: only light;
   --bg: #f7efe6;
   --bg-soft: #fffaf5;
   --card: rgba(255, 252, 247, 0.9);
