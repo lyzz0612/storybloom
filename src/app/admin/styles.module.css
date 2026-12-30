@@ -312,8 +312,10 @@
 
 .previewGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  /* A5 art is scaled by width: three-up thumbnails render 14pt body copy at
+     ~3px, which reads as grey blur. One page per row keeps the text legible. */
+  grid-template-columns: 1fr;
+  gap: 14px;
   padding: 14px;
   border: 1px solid rgba(79, 57, 43, 0.08);
   border-radius: 16px;
@@ -366,6 +368,15 @@
 }
 
 @media (max-width: 720px) {
+  .drawer {
+    padding: 14px;
+  }
+
+  .previewGrid {
+    gap: 12px;
+    padding: 10px;
+  }
+
   .row {
     grid-template-columns: 1fr;
   }
